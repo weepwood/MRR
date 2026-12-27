@@ -1,0 +1,266 @@
+<script setup lang="ts">
+import type { ArchiveExportControl } from '../utils/export-presentation'
+import { ElMessage } from 'element-plus'
+import { FileText as Document, Download, Printer } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { actionDialog } from '@/ui/components/ActionDialog'
+import { archiveDownloadLabel, exportProgress, isExportActive, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from '../utils/export-presentation'
+import ArchiveLookupNotice from './ArchiveLookupNotice.vue'
+
+const props = defineProps<{
+  wall?: boolean
+  internal: boolean
+  selectedCount: number
+  selectionNotice: string
+  printing: boolean
+  pending: boolean
+  changed: boolean
+  blocked: boolean
+  whole: ArchiveExportControl
+  zip: ArchiveExportControl
+  pdf: ArchiveExportControl
+}>()
+const emit = defineEmits<{ print: [], review: [], restore: [] }>()
+const active = computed(() => [props.whole, props.zip, props.pdf].filter(isExportActive))
+const selectionBusy = computed(() => active.value.some(item => item.requiresSelection))
+const printLabel = computed(() => `打印选中页面（${props.selectedCount}）`)
+const wholeLabel = computed(() => archiveDownloadLabel(props.whole.job))
+const pdfLabel = computed(() => pdfExportLabel(props.pdf.job, props.selectedCount))
+const zipLabel = computed(() => {
+  if (isJobRunning(props.zip.job)) { return '取消选中 ZIP' }
+  return props.zip.job?.status === 'SUCCESS' ? '重新下载选中 ZIP' : `导出选中 ZIP（${props.selectedCount}）`
+})
+const zipShortLabel = computed(() => {
+  if (isJobRunning(props.zip.job)) { return '取消 ZIP' }
+  return props.zip.job?.status === 'SUCCESS' ? '下载 ZIP' : 'ZIP'
+})
+
+function unavailable(item: ArchiveExportControl) {
+  // 有未提交输入时仍允许停止旧任务，但不能生成、恢复或交付文件。
+  return item.busy || (!isJobRunning(item.job) && (props.blocked || (item.requiresSelection && !props.selectedCount)))
+}
+
+async function activate(item: ArchiveExportControl) {
+  if (unavailable(item)) { return }
+  const current = item.job
+  try {
+    if (current && isJobRunning(current)) {
+      const expectedId = current.id
+      try {
+        await actionDialog.confirm(
+          `确定取消${item.name}的后台生成任务吗？`,
+          '取消导出任务',
+          { confirmButtonText: '取消任务', cancelButtonText: '返回', type: 'warning' },
+        )
+      }
+      catch { return }
+      await item.cancel(expectedId)
+    }
+    else if (current?.status === 'SUCCESS') {
+      await item.download()
+    }
+    else {
+      if (current) { item.dismiss() }
+      await item.start()
+    }
+  }
+  catch (error: unknown) {
+    ElMessage.error((error as { message?: string })?.message || `${item.name} 操作失败`)
+  }
+}
+</script>
+
+<template>
+  <div :class="wall ? 'archive-wall-toolbar-actions' : 'archive-bottom-actions'">
+    <ArchiveLookupNotice v-if="internal" :pending="pending" :changed="changed" @restore="emit('restore')" />
+    <div v-if="active.length" class="export-progress">
+      <div v-for="item in active" :key="item.name" class="export-state">
+        <span role="status">
+          {{ item.name }} · {{ exportProgress(item) }}
+        </span>
+        <el-button
+          v-if="item.issue?.retryable"
+          size="small" link type="primary"
+          :disabled="blocked || item.busy"
+          :aria-label="`重新查询${item.name}进度`"
+          @click="item.retryStatus(item.issue.id)"
+        >
+          重新查询进度
+        </el-button>
+      </div>
+      <span v-if="selectionBusy" role="status">修改选页将停止本次导出</span>
+    </div>
+    <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
+    <div v-if="internal" class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
+      <button
+        type="button"
+        :class="[wall ? 'archive-wall-selected-count' : 'archive-selection-count', { 'is-empty': !selectedCount }]"
+        aria-live="polite"
+        :disabled="!selectedCount || pending"
+        :aria-label="`查看已选 ${selectedCount} 张影像`"
+        @click="emit('review')"
+      >
+        已选 <b>{{ selectedCount }}</b> 张
+      </button>
+      <el-button
+        :icon="Download" :loading="zip.busy" :disabled="unavailable(zip)"
+        :aria-label="zipLabel" :title="zipLabel" @click="activate(zip)"
+      >
+        {{ wall ? zipLabel : zipShortLabel }}
+      </el-button>
+      <el-button
+        :icon="Printer" :loading="printing" :disabled="!selectedCount || blocked"
+        :aria-label="printLabel" :title="printLabel" @click="emit('print')"
+      >
+        {{ wall ? printLabel : '打印' }}
+      </el-button>
+      <el-button
+        :type="resolveExportButtonType(pdf.job, '') || undefined"
+        :icon="Document" :loading="pdf.busy" :disabled="unavailable(pdf)"
+        :aria-label="pdfLabel" :title="pdfLabel" @click="activate(pdf)"
+      >
+        {{ wall ? pdfLabel : pdfCompactLabel(pdf.job) }}
+      </el-button>
+    </div>
+    <el-button
+      class="archive-download-all" :type="resolveExportButtonType(whole.job, '') || undefined"
+      :icon="Download" :loading="whole.busy" :disabled="unavailable(whole)"
+      :aria-label="wholeLabel" :title="wholeLabel" @click="activate(whole)"
+    >
+      {{ wholeLabel }}
+    </el-button>
+  </div>
+</template>
+
+<style scoped>
+.archive-selection-notice {
+  grid-column: 1 / -1;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-primary);
+}
+
+.archive-selection-count,
+.archive-wall-selected-count {
+  flex: none;
+  padding: var(--mrr-space-1) 0;
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-radius-sm);
+}
+
+.archive-bottom-actions {
+  display: grid;
+  flex: none;
+  gap: var(--mrr-space-2);
+  padding-top: var(--mrr-space-3);
+  margin-top: auto;
+}
+
+/* flex 而非固定列：外部 / 兼容模式下按钮数量不同，余下按钮平分宽度。 */
+.archive-selection-actions {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.archive-bottom-actions .archive-selection-actions :deep(.el-button) {
+  flex: 1 1 0;
+  padding-inline: var(--mrr-space-2);
+}
+
+.archive-selection-actions :deep(.el-button > span) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archive-selection-count:enabled,
+.archive-wall-selected-count:enabled {
+  color: var(--el-color-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.archive-selection-count b {
+  font-family: var(--mrr-font-mono);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--mrr-foreground);
+}
+
+.archive-selection-count.is-empty b {
+  color: var(--mrr-muted-foreground);
+}
+
+.archive-bottom-actions .archive-download-all {
+  width: 100%;
+}
+
+.archive-bottom-actions :deep(.el-button) {
+  min-width: 0;
+  margin: 0;
+}
+
+.archive-wall-toolbar-actions,
+.export-progress,
+.export-state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.archive-wall-toolbar-actions .archive-selection-actions {
+  flex-wrap: wrap;
+}
+
+.export-progress {
+  grid-column: 1 / -1;
+  gap: var(--mrr-space-1) var(--mrr-space-3);
+  font-size: var(--mrr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.archive-bottom-actions .export-progress {
+  display: grid;
+}
+
+.export-state {
+  justify-content: space-between;
+  color: var(--text-primary);
+}
+
+.export-state :deep(.el-button) {
+  flex: none;
+}
+
+@media (min-width: 1101px) {
+  .archive-bottom-actions {
+    padding-top: var(--mrr-space-1);
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .archive-bottom-actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .archive-wall-toolbar-actions {
+    flex-basis: 100%;
+  }
+}
+</style>

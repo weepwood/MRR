@@ -10,6 +10,7 @@ const props = defineProps<{
   isSelected: (image: GalleryImage) => boolean
   selectedType: number | 'all'
   showTypeCode: boolean
+  exportRunning: boolean
 }>()
 const emit = defineEmits<{ jump: [image: GalleryImage], remove: [image: GalleryImage] }>()
 const open = defineModel<boolean>({ required: true })
@@ -61,6 +62,9 @@ function onClosed() {
   <MrrDialog v-model="open" title="已选影像" width="min(480px, 94vw)" :footer="false" @closed="onClosed">
     <p class="review-summary" role="status">
       共 {{ rows.length }} 张，按原档顺序排列。点击定位，跨分类时显示全部。
+    </p>
+    <p v-if="exportRunning" class="review-summary" role="status">
+      修改选页将停止本次导出
     </p>
     <ol ref="list" class="review-items archive-scroll-region" :start="(page - 1) * pageSize + 1">
       <li v-for="({ image, position }, index) in visible" :key="position">

@@ -10,7 +10,7 @@ import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { ElMessage } from 'element-plus'
-import { FileText as Document, Download, Printer, Settings } from 'lucide-vue-next'
+import { Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
@@ -19,7 +19,6 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups.vue'
 import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
-import { actionDialog } from '@/ui/components/ActionDialog'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES, ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
@@ -36,8 +35,8 @@ import {
 } from '@/utils/system-settings'
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
 import ArchiveHeader from './archive/components/ArchiveHeader.vue'
-import ArchiveLookupNotice from './archive/components/ArchiveLookupNotice.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'
+import ArchiveOutputActions from './archive/components/ArchiveOutputActions.vue'
 import ArchiveQueryFailure from './archive/components/ArchiveQueryFailure.vue'
 import ArchiveSelectionReview from './archive/components/ArchiveSelectionReview.vue'
 import ArchiveWall from './archive/components/ArchiveWall.vue'
@@ -60,7 +59,7 @@ import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZ
 import { useArchiveSelectionStorage } from './archive/composables/useArchiveSelectionStorage'
 import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
-import { archiveDownloadLabel, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from './archive/utils/export-presentation'
+import { isExportActive } from './archive/utils/export-presentation'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
@@ -99,6 +98,8 @@ const {
   idCardToken,
   maskedIdCard,
   downloadJob,
+  downloadPollIssue,
+  retryDownloadStatus,
   downloadJobCancelling,
   downloadJobDownloading,
   loadImages,
@@ -170,6 +171,8 @@ const {
   printPreparation,
   exportingPdf,
   pdfJob,
+  pdfPollIssue,
+  retryPdfStatus,
   pdfJobCancelling,
   pdfJobDownloading,
   printSelected,
@@ -203,6 +206,8 @@ const archivePath = computed(() => route.name === 'archiveEmbedded' ? '/archive/
 const showBackToStatisticsDetail = computed(() => route.query.from === 'statistics-detail')
 const {
   job: selectedZipJob,
+  pollIssue: selectedZipIssue,
+  retryStatus: retrySelectedZipStatus,
   creating: selectedZipCreating,
   cancelling: selectedZipCancelling,
   downloading: selectedZipDownloading,
@@ -253,55 +258,6 @@ const viewerEmptyKind = computed<ArchiveEmptyKind>(() => {
   return errorMsg.value ? 'error' : 'idle'
 })
 
-const downloadButtonLoading = computed(() =>
-  downloading.value || downloadJobDownloading.value || downloadJobCancelling.value,
-)
-const pdfButtonLoading = computed(() =>
-  exportingPdf.value || pdfJobDownloading.value || pdfJobCancelling.value,
-)
-const downloadButtonType = computed(() => resolveExportButtonType(downloadJob.value, ''))
-const pdfButtonType = computed(() => resolveExportButtonType(pdfJob.value, ''))
-const downloadButtonLabel = computed(() => archiveDownloadLabel(downloadJob.value))
-const pdfButtonLabel = computed(() => pdfExportLabel(pdfJob.value, selectedCount.value))
-const pdfShortLabel = computed(() => pdfCompactLabel(pdfJob.value))
-
-const selectedZipLabel = computed(() => {
-  const job = selectedZipJob.value
-  if (job && isJobRunning(job)) {
-    return `取消选中 ZIP（${job.processedCount}/${job.plannedCount}）`
-  }
-  return job?.status === 'SUCCESS' ? '重新下载选中 ZIP' : `导出选中 ZIP（${selectedCount.value}）`
-})
-const selectedZipShortLabel = computed(() => {
-  const job = selectedZipJob.value
-  if (job && isJobRunning(job)) {
-    return '取消 ZIP'
-  }
-  return job?.status === 'SUCCESS' ? '下载 ZIP' : 'ZIP'
-})
-
-async function handleSelectedZipAction() {
-  try {
-    const job = selectedZipJob.value
-    if (outputBlocked.value && !isJobRunning(job)) { return }
-    if (job?.status === 'SUCCESS') {
-      await downloadSelectedZip()
-    }
-    else if (job && isJobRunning(job)) {
-      if (await confirmCancel('选中 ZIP')) {
-        await cancelSelectedZip(job.id)
-      }
-    }
-    else {
-      dismissSelectedZip()
-      await startSelectedZip()
-    }
-  }
-  catch (error: unknown) {
-    ElMessage.error((error as { message?: string })?.message || '选中 ZIP 操作失败')
-  }
-}
-
 const { selectionStorageKey, forgetSelection } = useArchiveSelectionStorage(
   images,
   loadedImageQuery,
@@ -314,24 +270,6 @@ function sanitizeParam(val: unknown): string {
   const value = Array.isArray(val) ? val[0] : val
   const text = String(value ?? '').trim()
   return text.startsWith(':') ? '' : text
-}
-
-async function confirmCancel(label: string): Promise<boolean> {
-  try {
-    await actionDialog.confirm(
-      `${label}正在后台生成，确定取消当前任务吗？`,
-      '取消导出任务',
-      {
-        confirmButtonText: '取消任务',
-        cancelButtonText: '继续生成',
-        type: 'warning',
-      },
-    )
-    return true
-  }
-  catch {
-    return false
-  }
 }
 
 function applyArchiveSettings(settings: EffectiveSystemSettings, applyDefaultView = true) {
@@ -661,14 +599,17 @@ let selectionMessage: ReturnType<typeof notify.info> | undefined
 function withSelectionFeedback(change: () => void) {
   if (!canSelect.value) { return }
   const { archiveNotifySelected, archiveNotifyDeselected } = archiveDisplaySettings.value
-  if (!archiveNotifySelected && !archiveNotifyDeselected) {
-    change()
-    return
-  }
+  const wasExporting = isSelectionExportBusy()
   const before = selectedIds.value
   change()
   const after = selectedIds.value
   if (before === after) { return }
+  if (wasExporting) {
+    dismissSelectionMessage()
+    selectionMessage = notify.info('选页已更改，已停止接收原选页导出结果')
+    return
+  }
+  if (!archiveNotifySelected && !archiveNotifyDeselected) { return }
   let added = 0
   let removed = 0
   for (const key of after) { if (!before.has(key)) { added++ } }
@@ -897,48 +838,55 @@ watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.i
   if (printOpen.value) { closePrint() }
 }, { flush: 'sync' })
 
-async function handleDownloadAction() {
-  const current = downloadJob.value
-  if (outputBlocked.value && !isJobRunning(current)) { return }
-  if (!current) {
-    await handleDownload()
-    return
-  }
-  if (current.status === 'SUCCESS') {
-    await downloadPreparedArchive()
-    return
-  }
-  if (isJobRunning(current)) {
-    if (await confirmCancel('病案 ZIP')) {
-      await cancelDownloadJob(current.id)
-    }
-    return
-  }
-  dismissDownloadJob()
-  await nextTick()
-  if (!outputBlocked.value) { await handleDownload() }
-}
+// 两种布局共享动作，三个导出实例仍各自校验会话、任务与选页范围。
+const outputControls = computed(() => ({
+  internal: showSelectionStatus.value,
+  selectedCount: selectedCount.value,
+  selectionNotice: selectionNotice.value,
+  pending: pendingResult.value,
+  changed: draftChanged.value,
+  blocked: outputBlocked.value,
+  printing: printing.value,
+  whole: {
+    name: '整档 ZIP',
+    requiresSelection: false,
+    job: downloadJob.value,
+    issue: downloadPollIssue.value,
+    busy: downloading.value || downloadJobDownloading.value || downloadJobCancelling.value,
+    start: handleDownload,
+    cancel: cancelDownloadJob,
+    download: downloadPreparedArchive,
+    dismiss: dismissDownloadJob,
+    retryStatus: retryDownloadStatus,
+  },
+  zip: {
+    name: '选页 ZIP',
+    requiresSelection: true,
+    job: selectedZipJob.value,
+    issue: selectedZipIssue.value,
+    busy: selectedZipCreating.value || selectedZipDownloading.value || selectedZipCancelling.value,
+    start: startSelectedZip,
+    cancel: cancelSelectedZip,
+    download: downloadSelectedZip,
+    dismiss: dismissSelectedZip,
+    retryStatus: retrySelectedZipStatus,
+  },
+  pdf: {
+    name: '选页 PDF',
+    requiresSelection: true,
+    job: pdfJob.value,
+    issue: pdfPollIssue.value,
+    busy: exportingPdf.value || pdfJobDownloading.value || pdfJobCancelling.value,
+    start: () => exportSelectedPdf(selectedItems.value),
+    cancel: cancelPdfJob,
+    download: downloadPreparedPdf,
+    dismiss: dismissPdfJob,
+    retryStatus: retryPdfStatus,
+  },
+}))
 
-async function handleExportPdfAction() {
-  const current = pdfJob.value
-  if (outputBlocked.value && !isJobRunning(current)) { return }
-  if (!current) {
-    await exportSelectedPdf(selectedItems.value)
-    return
-  }
-  if (current.status === 'SUCCESS') {
-    await downloadPreparedPdf()
-    return
-  }
-  if (isJobRunning(current)) {
-    if (await confirmCancel('病案 PDF')) {
-      await cancelPdfJob(current.id)
-    }
-    return
-  }
-  dismissPdfJob()
-  await nextTick()
-  if (!outputBlocked.value) { await exportSelectedPdf(selectedItems.value) }
+function isSelectionExportBusy() {
+  return isExportActive(outputControls.value.zip) || isExportActive(outputControls.value.pdf)
 }
 
 function selectRecentLookup(item: ArchiveSearchHistoryItem) {
@@ -1128,6 +1076,7 @@ onUnmounted(() => {
     <ArchiveSelectionReview
       v-if="canSelect"
       v-model="selectionReviewOpen"
+      :export-running="isSelectionExportBusy()"
       :images="images"
       :is-selected="isSelected"
       :selected-type="selectedType"
@@ -1212,7 +1161,6 @@ onUnmounted(() => {
           </div>
 
           <div class="archive-wall-toolbar-controls">
-            <ArchiveLookupNotice v-if="showSelectionStatus" :pending="pendingResult" :changed="draftChanged" @restore="restoreLoaded" />
             <el-select
               :model-value="selectedType"
               class="archive-wall-type-select"
@@ -1233,53 +1181,12 @@ onUnmounted(() => {
               <el-button size="small" :disabled="!canSelect" :type="filteredImagesSelected ? 'primary' : undefined" plain @click="toggleFilteredSelection">
                 {{ filteredImagesSelected ? '取消当前全选' : '全选当前类型' }}
               </el-button>
-              <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
-              <button type="button" class="archive-wall-selected-count" aria-live="polite" :disabled="!selectedCount || !canSelect" :aria-label="`查看已选 ${selectedCount} 张影像`" @click="selectionReviewOpen = true">
-                已选 {{ selectedCount }} 张
-              </button>
             </template>
 
             <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
               退出调阅
             </el-button>
-            <div v-else class="archive-wall-toolbar-actions">
-              <el-button
-                size="small"
-                :type="downloadButtonType || undefined"
-                :icon="Download"
-                :loading="downloadButtonLoading"
-                :disabled="outputBlocked && !isJobRunning(downloadJob)"
-                @click="handleDownloadAction"
-              >
-                {{ downloadButtonLabel }}
-              </el-button>
-              <el-button
-                v-if="showSelectionStatus"
-                size="small"
-                :icon="Download"
-                :disabled="!selectedCount || (outputBlocked && !isJobRunning(selectedZipJob))"
-                :loading="selectedZipCreating || selectedZipCancelling || selectedZipDownloading"
-                @click="handleSelectedZipAction"
-              >
-                {{ selectedZipLabel }}
-              </el-button>
-              <el-button size="small" :icon="Printer" :loading="printing" :disabled="!selectedCount || outputBlocked" @click="handlePrint">
-                打印选中页面
-                <template v-if="selectedCount">
-                  （{{ selectedCount }}）
-                </template>
-              </el-button>
-              <el-button
-                size="small"
-                :type="pdfButtonType || undefined"
-                :icon="Document"
-                :loading="pdfButtonLoading"
-                :disabled="(!pdfJob && !selectedCount) || (outputBlocked && !isJobRunning(pdfJob))"
-                @click="handleExportPdfAction"
-              >
-                {{ pdfButtonLabel }}
-              </el-button>
-            </div>
+            <ArchiveOutputActions v-else wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint" />
             <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
           </div>
         </div>
@@ -1388,64 +1295,13 @@ onUnmounted(() => {
             </div>
           </template>
 
-          <!--
-            底部操作区：上排是「对选中影像」的三项操作，选中数量只写一次；下排是不依赖选择的整份下载。
-            按钮可见文字收短，完整说明（含进度）放在 aria-label / title 中。
-          -->
-          <div v-if="images.length > 0 && (showSelectionStatus || !isExternalTicketMode)" class="archive-bottom-actions">
-            <ArchiveLookupNotice v-if="showSelectionStatus" :pending="pendingResult" :changed="draftChanged" @restore="restoreLoaded" />
-            <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
-            <div class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
-              <button v-if="showSelectionStatus" type="button" class="archive-selection-count" aria-live="polite" :class="{ 'is-empty': !selectedCount }" :disabled="!selectedCount || !canSelect" :aria-label="`查看已选 ${selectedCount} 张影像`" @click="selectionReviewOpen = true">
-                已选 <b>{{ selectedCount }}</b> 张
-              </button>
-              <el-button
-                v-if="showSelectionStatus"
-                :icon="Download"
-                :disabled="!selectedCount || (outputBlocked && !isJobRunning(selectedZipJob))"
-                :loading="selectedZipCreating || selectedZipCancelling || selectedZipDownloading"
-                :aria-label="selectedZipLabel"
-                :title="selectedZipLabel"
-                @click="handleSelectedZipAction"
-              >
-                {{ selectedZipShortLabel }}
-              </el-button>
-              <el-button
-                v-if="!isExternalTicketMode"
-                :icon="Printer"
-                :loading="printing"
-                :disabled="!selectedCount || outputBlocked"
-                :aria-label="`打印选中页面（${selectedCount}）`"
-                :title="`打印选中页面（${selectedCount}）`"
-                @click="handlePrint"
-              >
-                打印
-              </el-button>
-              <el-button
-                v-if="!isExternalTicketMode"
-                :type="pdfButtonType || undefined"
-                :icon="Document"
-                :loading="pdfButtonLoading"
-                :disabled="(!pdfJob && !selectedCount) || (outputBlocked && !isJobRunning(pdfJob))"
-                :aria-label="pdfButtonLabel"
-                :title="pdfButtonLabel"
-                @click="handleExportPdfAction"
-              >
-                {{ pdfShortLabel }}
-              </el-button>
-            </div>
-            <el-button
-              v-if="!isExternalTicketMode"
-              class="archive-download-all"
-              :type="downloadButtonType || undefined"
-              :icon="Download"
-              :loading="downloadButtonLoading"
-              :disabled="outputBlocked && !isJobRunning(downloadJob)"
-              @click="handleDownloadAction"
-            >
-              {{ downloadButtonLabel }}
-            </el-button>
-          </div>
+          <ArchiveOutputActions
+            v-if="images.length && !isExternalTicketMode"
+            v-bind="outputControls"
+            @restore="restoreLoaded"
+            @review="selectionReviewOpen = true"
+            @print="handlePrint"
+          />
         </section>
 
         <div v-if="showViewer" class="viewer-layout">
@@ -1579,23 +1435,15 @@ onUnmounted(() => {
   content: "·";
 }
 
-.archive-wall-toolbar-controls,
-.archive-wall-toolbar-actions {
+.archive-wall-toolbar-controls {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
   align-items: center;
+  justify-content: flex-end;
   min-width: 0;
   max-width: 100%;
-}
-
-.archive-wall-toolbar-controls {
-  flex: 1 1 auto;
-  justify-content: flex-end;
-}
-
-.archive-wall-toolbar-actions {
-  flex: 0 1 auto;
 }
 
 .archive-wall-settings-trigger {
@@ -1607,25 +1455,6 @@ onUnmounted(() => {
 .archive-wall-type-select {
   flex: 0 1 168px;
   min-width: 0;
-}
-
-.archive-selection-notice {
-  grid-column: 1 / -1;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-primary);
-}
-
-.archive-selection-count,
-.archive-wall-selected-count {
-  flex: none;
-  padding: var(--mrr-space-1) 0;
-  font-size: var(--mrr-font-size-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  background: transparent;
-  border: 0;
-  border-radius: var(--mrr-radius-sm);
 }
 
 .archive-wall-toolbar :deep(.el-button),
@@ -1650,62 +1479,6 @@ onUnmounted(() => {
 
 .has-viewer .archive-sidebar {
   overflow: hidden auto;
-}
-
-.archive-bottom-actions {
-  display: grid;
-  flex: none;
-  gap: var(--mrr-space-2);
-  padding-top: var(--mrr-space-3);
-  margin-top: auto;
-}
-
-/* flex 而非固定列：外部 / 兼容模式下按钮数量不同，余下按钮平分宽度。 */
-.archive-selection-actions {
-  display: flex;
-  gap: var(--mrr-space-2);
-  align-items: center;
-  min-width: 0;
-}
-
-.archive-selection-actions :deep(.el-button) {
-  flex: 1 1 0;
-  padding-inline: var(--mrr-space-2);
-}
-
-.archive-selection-actions :deep(.el-button > span) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.archive-selection-count:enabled,
-.archive-wall-selected-count:enabled {
-  color: var(--el-color-primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.archive-selection-count b {
-  font-family: var(--mrr-font-mono);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--mrr-foreground);
-}
-
-.archive-selection-count.is-empty b {
-  color: var(--mrr-muted-foreground);
-}
-
-.archive-download-all {
-  width: 100%;
-}
-
-.archive-bottom-actions :deep(.el-button) {
-  min-width: 0;
-  margin: 0;
 }
 
 .archive-workspace.is-empty {
@@ -1877,10 +1650,6 @@ onUnmounted(() => {
     min-height: 116px;
     overflow-y: auto;
   }
-
-  .archive-bottom-actions {
-    padding-top: var(--mrr-space-1);
-  }
 }
 
 @media (max-width: 1100px) {
@@ -1979,12 +1748,6 @@ onUnmounted(() => {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .archive-bottom-actions {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    margin-top: 0;
-  }
-
   .archive-workspace.has-viewer .viewer-layout {
     height: min(68vh, 640px);
     min-height: 420px;
@@ -2005,10 +1768,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 720px) {
-  .archive-wall-toolbar-actions {
-    flex-basis: 100%;
-  }
-
   .archive-wall-type-select {
     flex-basis: 148px;
   }

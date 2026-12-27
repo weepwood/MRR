@@ -109,6 +109,16 @@ export function isRequestCanceled(error: unknown): boolean {
       && (error.code === 'ERR_CANCELED' || error.config?.signal?.aborted === true))
 }
 
+/**
+ * 供已耗尽自动重试的只读请求判断是否展示手动恢复。复用 HTTP 清单，
+ * 无响应时仅接受明确的网络或超时错误，不把取消、业务校验失败当作网络故障。
+ */
+export function isTransientRequestFailure(error: unknown): boolean {
+  if (!axios.isAxiosError(error) || isRequestCanceled(error)) { return false }
+  if (error.response) { return RETRYABLE_STATUS_CODES.has(error.response.status) }
+  return error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT'
+}
+
 export function getRequestRetryDecision(
   error: unknown,
   random: () => number = Math.random,

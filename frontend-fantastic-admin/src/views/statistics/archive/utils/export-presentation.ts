@@ -1,4 +1,18 @@
+import type { ArchivePollIssue } from '../types'
 import type { ArchiveExportJob } from '@/api/modules/archive-export'
+
+export interface ArchiveExportControl {
+  name: string
+  requiresSelection: boolean
+  job: ArchiveExportJob | null
+  issue: ArchivePollIssue | null
+  busy: boolean
+  start: () => Promise<void>
+  cancel: (expectedId: string) => Promise<void>
+  download: () => Promise<void>
+  dismiss: () => void
+  retryStatus: (expectedId: string) => Promise<void>
+}
 
 function formatBytes(value: number | undefined): string {
   const bytes = Number(value || 0)
@@ -35,14 +49,24 @@ export function isJobRunning(job: ArchiveExportJob | null): boolean {
   return job?.status === 'PENDING' || job?.status === 'PROCESSING'
 }
 
+export function isExportActive(item: ArchiveExportControl) {
+  return item.busy || isJobRunning(item.job)
+}
+
+export function exportProgress({ job, issue, busy }: ArchiveExportControl) {
+  if (issue?.checking) { return '正在查询进度' }
+  if (issue) { return issue.retryable ? '进度更新中断' : '状态待核实' }
+  if (job?.status === 'SUCCESS' && busy) { return '文件已生成，正在下载' }
+  if (!job) { return '正在准备文件' }
+  if (busy || job.cancelRequested) { return '正在取消' }
+  const total = Math.max(0, Number(job.plannedCount || 0))
+  const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
+  if (job.status === 'PENDING' && job.scope === 'WHOLE_ARCHIVE') { return `准备中，预计 ${total} 张` }
+  return total > 0 ? `正在生成 ${completed}/${total}` : '正在生成'
+}
+
 export function archiveDownloadLabel(job: ArchiveExportJob | null) {
-  if (job?.status === 'PENDING' || job?.status === 'PROCESSING') {
-    const total = Math.max(0, Number(job.plannedCount || 0))
-    const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
-    return total > 0
-      ? `下载病案（后端生成 ${completed}/${total}）`
-      : '下载病案（后端生成）'
-  }
+  if (isJobRunning(job)) { return '取消整档 ZIP' }
   if (job?.status === 'SUCCESS') {
     const imageCount = Math.max(0, Number(job.processedCount || job.plannedCount || 0))
     return `下载病案（${imageCount} 张，${formatBytes(job.outputBytes)}）`
@@ -54,11 +78,7 @@ export function archiveDownloadLabel(job: ArchiveExportJob | null) {
  * 取消生成或下载已生成文件，文案与实际操作不一致。
  */
 export function pdfExportLabel(job: ArchiveExportJob | null, selectedCount: number) {
-  if (job && isJobRunning(job)) {
-    const total = Math.max(0, Number(job.plannedCount || 0))
-    const completed = Math.min(total, Math.max(0, Number(job.processedCount || 0)))
-    return total > 0 ? `取消 PDF（后端生成 ${completed}/${total}）` : '取消 PDF（后端生成）'
-  }
+  if (isJobRunning(job)) { return '取消 PDF' }
   if (job?.status === 'SUCCESS') {
     return '下载已生成的 PDF'
   }

@@ -1,0 +1,172 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { firstBah, holdRequest, nextBah, prepareReader } from './helpers/reader-sample'
+
+const jobs = '**/api/v1/archive-exports/jobs'
+const reply = (data: unknown) => ({ json: { code: 200, data } })
+const exportsToStart = [
+  { label: '整档 ZIP', name: /下载病案/, id: 'whole', format: 'ZIP', whole: true },
+  { label: '选页 ZIP', name: /导出选中 ZIP/, id: 'zip', format: 'ZIP', whole: false },
+  { label: '选页 PDF', name: /导出选中 PDF/, id: 'pdf', format: 'PDF', whole: false },
+]
+
+async function interceptJobs(page: Page, offline = false) {
+  const creations: string[] = []
+  const cancellations: string[] = []
+  const polls: string[] = []
+  await prepareReader(page)
+  await page.route('**/api/v1/archive-exports/plan/pdf/selection', route => route.fulfill(reply({
+    format: 'PDF',
+    wholeArchive: false,
+    selectedCount: 1,
+    executionMode: 'BACKEND_JOB',
+  })))
+  await page.route(jobs, (route) => {
+    const { format, ids, bah } = route.request().postDataJSON()
+    expect(bah).toBe(firstBah)
+    if (ids) { expect(ids).toEqual(['9100']) }
+    const id = ids ? format.toLowerCase() : 'whole'
+    creations.push(id)
+    return route.fulfill(reply({
+      id,
+      format,
+      scope: ids ? 'SELECTED_IMAGES' : 'WHOLE_ARCHIVE',
+      status: 'PENDING',
+      plannedCount: ids ? 1 : 7,
+      processedCount: 0,
+      failedCount: 0,
+      cancelRequested: false,
+    }))
+  })
+  for (const item of exportsToStart) {
+    const { id, whole, format } = item
+    const info = {
+      id,
+      format,
+      scope: whole ? 'WHOLE_ARCHIVE' : 'SELECTED_IMAGES',
+      plannedCount: whole ? 6 : 1,
+      processedCount: whole ? 3 : 0,
+      failedCount: 0,
+    }
+    await page.route(`${jobs}/${id}`, (route) => {
+      expect(route.request().method()).toBe('GET')
+      polls.push(id)
+      if (polls.filter(job => job === id).length <= 3) {
+        return offline ? route.abort('internetdisconnected') : route.fulfill({ status: 503, json: { code: 503 } })
+      }
+      return route.fulfill(reply({ ...info, status: 'PROCESSING', cancelRequested: false }))
+    })
+    await page.route(`${jobs}/${id}/cancel`, (route) => {
+      cancellations.push(id)
+      return route.fulfill(reply({ ...info, status: 'CANCELLED', cancelRequested: true }))
+    })
+  }
+  return { creations, polls, cancellations }
+}
+
+for (const wall of [false, true]) {
+  test(`${wall ? '全景断网' : '侧栏 503'}，三类任务分别恢复且不重复创建，取消另需确认`, async ({ page }) => {
+    const { creations, polls, cancellations } = await interceptJobs(page, wall)
+    if (wall) {
+      await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' })))
+    }
+    await page.goto(`/archive?bah=${firstBah}`)
+    const actions = page.locator(wall ? '.archive-wall-toolbar' : '.archive-bottom-actions')
+    await expect(actions.getByRole('button', { name: /下载病案/ })).toBeEnabled()
+    if (wall) { await page.locator('.archive-wall-image-stage').first().click({ modifiers: ['Control'] }) }
+    else { await page.locator('.thumb-check').first().click() }
+    for (const item of exportsToStart) {
+      await actions.getByRole('button', { name: item.name }).click()
+      await expect.poll(() => creations.includes(item.id)).toBe(true)
+    }
+    await expect(actions).toContainText('修改选页将停止本次导出')
+    const recover = actions.getByRole('button', { name: /^重新查询.*进度$/ })
+    await expect(recover).toHaveCount(3)
+    expect(await actions.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    for (const { id, label } of exportsToStart) {
+      expect(polls.filter(value => value === id)).toHaveLength(3)
+      await actions.getByRole('button', { name: `重新查询${label}进度`, exact: true }).click()
+      await expect.poll(() => polls.filter(value => value === id).length).toBe(4)
+    }
+    await expect(recover).toHaveCount(0)
+    await expect(actions).toContainText('3/6')
+    expect(creations).toEqual(['whole', 'zip', 'pdf'])
+    expect(cancellations).toEqual([])
+    await actions.getByRole('button', { name: /取消整档 ZIP/ }).click()
+    await page.getByRole('button', { name: '取消任务', exact: true }).click()
+    await expect.poll(() => cancellations).toEqual(['whole'])
+    await expect(actions.getByRole('button', { name: /下载病案/ })).toBeEnabled()
+    if (!wall) {
+      await actions.getByRole('button', { name: '查看已选 1 张影像' }).click()
+      const dialog = page.getByRole('dialog', { name: '已选影像' })
+      await expect(dialog).toContainText('修改选页将停止本次导出')
+      await dialog.getByRole('button', { name: '取消勾选原档第 1 张' }).click()
+      await expect(page.getByText('选页已更改，已停止接收原选页导出结果', { exact: true })).toBeVisible()
+      await expect.poll(() => cancellations.toSorted()).toEqual(['pdf', 'whole', 'zip'])
+      await expect(actions).not.toContainText('修改选页将停止本次导出')
+    }
+  })
+}
+
+test('整档恢复过程中切换病案，不自动交付迟到的旧文件', async ({ page }) => {
+  const { creations, polls } = await interceptJobs(page)
+  const gate = holdRequest()
+  const downloads: string[] = []
+  await page.route(`${jobs}/whole`, async (route) => {
+    if (polls.length < 3) { return route.fallback() }
+    polls.push('recovery')
+    await gate.ready
+    await route.fulfill(reply({
+      id: 'whole',
+      format: 'ZIP',
+      scope: 'WHOLE_ARCHIVE',
+      status: 'SUCCESS',
+      plannedCount: 6,
+      processedCount: 6,
+      outputBytes: 3,
+    }))
+  })
+  await page.route(`${jobs}/whole/download`, (route) => {
+    downloads.push('whole')
+    return route.fulfill({ contentType: 'application/zip', body: 'old' })
+  })
+  try {
+    await page.goto(`/archive?bah=${firstBah}`)
+    await page.locator('.archive-download-all').click()
+    await page.getByRole('button', { name: '重新查询整档 ZIP进度' }).click()
+    await expect.poll(() => polls.at(-1)).toBe('recovery')
+    const input = page.locator('[name=archive-bah]')
+    await input.fill(nextBah)
+    await input.press('Enter')
+    await expect(page.locator('.patient-field--record-number .field-value')).toHaveText(nextBah)
+    const response = page.waitForResponse(res => res.url().endsWith('/jobs/whole'))
+    gate.release()
+    await (await response).finished()
+    await expect(page.locator('.archive-download-all')).toContainText('下载病案（整份）')
+    expect(creations).toEqual(['whole'])
+    expect(downloads).toEqual([])
+  }
+  finally { gate.release() }
+})
+
+test('输入校验失败后返回同一病案，也不能复活已失效的整档任务', async ({ page }) => {
+  const { creations } = await interceptJobs(page)
+  await page.goto(`/archive?bah=${firstBah}`)
+  await page.locator('.archive-download-all').click()
+  const retry = page.getByRole('button', { name: '重新查询整档 ZIP进度' })
+  await expect(retry).toBeVisible()
+  const refresh = page.waitForResponse(res => res.url().includes('/img/search?'))
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await refresh
+  await expect(retry).toBeEnabled()
+  const input = page.locator('[name=archive-bah]')
+  await input.fill('10000000')
+  await input.press('Enter')
+  await expect(page.locator('.thumb-item')).toHaveCount(0)
+  await input.fill(firstBah)
+  await input.press('Enter')
+  await expect(page.locator('.patient-field--record-number .field-value')).toHaveText(firstBah)
+  await expect(page.locator('.archive-download-all')).toContainText('下载病案（整份）')
+  await expect(retry).toHaveCount(0)
+  expect(creations).toEqual(['whole'])
+})

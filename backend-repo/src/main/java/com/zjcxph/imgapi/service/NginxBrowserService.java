@@ -22,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -237,7 +239,8 @@ public class NginxBrowserService {
                 .stream()
                 .sorted(Comparator
                         .comparing(NginxBrowserPageDTO.Entry::directory).reversed()
-                        .thenComparing(entry -> entry.name().toLowerCase(Locale.ROOT)))
+                        .thenComparing(entry -> entry.name().toLowerCase(Locale.ROOT))
+                        .thenComparing(NginxBrowserPageDTO.Entry::name))
                 .toList();
     }
 
@@ -510,12 +513,16 @@ public class NginxBrowserService {
         if (value == null || value.isBlank()) {
             return null;
         }
+        // Nginx autoindex 的 JSON 使用 HTTP 日期，部分上游返回 ISO 时间。
         try {
+            if (value.indexOf(',') >= 0) {
+                return OffsetDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+            }
             return Instant.parse(value);
-        } catch (Exception ignored) {
+        } catch (DateTimeParseException ignored) {
             try {
                 return OffsetDateTime.parse(value).toInstant();
-            } catch (Exception ignoredAgain) {
+            } catch (DateTimeParseException invalid) {
                 return null;
             }
         }

@@ -298,20 +298,20 @@ test('工具栏编辑器预设标记、勾选对齐、悬停和排序按钮几�
     return { x: rect.x, width: rect.width, height: rect.height, checkbox: checkbox.x, label: label.getBoundingClientRect().x, color: getComputedStyle(label).color }
   }))
   const before = await geometry()
-  expect(before).toHaveLength(8)
+  expect(before).toHaveLength(9)
   for (const entry of before) {
     expect(entry).toEqual(before[0])
   }
   await rows.first().hover()
   expect(await geometry()).toEqual(before)
   await expect(editor.getByRole('button', { name: '上移选中影像' })).toBeDisabled()
-  await expect(editor.getByRole('button', { name: '下移影像分类' })).toBeDisabled()
+  await expect(editor.getByRole('button', { name: '下移打印本页（单页）' })).toBeDisabled()
   await dialog.screenshot({ path: info.outputPath('toolbar-editor-desktop.png'), animations: 'disabled' })
   await editor.getByRole('checkbox', { name: '放大镜', exact: true }).press('Space')
   await expect(editor.locator('[data-custom-id="magnifier"]')).toBeVisible()
   await expect(preset).toHaveAttribute('aria-pressed', 'false')
   await editor.getByRole('button', { name: '上移放大镜' }).click()
-  await expect.poll(() => editor.locator('[data-custom-id]').evaluateAll(els => els.map(el => el.getAttribute('data-custom-id')))).toEqual(['selection', 'zoom', 'fit', 'magnifier', 'category'])
+  await expect.poll(() => editor.locator('[data-custom-id]').evaluateAll(els => els.map(el => el.getAttribute('data-custom-id')))).toEqual(['selection', 'zoom', 'fit', 'category', 'magnifier', 'printPage'])
   await page.setViewportSize({ width: 390, height: 480 })
   await expect.poll(() => dialog.locator('.settings-content').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await expect(dialog.locator('.settings-footer').getByRole('button', { name: '应用布局' })).toBeVisible()

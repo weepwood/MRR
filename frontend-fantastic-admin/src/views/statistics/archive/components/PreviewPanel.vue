@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<{
   total: number
   isSelected: boolean
   showSelectionStatus?: boolean
+  pagePrint?: 'enabled' | 'disabled'
   savingType?: boolean
   loading?: boolean
   fitMode?: ArchiveFitMode
@@ -53,6 +54,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  printPage: [image: GalleryImage]
   toggle: [intent?: SelectionIntent]
   saveType: [image: GalleryImage, type: number]
   navigate: [delta: number]
@@ -91,6 +93,11 @@ function inlineCommand(id: ToolCommand) {
   switch (id) {
     case 'zoomIn': void reader?.changeZoom(1.2); break
     case 'zoomOut': void reader?.changeZoom(1 / 1.2); break
+    case 'printPage':
+      if (props.pagePrint === 'enabled' && props.image && isInlinePageReady(props.image, props.index)) {
+        emit('printPage', props.image)
+      }
+      break
     case 'fit': reader?.reset(); break
     case 'original': reader?.reset(true); break
     case 'magnifier': inlineMagnifier.value = !inlineMagnifier.value; break
@@ -312,6 +319,7 @@ watch(() => props.previewList, (urls) => {
                 :original="!!inlineReader?.original"
                 :scale="inlineReader?.scale"
                 :ready="!!inlineReader?.ready"
+                :page-print="props.pagePrint"
                 :can-zoom-in="inlineReader?.canZoomIn"
                 :can-zoom-out="inlineReader?.canZoomOut"
                 :magnifier="inlineMagnifier"

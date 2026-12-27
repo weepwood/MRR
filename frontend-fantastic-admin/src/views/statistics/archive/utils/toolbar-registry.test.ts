@@ -4,6 +4,8 @@ import { categoryWidths, normalizeToolbarItems, reorderToolbarItems, splitToolba
 describe('reader toolbar registry', () => {
   it('uses defaults for invalid preferences and preserves explicit empty layout', () => {
     expect(normalizeToolbarItems(null)).toEqual(TOOLBAR_PRESETS[0].items)
+    expect(normalizeToolbarItems(null)).toContain('printPage')
+    expect(normalizeToolbarItems(['selection', 'zoom', 'fit', 'category'])).toEqual(['selection', 'zoom', 'fit', 'category'])
     expect(normalizeToolbarItems([])).toEqual([])
     expect(normalizeToolbarItems(['rotate', 'zoom', 'rotate', 'removed', 3])).toEqual(['rotate', 'zoom'])
   })

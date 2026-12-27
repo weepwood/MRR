@@ -9,6 +9,7 @@ export const TOOLBAR_ITEMS = [
   { id: 'zoom', label: '缩放', horizontal: 68, vertical: 68 },
   { id: 'fit', label: '适应窗口 / 原始尺寸', horizontal: 32, vertical: 32 },
   { id: 'category', label: '影像分类', horizontal: categoryWidths().trigger, vertical: 32 },
+  { id: 'printPage', label: '打印本页（单页）', horizontal: 32, vertical: 32 },
   { id: 'rotate', label: '旋转影像', horizontal: 68, vertical: 68 },
   { id: 'magnifier', label: '放大镜', horizontal: 32, vertical: 32 },
   { id: 'enhance', label: '图像增强', horizontal: 32, vertical: 32 },
@@ -16,7 +17,7 @@ export const TOOLBAR_ITEMS = [
 ] as const
 export type ToolbarItemId = typeof TOOLBAR_ITEMS[number]['id']
 export const TOOLBAR_PRESETS: { name: string, items: ToolbarItemId[] }[] = [
-  { name: '标准阅读', items: ['selection', 'zoom', 'fit', 'category'] },
+  { name: '标准阅读', items: ['selection', 'zoom', 'fit', 'category', 'printPage'] },
   { name: '极简阅读', items: ['selection'] },
   { name: '影像整理', items: ['selection', 'category', 'rotate'] },
   { name: '专业阅读', items: ['zoom', 'fit', 'rotate', 'magnifier', 'enhance', 'mode'] },

@@ -755,6 +755,11 @@ function handleSaveType(image: GalleryImage, type: number) {
 
 const printOpen = ref(false)
 const printSnapshot = shallowRef<GalleryImage[]>([])
+const retainedSelection = ref<number | null>(null)
+const pagePrint = computed(() => {
+  if (!showSelectionStatus.value || !userStore.isSessionVerified || !auth('record:read')) { return undefined }
+  return canSelect.value && !outputBlocked.value && !printing.value && !printOpen.value ? 'enabled' : 'disabled'
+})
 const printSecurityMark = ref('')
 const printFilename = ref('')
 const studioExporting = ref(false)
@@ -773,17 +778,22 @@ function closePrint() {
   studioExporting.value = false
   printOpen.value = false
   printSnapshot.value = []
+  retainedSelection.value = null
   printFilename.value = ''
   cancelPrint()
 }
 
-function handlePrint() {
-  if (outputBlocked.value || !canSelect.value || !userStore.isSessionVerified || !auth('record:read') || printing.value) { return }
-  if (!selectedItems.value.length || selectedItems.value.length > ARCHIVE_PRINT_MAX_IMAGES) {
+function handlePrint(page?: GalleryImage) {
+  if (pagePrint.value !== 'enabled') { return }
+  if (page && (page !== currentImage.value || !currentPageReady())) { return }
+  const source = page ? [page] : selectedItems.value
+  if (!source.length || source.length > ARCHIVE_PRINT_MAX_IMAGES) {
     ElMessage.warning(`请选择 1–${ARCHIVE_PRINT_MAX_IMAGES} 张影像，超出上限请分批打印`)
     return
   }
-  printSnapshot.value = selectedItems.value.map(image => ({ ...image }))
+  // 单页打印不触碰选页、撤销历史或运行中的选页导出。
+  retainedSelection.value = page ? selectedCount.value : null
+  printSnapshot.value = source.map(image => ({ ...image }))
   printFilename.value = archivePrintFilename(printSnapshot.value, patientList.value)
   printEpoch = userStore.sessionEpoch
   printLookup = getImageLookupVersion()
@@ -1093,7 +1103,21 @@ onUnmounted(() => {
       @jump="locateSelected"
       @remove="toggleImageSelection($event, 'deselect')"
     />
-    <PrintStudio v-if="printOpen" v-model="printOpen" v-model:preparation="printPreparation" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
+    <PrintStudio
+      v-if="printOpen"
+      v-model="printOpen"
+      v-model:preparation="printPreparation"
+      :images="printSnapshot"
+      :retained-selection="retainedSelection"
+      :filename="printFilename"
+      :security-mark="printSecurityMark"
+      :security-opacity="archiveSettings.archiveWatermarkOpacity"
+      :printing="printing || studioExporting"
+      :can-export-pdf="auth('record:pdf:export')"
+      @pdf="confirmStudioPdf"
+      @print="confirmPrint"
+      @close="closePrint"
+    />
     <ArchiveMoreSettings
       :view-mode="viewMode"
       :preview-mode="previewMode"
@@ -1195,7 +1219,7 @@ onUnmounted(() => {
             <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
               退出调阅
             </el-button>
-            <ArchiveOutputActions v-else wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint" />
+            <ArchiveOutputActions v-else wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint()" />
             <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
           </div>
         </div>
@@ -1309,7 +1333,7 @@ onUnmounted(() => {
             v-bind="outputControls"
             @restore="restoreLoaded"
             @review="selectionReviewOpen = true"
-            @print="handlePrint"
+            @print="handlePrint()"
           />
         </section>
 
@@ -1337,6 +1361,7 @@ onUnmounted(() => {
           ref="previewPanelRef"
           v-model:display-mode="previewMode"
           :image="currentImage"
+          :page-print="pagePrint"
           :preview-list="previewList"
           :index="selectedImageIndex"
           :total="filteredImages.length"
@@ -1347,6 +1372,7 @@ onUnmounted(() => {
           :fit-mode="archiveDisplaySettings.archiveFitMode"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
+          @print-page="handlePrint"
           :empty-kind="viewerEmptyKind"
           @toggle="toggleCurrent"
           @save-type="handleSaveType"

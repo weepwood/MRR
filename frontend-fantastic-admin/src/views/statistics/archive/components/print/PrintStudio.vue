@@ -22,6 +22,7 @@ import PrintToneLevels from './PrintToneLevels.vue'
 
 const props = defineProps<{
   images: GalleryImage[]
+  retainedSelection: number | null
   filename: string
   securityMark: string
   securityOpacity: number
@@ -451,6 +452,7 @@ function confirm() {
           打印预览
         </h2>
         <span class="mrr-overlay-description">{{ images[0]?.bah ? `病案号 ${images[0].bah}` : '住院病案' }}</span>
+        <strong v-if="retainedSelection !== null">仅本页<template v-if="retainedSelection">，原已选 {{ retainedSelection }} 张保留</template></strong>
         <span class="mrr-overlay-description print-header-summary">共 {{ items.length }} 张影像 · {{ totalPages }} 页</span>
       </div>
     </template>

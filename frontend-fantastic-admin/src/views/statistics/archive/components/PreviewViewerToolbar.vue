@@ -15,6 +15,7 @@ const props = defineProps<{
   inline?: boolean
   scale?: number
   ready?: boolean
+  pagePrint?: 'enabled' | 'disabled'
   canZoomIn?: boolean
   canZoomOut?: boolean
   activeIndex: number
@@ -53,7 +54,12 @@ function scheduleHostResize() {
 const vertical = computed(() => props.direction === 'vertical')
 const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
 const available = computed(() => toolbarAvailableSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline))
-const items = computed(() => splitToolbarItems(configured.value, props.direction, available.value, 4, props.showTypeCode))
+const items = computed(() => {
+  // 先过滤不适用于当前阅读模式的操作，避免占用常驻栏或在更多菜单中重复出现。
+  const applicable = (id: ToolbarItemId) => id !== 'printPage' || !!(props.inline && props.pagePrint)
+  const { pinned, overflow } = splitToolbarItems(configured.value.filter(applicable), props.direction, available.value, 4, props.showTypeCode)
+  return { pinned, overflow: overflow.filter(applicable) }
+})
 const hiddenActiveTools = computed(() =>
   (props.magnifier && items.value.overflow.includes('magnifier'))
   || (props.enhanced && items.value.overflow.includes('enhance')),
@@ -63,6 +69,7 @@ const toolState = computed(() => ({
   inline: props.inline,
   scale: props.scale,
   ready: props.ready,
+  pagePrint: props.pagePrint,
   canZoomIn: props.canZoomIn,
   canZoomOut: props.canZoomOut,
   longMode: props.longMode,

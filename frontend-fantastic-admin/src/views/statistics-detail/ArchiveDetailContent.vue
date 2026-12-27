@@ -7,12 +7,14 @@ import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { LayoutDashboard as DataBoard, Download, RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 
 import { useRouter } from 'vue-router'
 import { exportStatisticsCsv, getStatisticsList, getStatisticsSummary } from '@/api/modules/statistics'
 
+import { hasRecordRows } from '@/api/page-result'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { focusRetryResult } from '@/components/AppError/focus'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
@@ -27,6 +29,7 @@ import { useUserStore } from '@/store/modules/user'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { formatObservedCount, isObservedCount } from '@/utils/display-format'
 import { downloadBlob } from '@/utils/file-download'
 import { formatMedicalRecordCode } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
@@ -63,6 +66,10 @@ const loading = ref(false)
 const error = ref('')
 const summaryData = ref<StatisticsSummary>({ byType: [], total: {} })
 const summaryObserved = ref(false)
+const summaryFailed = ref(false)
+const summaryLoading = ref(false)
+const summarySection = ref<HTMLElement>()
+const summaryError = ref<InstanceType<typeof AppError>>()
 const listObserved = ref(false)
 const observedListTotal = ref<number | null>(null)
 const listData = ref<ListData>({
@@ -77,6 +84,7 @@ const currentPage = ref(1)
 const compactPagination = useMediaQuery('(max-width: 760px)')
 const pageSize = ref(ARCHIVE_DEFAULT_PAGE_SIZE)
 const archiveShelfRef = ref<HTMLElement | null>(null)
+const listError = ref<InstanceType<typeof AppError>>()
 const archiveDisplayMode = ref<ArchiveDisplayMode>('folder')
 const manualListSize = ref<number>()
 const archivePageSizes = computed(() => [...new Set([10, 20, 50, 100, pageSize.value])].sort((a, b) => a - b))
@@ -150,18 +158,11 @@ interface SummaryCard {
   icon: string
 }
 
-/* 展示登记来源观察，不将未加载、失败或无效计数转换为零。 */
-function observedCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-function formatSummaryValue(value: unknown) {
-  return observedCount(value) ? value.toLocaleString('zh-CN') : '未知'
-}
 function currentPageRegisteredPages() {
   if (!listObserved.value) { return null }
   let sum = 0
   for (const item of listData.value.list) {
-    if (!observedCount(item.pages)) { return null }
+    if (!isObservedCount(item.pages)) { return null }
     sum += item.pages
     if (!Number.isSafeInteger(sum)) { return null }
   }
@@ -169,10 +170,10 @@ function currentPageRegisteredPages() {
 }
 
 const summaryCards = computed<SummaryCard[]>(() => [
-  { label: '登记记录数（当前筛选）', value: formatSummaryValue(observedListTotal.value), tone: 'blue', icon: 'i-lucide:folder-open' },
-  { label: '不同登记病案号数', value: formatSummaryValue(summaryObserved.value ? summaryData.value.uniqueBAHCount : null), note: '按旧编号分组，非住院次数', tone: 'green', icon: 'i-lucide:contact-round' },
-  { label: '登记页数合计（全库）', value: formatSummaryValue(summaryObserved.value ? summaryData.value.total?.totalPages : null), note: '非实际影像页数', tone: 'violet', icon: 'i-lucide:file-text' },
-  { label: '当前页登记页数', value: formatSummaryValue(currentPageRegisteredPages()), tone: 'amber', icon: 'i-lucide:files' },
+  { label: '登记记录数（当前筛选）', value: formatObservedCount(observedListTotal.value), tone: 'blue', icon: 'i-lucide:folder-open' },
+  { label: '不同登记病案号数', value: formatObservedCount(summaryObserved.value ? summaryData.value.uniqueBAHCount : null), note: '按旧编号分组，非住院次数', tone: 'green', icon: 'i-lucide:contact-round' },
+  { label: '登记页数合计（全库）', value: formatObservedCount(summaryObserved.value ? summaryData.value.total?.totalPages : null), note: '非实际影像页数', tone: 'violet', icon: 'i-lucide:file-text' },
+  { label: '当前页登记页数', value: formatObservedCount(currentPageRegisteredPages()), tone: 'amber', icon: 'i-lucide:files' },
 ])
 
 function normalizeText(value: unknown) {
@@ -218,6 +219,8 @@ function tableIndex(index: number) {
 async function loadSummary() {
   if (!isCurrentPage()) { return }
   summaryObserved.value = false
+  summaryFailed.value = false
+  summaryLoading.value = true
   summaryRequest?.abort()
   summaryRequest = new AbortController()
   const { signal } = summaryRequest
@@ -225,18 +228,38 @@ async function loadSummary() {
   try {
     const res = await getStatisticsSummary(signal)
     if (current()) {
-      summaryData.value = res.data ?? { byType: [], total: {} }
-      summaryObserved.value = !!res.data
+      const data = res.data
+      if (!data || typeof data !== 'object' || Array.isArray(data) || (data.byType != null && !Array.isArray(data.byType))) {
+        throw new TypeError('未取得有效统计概况')
+      }
+      summaryData.value = data
+      summaryObserved.value = true
     }
   }
   catch (err) {
     if (current()) {
       if (isSessionAccessDenied(err)) { denyStatistics(); return }
       summaryData.value = { byType: [], total: {} }
+      summaryFailed.value = true
     }
+  }
+  finally {
+    if (current()) { summaryLoading.value = false }
   }
 }
 
+async function retrySummary() {
+  if (summaryLoading.value) { return }
+  const id = activationId
+  await loadSummary()
+  await nextTick()
+  if (!isCurrentPage() || id !== activationId || summaryLoading.value) { return }
+  focusRetryResult(summarySection.value, summaryError.value)
+}
+
+// 重新排版、翻页与失败重试会再次请求列表，只有用户提交筛选时才读取输入框。
+const submittedFilters = ref<StatisticsFilters>({})
+const draftChanged = computed(() => JSON.stringify(buildFilters()) !== JSON.stringify(submittedFilters.value))
 const loadedFilters = ref<StatisticsFilters>()
 const canExport = computed(() => {
   const loaded = loadedFilters.value
@@ -273,6 +296,15 @@ function loadArchiveList() {
   return needsFullRefresh ? refreshActivePage() : fetchArchiveList()
 }
 
+async function retryArchiveList() {
+  const retry = loadArchiveList()
+  const id = activationId
+  await retry
+  await nextTick()
+  if (!isCurrentPage() || id !== activationId || loading.value) { return }
+  focusRetryResult(archiveShelfRef.value, listError.value)
+}
+
 async function fetchArchiveList() {
   if (!isCurrentPage()) { return }
   loadedFilters.value = undefined
@@ -285,7 +317,7 @@ async function fetchArchiveList() {
   loading.value = true
   error.value = ''
   try {
-    const submitted = buildFilters()
+    const submitted = submittedFilters.value
     const res = await getStatisticsList({
       ...submitted,
       page: currentPage.value,
@@ -297,18 +329,17 @@ async function fetchArchiveList() {
       return
     }
     const payload = res.data
-    if (!payload || !Array.isArray(payload.list)) { throw new Error('未取得有效登记列表') }
-    const list = payload.list.filter(Boolean)
+    if (!payload || !hasRecordRows(payload.list)) { throw new Error('未取得有效登记列表') }
+    observedListTotal.value = isObservedCount(payload.total) ? payload.total : null
     listData.value = {
-      total: Number(payload.total || 0),
+      total: observedListTotal.value ?? 0,
       size: Number(payload.size || pageSize.value),
       totalPages: Number(payload.totalPages || 0),
       page: Number(payload.page || currentPage.value),
-      list,
+      list: payload.list,
     }
-    observedListTotal.value = observedCount(payload.total) ? payload.total : null
-    listObserved.value = list.length === payload.list.length
-    if (listObserved.value) { loadedFilters.value = submitted }
+    listObserved.value = true
+    loadedFilters.value = submitted
   }
   catch (err: unknown) {
     if (!current()) {
@@ -327,9 +358,15 @@ async function fetchArchiveList() {
   }
 }
 
-function handleSearch() {
+function restartList() {
   currentPage.value = 1
-  loadArchiveList()
+  void loadArchiveList()
+}
+
+function handleSearch() {
+  if (!isCurrentPage()) { return }
+  submittedFilters.value = buildFilters()
+  restartList()
 }
 
 function resetSearch() {
@@ -339,8 +376,7 @@ function resetSearch() {
   filters.type = ''
   filters.dateRange = []
   sortKey.value = 'date-desc'
-  currentPage.value = 1
-  loadArchiveList()
+  handleSearch()
 }
 
 function updateArchivePageSize(containerWidth: number, reload = true) {
@@ -465,6 +501,8 @@ function invalidateRequests() {
   exportLoading.value = false
   error.value = ''
   summaryObserved.value = false
+  summaryLoading.value = false
+  summaryFailed.value = false
   loadedFilters.value = undefined
   listObserved.value = false
   observedListTotal.value = null
@@ -496,6 +534,7 @@ function deactivatePage() {
 
 function clearStatistics() {
   invalidateRequests()
+  submittedFilters.value = {}
   filters.keyword = ''
   filters.bah = ''
   filters.sjh = ''
@@ -540,9 +579,11 @@ onBeforeUnmount(deactivatePage)
       </template>
     </MrrPageHeader>
 
-    <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="统计明细概览">
+    <section ref="summarySection" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact mrr-focus-surface" aria-label="统计明细概览" tabindex="-1" :aria-busy="summaryLoading">
       <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
     </section>
+
+    <AppError v-if="summaryFailed" ref="summaryError" size="compact" message="全库统计和病案类型暂不可用，仍可查询明细。" retry-text="重试加载统计概况" @retry="retrySummary" />
 
     <section class="content-layout">
       <MrrDataTablePanel title="档案列表" :loading="loading" :result-key="listData.list">
@@ -551,7 +592,7 @@ onBeforeUnmount(deactivatePage)
         </template>
 
         <template #filters>
-          <MrrFilterBar class="archive-filters" embedded :focus-ring="false" :advanced-count="advancedCount">
+          <MrrFilterBar class="archive-filters" embedded :draft-changed="draftChanged" :focus-ring="false" :advanced-count="advancedCount">
             <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
               @keyup.enter="handleSearch">
               <template #prefix>
@@ -581,7 +622,7 @@ onBeforeUnmount(deactivatePage)
             -->
             <template #advanced>
               <MrrFilterDateRange v-model="filters.dateRange" label="归档日期" class="filter-date" />
-              <el-select id="detail-filter-sort" v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="handleSearch">
+              <el-select id="detail-filter-sort" v-model="sortKey" class="filter-sort mrr-single-select" aria-label="排序方式" @change="restartList">
                 <template #prefix>
                   <label for="detail-filter-sort" class="mrr-filter-prefix">排序</label>
                 </template>
@@ -599,10 +640,10 @@ onBeforeUnmount(deactivatePage)
           </MrrFilterBar>
         </template>
 
-        <div ref="archiveShelfRef" class="archive-shelf">
+        <div ref="archiveShelfRef" class="archive-shelf mrr-focus-surface" role="region" aria-label="档案查询结果" tabindex="-1">
         <AppLoading v-if="loading" type="table" :rows="8" />
-        <AppError v-else-if="error" :message="error" @retry="loadArchiveList" />
-        <AppEmpty v-else-if="!listData.list.length" description="暂无统计明细" />
+        <AppError v-else-if="error" ref="listError" :message="error" @retry="retryArchiveList" />
+        <AppEmpty v-else-if="!listData.list.length" :description="Object.keys(submittedFilters).length ? '没有符合查询条件的统计明细' : '暂无统计明细'" />
         <div v-else-if="archiveDisplayMode === 'folder'" class="archive-grid">
           <article v-for="(item, index) in listData.list" :key="archiveKey(item, index)" class="archive-folder-card"
             :data-department-name="normalizeText(item.inpatientDepartment)">
@@ -613,7 +654,7 @@ onBeforeUnmount(deactivatePage)
                   {{ normalizeText(item.patientName) === '-' ? '姓名未提供' : normalizeText(item.patientName) }}
                 </h3>
                 <p class="folder-page-count">
-                  <span>{{ formatSummaryValue(item.pages) }} 页</span>
+                  <span>{{ formatObservedCount(item.pages) }} 页</span>
                 </p>
               </header>
 
@@ -709,7 +750,7 @@ onBeforeUnmount(deactivatePage)
             </el-table-column>
             <el-table-column label="登记页数" width="84" align="right">
               <template #default="{ row }">
-                {{ formatSummaryValue(row.pages) }} 页
+                {{ formatObservedCount(row.pages) }} 页
               </template>
             </el-table-column>
             <el-table-column label="负责人" min-width="100">
@@ -734,7 +775,8 @@ onBeforeUnmount(deactivatePage)
           </el-table>
         </div>
 </div>
-        <template #pagination>
+        <!-- 失败时不能把临时的零条数交给分页器，否则它会把失败页自动改回第一页。 -->
+        <template v-if="!error && listData.total > 0" #pagination>
           <el-pagination v-model:current-page="currentPage" v-page-size-label :page-size="pageSize" :page-sizes="archivePageSizes" :total="listData.total"
             :pager-count="compactPagination ? 5 : 7" :disabled="loading"
             :layout="paginationLayout" @update:page-size="handleListSizeChange" @current-change="handleArchivePageChange" />
@@ -755,6 +797,18 @@ onBeforeUnmount(deactivatePage)
 .archive-filters :deep(.filter-type) {
   flex: 0 1 160px;
   width: 160px;
+}
+
+.archive-filters.mrr-filter-bar--narrow :deep(.filter-type) {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+/* 标签、八位编号和清空按钮在 160px 以下会截断末位。 */
+@media (max-width: 389px) {
+  .archive-filters.mrr-filter-bar--narrow :deep(.mrr-filter-field--code) {
+    grid-column: 1 / -1;
+  }
 }
 
 /*
@@ -1009,6 +1063,24 @@ onBeforeUnmount(deactivatePage)
   width: 14px;
   height: 14px;
   margin-left: var(--mrr-space-1);
+}
+
+/* 极窄卡片将科室和出院日期上下排列，右侧操作不随科室名长度换行。 */
+@media (max-width: 389px) {
+  .folder-footer {
+    flex-wrap: nowrap;
+  }
+
+  .folder-meta {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    white-space: normal;
+  }
+
+  .folder-meta-sep {
+    display: none;
+  }
 }
 
 @media (max-width: 480px) {

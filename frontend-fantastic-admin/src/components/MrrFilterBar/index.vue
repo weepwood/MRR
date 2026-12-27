@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{
   /** Count of advanced fields in the last successfully returned list, not draft values. */
   appliedAdvancedCount?: number
   advancedDirty?: boolean
+  /** 查询前保留草稿，列表导航仍沿用上次提交的条件。 */
+  draftChanged?: boolean
 }>(), {
   compact: false,
   embedded: false,
@@ -164,7 +166,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 </script>
 
 <template>
-  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid', 'mrr-filter-bar--has-summary': showSummary }">
+  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid', 'mrr-filter-bar--has-summary': showSummary || props.draftChanged }">
     <div class="mrr-filter-bar__row">
       <div ref="fields" class="mrr-filter-bar__fields" :data-grid-columns="columns">
         <slot />
@@ -187,8 +189,11 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
         <slot name="advanced" />
       </div>
     </div>
-    <p v-if="showSummary" class="mrr-filter-bar__summary" role="status">
-      列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<slot name="summary" /><span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
+    <p v-if="showSummary || props.draftChanged" class="mrr-filter-bar__summary" role="status">
+      <template v-if="showSummary">
+        列表已应用 {{ props.appliedAdvancedCount }} 项高级条件<slot name="summary" /><span v-if="props.advancedDirty"> · 当前高级条件与列表结果不同</span>
+      </template>
+      <span v-if="props.draftChanged">筛选条件已修改，点击“查询”后生效。</span>
     </p>
   </div>
 </template>

@@ -83,3 +83,48 @@ for (const { key, params, search } of datasets) {
     expect(await submit()).toEqual({})
   })
 }
+
+test('导入卡片只保留一个说明入口，校验要求常显，扫描记录区分导入与导出', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  const transfers: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.includes('/api/v1/data-exchange/')) { transfers.push(path) }
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/data-exchange?dataset=patients')
+  for (const [dataset, title, rule] of [
+    ['patients', '患者数据导入', '完全重复'],
+    ['statistics', '统计数据导入', '上架号'],
+    ['archive-boxes', '档案装箱导入', '整批拒绝'],
+    ['scan', '扫描记录小批量导入', '全量迁移'],
+  ]) {
+    const tab = page.locator(`#tab-${dataset}`)
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    const card = page.locator('.dataset-card:visible').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
+    await expect(card.locator('.mrr-info-tip')).toHaveCount(1)
+    await expect(card.getByText(/表头必须与模板一致/)).toBeVisible()
+    await expect(card.getByText(/格式或关联错误时/)).toBeVisible()
+    await expect(card.getByText(/Excel.*编号.*文本.*前导零/)).toBeVisible()
+    const help = card.getByRole('button', { name: `查看${title}说明` })
+    await expect(help).toHaveAttribute('aria-expanded', 'false')
+    await help.focus()
+    await expect(help).toHaveAttribute('aria-expanded', 'true')
+    const details = page.locator('.mrr-info-tip-content:visible')
+    await expect(details).toContainText(rule)
+    await expect(help).toHaveAccessibleDescription(new RegExp(rule))
+    await expect(details).toHaveAttribute('id', /.+/)
+    expect(await help.getAttribute('aria-describedby')).toBe(await details.getAttribute('id'))
+    await help.press('Escape')
+    await expect(help).toHaveAttribute('aria-expanded', 'false')
+    await expect(help).toBeFocused()
+    await expect(page.locator('.mrr-info-tip-content:visible')).toHaveCount(0)
+  }
+  const exportInfo = page.getByRole('button', { name: '扫描记录导出说明', exact: true })
+  await exportInfo.focus()
+  const tip = page.locator('.mrr-info-tip-content:visible')
+  await expect(tip).toContainText('每卷最多 100,000 行')
+  await expect(tip).not.toContainText('上传')
+  expect(transfers).toEqual([])
+})

@@ -349,7 +349,7 @@ function today() {
             dataset="patients"
             :active="activeTab === 'patients'"
             title="患者数据导入"
-            description="复用患者管理已经验证的两步导入服务；文件内和数据库内完全重复行会自动跳过。"
+            description="系统会跳过文件内完全重复的行，以及与数据库已有记录完全重复的行。"
             :fields="patientFields"
             max-file-size="单文件不超过 20 MB"
           />
@@ -507,9 +507,7 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="扫描记录条件导出">
             <template #title-suffix>
-              <MrrInfoTip label="扫描记录导入说明">
-                按 ID 升序，每卷最多 100,000 行。每次查询独立；数据有变动时请重新核对。浏览器只处理小批量扫描记录。单次最多 100,000 行。三千万级全量迁移仍应使用分卷 CSV、后端流式 COPY、任务暂停恢复、失败重试和主键游标导出，不应通过浏览器上传。
-              </MrrInfoTip>
+              <MrrInfoTip label="扫描记录导出说明" content="按 ID 升序导出，每卷最多 100,000 行。各卷独立查询，数据有变动时请重新核对。" />
             </template>
             <MrrFilterBar embedded :focus-ring="false">
               <el-input-number
@@ -568,7 +566,7 @@ function today() {
             dataset="scan"
             :active="activeTab === 'scan'"
             title="扫描记录小批量导入"
-            description="以 folder + filename 作为受控定位条件；完全重复跳过，已存在路径按模板字段更新，新路径创建扫描记录并关联病案主档。"
+            description="系统按 folder 和 filename 定位文件，跳过完全重复的记录，按模板更新已有路径的字段，为新路径创建扫描记录并关联病案主档。浏览器仅支持小批量导入。全量迁移请使用分卷 CSV 和后端批量处理流程。"
             :fields="scanFields"
             max-file-size="单文件不超过 50 MB"
           />

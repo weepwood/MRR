@@ -20,6 +20,7 @@ const workflowChecks = [
   'filter-range-labels',
   'global-visual',
   'legacy-route-settings',
+  'list-workspace-ui',
   'navigation-keyboard',
   'ocr-batch-actions',
   'operations-dashboard',

@@ -171,10 +171,8 @@ public class OcrJobService {
     private void finish(Job job,String token,Item item,Fact fact,String failure) {
         if(fact!=null && item!=null && failure==null) { saveThenClassify(job,token,item,fact); return; }
         transactions.executeWithoutResult(tx -> {
-            Job current=mapper.lock(job.getId());
-            if (current==null || !token.equals(current.getLeaseToken()) || current.getLeaseUntil().isBefore(java.time.LocalDateTime.now())) return;
-            if (current.isCancelRequested()) { mapper.cancelItems(job.getId()); }
-            else if ("CANCELLED".equals(failure) && item!=null) {
+            if (!lockCurrentStage(job,token)) return;
+            if ("CANCELLED".equals(failure) && item!=null) {
                 requireWrite(mapper.requeueInterrupted(job.getId(),item.getScanId()));
             }
             else if (item!=null) {

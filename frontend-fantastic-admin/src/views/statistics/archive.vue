@@ -193,7 +193,7 @@ const currentImage = computed(() => filteredImages.value[selectedImageIndex.valu
 const previewList = computed(() => filteredImages.value.map(item => item.imageUrl || ''))
 const patient = computed(() => patientList.value[0])
 const allImagesSelected = computed(() => images.value.length > 0 && images.value.every(isSelected))
-const allImagesIndeterminate = computed(() => images.value.some(isSelected) && !allImagesSelected.value)
+const allImagesIndeterminate = computed(() => selectedItems.value.length > 0 && !allImagesSelected.value)
 const filteredImagesSelected = computed(() => filteredImages.value.length > 0 && filteredImages.value.every(isSelected))
 const showViewer = computed(() => images.value.length > 0 || Boolean(
   sanitizeParam(route.query.id) || sanitizeParam(route.query.bah) || sanitizeParam(route.query.sjh),

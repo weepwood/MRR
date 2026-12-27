@@ -96,3 +96,29 @@ test('加载失败时拒绝回车选页，原图重试成功后才接受下一�
   await page.locator('.preview-panel').press('Enter')
   await expect(selection(page)).toHaveText('已选 1 张')
 })
+
+test('缩略图失败只标记同一原图，筛出该图再返回时可重新显示', async ({ page }) => {
+  await prepareReader(page)
+  let unavailable = true
+  await page.route('**/reader-sample/*-1.svg', route => unavailable
+    ? route.fulfill({ status: 404, body: '' })
+    : route.fallback())
+  await startReading(page)
+  const tabs = page.locator('button.type-tab:enabled')
+  const cards = page.locator('.thumb-item')
+  const failed = cards.nth(1).getByRole('img', { name: '第 2 张影像加载失败' })
+  await expect(failed).toBeVisible()
+  unavailable = false
+  await tabs.nth(1).click()
+  await expect(cards).toHaveCount(3)
+  await expect(failed).toBeVisible()
+  await tabs.nth(2).click()
+  const second = cards.nth(1).locator('.thumb-media img')
+  await expect(second).toHaveAttribute('src', /-4\.svg$/)
+  await expect(second).toHaveClass(/is-loaded/)
+  await tabs.first().click()
+  await expect(cards).toHaveCount(6)
+  await expect(second).toHaveAttribute('src', /-1\.svg$/)
+  await expect(second).toHaveClass(/is-loaded/)
+  await expect(selection(page)).toHaveText('已选 0 张')
+})

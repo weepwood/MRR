@@ -93,8 +93,10 @@ watch([thumbsContainer, isVirtual, viewMode], ([container, enabled]) => {
 }, { flush: 'post' })
 watch(() => props.images, (images) => {
   focused.value = null
-  const keys = new Set(images.map(imageKey))
-  failedImageKeys.value = new Set([...failedImageKeys.value].filter(key => keys.has(key)))
+  if (failedImageKeys.value.size) {
+    const keys = new Set(images.map(imageKey))
+    failedImageKeys.value = new Set([...failedImageKeys.value].filter(key => keys.has(key)))
+  }
   thumbRefs.value.length = Math.min(images.length, isVirtual.value ? images.length : visibleCount.value)
 })
 

@@ -104,7 +104,7 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     commit(new Set())
   }
 
-  const selectedItems = computed(() => validItems.value.filter(isSelected))
+  const selectedItems = computed(() => selectedCount.value ? validItems.value.filter(isSelected) : [])
 
   watch(validItems, () => {
     clearUndo()

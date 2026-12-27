@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -24,11 +25,16 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 @Component
 public class TabularImportFileReader {
 
     private static final DateTimeFormatter NORMALIZED_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static final Set<String> INTEGER_COLUMNS = Set.of("pages", "btype", "filesize");
+    private static final Set<String> CODE_COLUMNS = Set.of(
+            "bah", "sjh", "brxh", "idcard", "patientid", "cid", "openerno", "box_no", "expected_box_no");
 
     public ParsedTable read(MultipartFile file, long maxFileSize, int maxRows) throws IOException {
         validateFile(file, maxFileSize);
@@ -74,7 +80,7 @@ public class TabularImportFileReader {
     }
 
     private ParsedTable parseWorkbook(MultipartFile file, int maxRows) throws IOException {
-        try (Workbook workbook = WorkbookFactory.create(file.getInputStream())) {
+        try (var input = file.getInputStream(); Workbook workbook = WorkbookFactory.create(input)) {
             if (workbook.getNumberOfSheets() == 0) {
                 throw new IllegalArgumentException("Excel 文件没有工作表");
             }
@@ -85,11 +91,13 @@ public class TabularImportFileReader {
             }
 
             DataFormatter formatter = new DataFormatter(Locale.ROOT);
+            // 每个公式先显式重算，格式化时复用本次结果，避免再次求值。
+            formatter.setUseCachedValuesForFormulaCells(true);
             FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();
             int columnCount = Math.max(0, headerRow.getLastCellNum());
             List<String> headers = new ArrayList<>(columnCount);
             for (int column = 0; column < columnCount; column++) {
-                headers.add(checkText(formatter.formatCellValue(headerRow.getCell(column), evaluator),
+                headers.add(checkText(formatExcelCell(headerRow.getCell(column), null, formatter, evaluator),
                         headerRow.getRowNum() + 1));
             }
 
@@ -108,7 +116,7 @@ public class TabularImportFileReader {
                 }
                 List<String> values = new ArrayList<>(columnCount);
                 for (int column = 0; column < columnCount; column++) {
-                    Cell cell = row == null ? null : row.getCell(column);
+                    Cell cell = row.getCell(column);
                     values.add(checkText(formatExcelCell(cell, headers.get(column), formatter, evaluator), rowIndex + 1));
                 }
                 if (!DataExchangeImportSupport.isBlankRow(values)) {
@@ -128,23 +136,42 @@ public class TabularImportFileReader {
         if (cell == null) {
             return "";
         }
-        boolean numeric = cell.getCellType() == CellType.NUMERIC
-                || (cell.getCellType() == CellType.FORMULA && cell.getCachedFormulaResultType() == CellType.NUMERIC);
-        if (numeric && DateUtil.isCellDateFormatted(cell)) {
+        CellType type = cell.getCellType();
+        if (type == CellType.FORMULA) {
             try {
+                type = evaluator.evaluateFormulaCell(cell);
+            } catch (RuntimeException unreadable) {
+                throw cellError(cell, "公式无法计算，请核对后粘贴为值");
+            }
+        }
+        if (type == CellType.ERROR) {
+            throw cellError(cell, "包含 Excel 错误值，请检查单元格或公式");
+        }
+        if (type == CellType.NUMERIC && header != null) {
+            String field = DataExchangeImportSupport.normalizeHeader(header);
+            double value = cell.getNumericCellValue();
+            // 与导出端 16 位起按文本保护的规则一致，显示格式无法恢复已丢失的精度。
+            if (Math.abs(value) >= 1e15 && (CODE_COLUMNS.contains(field) || "filesize".equals(field))) {
+                throw cellError(cell, "长数字可能已丢失精度，请核对原始资料并重新录为文本");
+            }
+            if (DateUtil.isCellDateFormatted(cell)) {
                 LocalDateTime dateTime = cell.getLocalDateTimeCellValue();
-                if ("admissiontime".equals(DataExchangeImportSupport.normalizeHeader(header))) {
-                    return dateTime.format(NORMALIZED_DATE_TIME);
-                }
-                if (LocalTime.MIDNIGHT.equals(dateTime.toLocalTime())) {
+                if (!"admissiontime".equals(field) && LocalTime.MIDNIGHT.equals(dateTime.toLocalTime())) {
                     return dateTime.toLocalDate().toString();
                 }
                 return dateTime.format(NORMALIZED_DATE_TIME);
-            } catch (RuntimeException ignored) {
-                // 回退到 DataFormatter，由业务导入器继续校验。
+            }
+            if (INTEGER_COLUMNS.contains(field)) {
+                // 按原值执行非负整数和范围校验，保留被显示格式舍去的小数。
+                return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
             }
         }
-        return formatter.formatCellValue(cell, evaluator);
+        return formatter.formatCellValue(cell);
+    }
+
+    private IllegalArgumentException cellError(Cell cell, String problem) {
+        return new IllegalArgumentException("第 " + (cell.getRowIndex() + 1)
+                + " 行第 " + (cell.getColumnIndex() + 1) + " 列" + problem);
     }
 
     private DecodedText decodeCsv(byte[] bytes) {

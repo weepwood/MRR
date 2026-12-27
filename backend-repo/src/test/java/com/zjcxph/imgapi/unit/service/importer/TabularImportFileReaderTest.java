@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.unit.service.importer;
 
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,139 @@ class TabularImportFileReaderTest {
             var table = reader.read(excel(workbook, extension), 1_000_000, 10);
             assertThat(table.rows().getFirst().values())
                     .containsExactly("2024-02-29", "2024-02-29 00:00:00");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void recalculatesDateFormulaBeforeNormalizingMidnight(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue("admissiontime");
+            header.createCell(1).setCellValue("ruyuan");
+            header.createCell(2).setCellValue("name");
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("yyyy-mm-dd hh:mm:ss"));
+            var row = sheet.createRow(1);
+            var admission = row.createCell(0);
+            admission.setCellFormula("B2+1");
+            admission.setCellStyle(style);
+            var source = row.createCell(1);
+            source.setCellValue(LocalDateTime.of(2024, 2, 27, 0, 0));
+            source.setCellStyle(style);
+            workbook.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(admission);
+            source.setCellValue(LocalDateTime.of(2024, 2, 28, 0, 0));
+            row.createCell(2).setCellValue("#REF!");
+
+            var table = reader.read(excel(workbook, extension), 1_000_000, 10);
+            assertThat(table.rows().getFirst().values())
+                    .containsExactly("2024-02-29 00:00:00", "2024-02-28", "#REF!");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void rejectsRealErrorCellsInHeaders(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellErrorValue(FormulaError.REF.getCode());
+            assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 1 行第 1 列").hasMessageNotContaining("#REF!");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void rejectsRecalculatedErrorsWithoutExposingCellContent(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue("name");
+            header.createCell(1).setCellValue("idcard");
+            var row = sheet.createRow(2);
+            var divisor = row.createCell(0);
+            divisor.setCellValue(1);
+            var formula = row.createCell(1);
+            formula.setCellFormula("123456/A3");
+            workbook.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(formula);
+            divisor.setCellValue(0);
+
+            assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 3 行第 2 列")
+                    .hasMessageNotContaining("123456").hasMessageNotContaining("#DIV/0!");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void requiresTextForLongNumericIdentifiersAndPreservesPaddedCodes(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue("bah");
+            header.createCell(1).setCellValue(" IDCard ");
+            var row = sheet.createRow(1);
+            var padded = workbook.createCellStyle();
+            padded.setDataFormat(workbook.createDataFormat().getFormat("00000000"));
+            row.createCell(0).setCellValue(123);
+            row.getCell(0).setCellStyle(padded);
+            var code = row.createCell(1);
+            code.setCellValue("990000200001010001");
+            assertThat(reader.read(excel(workbook, extension), 1_000_000, 10).rows().getFirst().values())
+                    .containsExactly("00000123", "990000200001010001");
+
+            var plain = workbook.createCellStyle();
+            plain.setDataFormat(workbook.createDataFormat().getFormat("0"));
+            code.setCellStyle(plain);
+            code.setCellValue(990000200001010001d);
+            assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 2 行第 2 列").hasMessageContaining("文本")
+                    .hasMessageNotContaining("990000");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void keepsRawValuesForIntegerChecksIncludingFormulaResults(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue(" PAGES ");
+            header.createCell(1).setCellValue("filesize");
+            header.createCell(2).setCellValue("btype");
+            var row = sheet.createRow(1);
+            var display = workbook.createCellStyle();
+            display.setDataFormat(workbook.createDataFormat().getFormat("#,##0"));
+            row.createCell(0).setCellFormula("1/4");
+            row.createCell(1).setCellValue(12345);
+            row.createCell(2).setCellValue(-0.1);
+            row.forEach(cell -> cell.setCellStyle(display));
+            var table = reader.read(excel(workbook, extension), 1_000_000, 10);
+            assertThat(table.rows().getFirst().values()).containsExactly("0.25", "12345", "-0.1");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void acceptsFifteenDigitsButRequiresTextAtSixteenEvenForNumericFormulas(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue("filesize");
+            header.createCell(1).setCellValue("sjh");
+            var row = sheet.createRow(1);
+            row.createCell(0).setCellValue(999_999_999_999_999d);
+            row.createCell(1).setCellValue("1000000000000000");
+            assertThat(reader.read(excel(workbook, extension), 1_000_000, 10).rows().getFirst().values())
+                    .containsExactly("999999999999999", "1000000000000000");
+            row.getCell(1).setCellFormula("A2+1");
+            assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 2 行第 2 列").hasMessageContaining("文本");
         }
     }
 

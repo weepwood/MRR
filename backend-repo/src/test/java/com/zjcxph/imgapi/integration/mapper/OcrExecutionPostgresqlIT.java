@@ -102,6 +102,42 @@ class OcrExecutionPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(mapper.items(current.getId(),0,10).getFirst().getStatus()).isEqualTo("CANCELLED");
     }
 
+    @Test void unconfirmedPageStartReleasesTheClaimAndRechecksEligibilityBeforeReading() {
+        Job current = job();
+        int page = scan(current.getArchiveId());
+        current.setConfigSnapshot("{\"profile\":\"test\",\"fingerprint\":\"synthetic\",\"timeout\":30,\"maxOutput\":65536,\"lowConfidence\":0.7}");
+        mapper.insert(current);
+        mapper.insertItem(current.getId(), page);
+        mapper.planned(current.getId(), 1);
+        var input = org.mockito.Mockito.mock(OcrInput.class);
+        var worker = workerWithInput(input);
+        jdbc.execute("CREATE FUNCTION pg_temp.skip_page_start() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$");
+        jdbc.execute("""
+                CREATE TRIGGER skip_page_start BEFORE UPDATE ON app.mr_smart_classification_job_item
+                FOR EACH ROW WHEN (NEW.status='PROCESSING') EXECUTE FUNCTION pg_temp.skip_page_start()
+                """);
+
+        worker.runOne();
+        var pending = mapper.items(current.getId(), 0, 1).getFirst();
+        assertThat(pending.getStatus()).isEqualTo("PENDING");
+        assertThat(pending.getAttempts()).isZero();
+        assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
+        assertThat(mapper.job(current.getId()).getProcessedCount()).isZero();
+
+        jdbc.execute("DROP TRIGGER skip_page_start ON app.mr_smart_classification_job_item");
+        assertThat(jdbc.update("UPDATE app.mr_scan SET btype=1 WHERE id=?", page)).isOne();
+        worker.runOne();
+        var skipped = mapper.items(current.getId(), 0, 1).getFirst();
+        assertThat(skipped.getStatus()).isEqualTo("SKIPPED");
+        assertThat(skipped.getAttempts()).isOne();
+        assertThat(skipped.getOcrResultVersion()).isNull();
+        assertThat(mapper.job(current.getId()).getProcessedCount()).isOne();
+        assertThat(mapper.job(current.getId()).getOcrSuccessCount()).isZero();
+        assertThat(mapper.job(current.getId()).getLeaseToken()).isNull();
+        assertThat(mapper.fact(page)).isNull();
+        org.mockito.Mockito.verifyNoInteractions(input);
+    }
+
     @Test void expiredLeaseCannotStartAPageInsideAnOlderTransaction() {
         Job current = job();
         String id = current.getId();

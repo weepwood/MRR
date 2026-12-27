@@ -96,6 +96,13 @@ class NativeBackendVerifyTest(unittest.TestCase):
                             for args, _ in seen))
         return result, lab, seen
 
+    def test_native_backup_selects_real_rehearsal_with_isolated_tools(self):
+        self.assertEqual(runner.expected_integrations("native-backup"), {"FlywayNativeBackupRehearsal"})
+        result, _, seen = self.simulate_lab(scope="native-backup")
+        self.assertEqual(result, 0)
+        env = next(kwargs["env"] for args, kwargs in seen if Path(args[0]).name == "mvnw")
+        self.assertEqual(env["MRR_TEST_PG_BIN"], "/pg")
+
     def test_all_checks_two_private_instances_and_cleans_both(self):
         result, lab, seen = self.simulate_lab(scope="all")
         self.assertEqual(result, 0)

@@ -42,6 +42,7 @@ class FlywayNativeBackupRehearsal extends PostgresqlIntegrationTestSupport {
             assertThat(java.nio.file.Files.size(archive)).isPositive();
             String digest = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(archive)));
             assertThat(nativePg(temp, "pg_restore", uri, null, "--list", archive.toString())).isZero();
+            int pendingCount;
             createDatabase(adminUrl, replica);
             try {
                 String restored = databaseUrl(sourceUrl, replica);
@@ -49,7 +50,25 @@ class FlywayNativeBackupRehearsal extends PostgresqlIntegrationTestSupport {
                 try (Connection c = connection(restored); Statement sql = c.createStatement()) {
                     assertThat(upgradeSnapshot(sql, false)).isEqualTo(before);
                     assertThat(migrationSnapshot(sql, "20261123170000")).isEqualTo(history);
-                    assertThat(newFlyway(restored).migrate().migrationsExecuted).isEqualTo(14);
+                    var latest = newFlyway(restored);
+                    var pending = java.util.Arrays.stream(latest.info().pending())
+                            .map(item -> item.getVersion().getVersion()).toList();
+                    // The compiled classpath can omit a source migration. Check the independent source list too.
+                    try (var files = java.nio.file.Files.list(java.nio.file.Path.of("src/main/resources/db/migration"))) {
+                        var expected = files.map(path -> path.getFileName().toString())
+                                .filter(name -> name.startsWith("V") && name.endsWith(".sql"))
+                                .map(name -> name.substring(1, name.indexOf("__")))
+                                .filter(version -> version.compareTo("20261123170000") > 0)
+                                .sorted().toList();
+                        assertThat(pending).containsExactlyElementsOf(expected);
+                    }
+                    pendingCount = pending.size();
+                    assertThat(pendingCount).isPositive();
+                    var result = latest.migrate();
+                    assertThat(result.migrationsExecuted).isEqualTo(pendingCount);
+                    assertThat(result.migrations).extracting(migration -> migration.version)
+                            .containsExactlyElementsOf(pending);
+                    assertThat(latest.info().pending()).isEmpty();
                     assertThat(upgradeSnapshot(sql, true)).isEqualTo(before);
                     assertThat(migrationSnapshot(sql, "20261123170000")).isEqualTo(history);
                     assertThat(newFlyway(restored).migrate().migrationsExecuted).isZero();
@@ -74,7 +93,7 @@ class FlywayNativeBackupRehearsal extends PostgresqlIntegrationTestSupport {
                 assertThat(migrationSnapshot(sql, "20261123170000")).isEqualTo(history);
             }
             System.out.println("MRR_BACKUP bytes=" + bytes.length + " sha256=" + digest
-                    + " restored eight snapshots; eleven forward migrations; truncated list status=" + listStatus + "; truncated restore rejected; source unchanged");
+                    + " restored eight snapshots; " + pendingCount + " forward migrations; truncated list status=" + listStatus + "; truncated restore rejected; source unchanged");
         } finally {
             dropDatabase(adminUrl, source);
         }

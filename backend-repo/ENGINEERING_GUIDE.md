@@ -60,3 +60,7 @@ python scripts/check_engineering_docs.py
 接口权限拒绝、边界、失败恢复及独立审查需要实际证据。CI 的合成数据测试不等同于医院 Windows Server、Chrome 86、真实 Nginx/NAS/OSS、大表性能或备份恢复验收。现场步骤和未完成验收由 Issue #350 跟踪。
 
 回滚代码通过独立提交和现有发布流程处理；数据库只做前向修复，不能删除或改写已进入 main 的 Flyway 迁移。
+
+### 原生备份恢复专项
+
+在本机备齐 PostgreSQL 16 的 `pg_dump` 和 `pg_restore` 后，从仓库根目录运行 `python3 scripts/local_backend_verify.py --scope native-backup`。此专项独立于常规 `all`，数据库迁移或备份工具变化时一并执行。只在临时空副本恢复合成备份，校对源码目录、运行时待执行与实际迁移顺序、旧历史、业务快照、再次执行及损坏副本拒绝。目录可读和计算摘要不代表已恢复成功。现场受保护备份须另行与可信摘要和实际恢复记录核对。

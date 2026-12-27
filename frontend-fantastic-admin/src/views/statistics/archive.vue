@@ -167,6 +167,7 @@ const {
 
 const {
   printing,
+  printPreparation,
   exportingPdf,
   pdfJob,
   pdfJobCancelling,
@@ -1134,7 +1135,7 @@ onUnmounted(() => {
       @jump="locateSelected"
       @remove="toggleImageSelection($event, 'deselect')"
     />
-    <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
+    <PrintStudio v-if="printOpen" v-model="printOpen" v-model:preparation="printPreparation" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
     <ArchiveMoreSettings
       :view-mode="viewMode"
       :preview-mode="previewMode"

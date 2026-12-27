@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PrintPreparation } from '../../composables/useArchivePrint'
 import type { GalleryImage } from '../../types'
 import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
@@ -173,7 +174,19 @@ const viewport = ref<HTMLElement>()
 const frame = ref<HTMLIFrameElement>()
 const available = ref({ width: 500, height: 600 })
 const loaded = ref(false)
-const failed = ref(false)
+const previewError = ref('')
+const failed = computed(() => !!previewError.value)
+const preparation = defineModel<PrintPreparation | null>('preparation', { default: null })
+const printError = computed(() => preparation.value && preparation.value.state !== 'waiting')
+const preparationText = computed(() => {
+  const status = preparation.value
+  if (!status) { return '' }
+  const image = status.index != null && items.value[status.index]
+  if (!image) { return '打印清单数量不符，请重新打开预览' }
+  const source = sourcePage(image)
+  if (status.state === 'waiting') { return `已就绪 ${status.ready}/${status.total}，等待${source}` }
+  return `${source} ${status.state === 'timeout' ? '加载超时' : '加载失败'}，未送印`
+})
 const retry = ref(0)
 const previewRevision = ref(0)
 let observer: ResizeObserver | undefined
@@ -336,13 +349,23 @@ function updatePreviewSheet() {
   }
 }
 
+function previewFailure(doc: Document | null | undefined, timeout = false) {
+  const images = Array.from(doc?.images ?? [])
+  if (images.length !== items.value.length) {
+    return timeout ? '预览加载超时' : '预览清单数量不符'
+  }
+  const index = images.findIndex(image => !image.complete || image.naturalWidth <= 0)
+  if (index < 0) { return timeout ? '预览加载超时' : '' }
+  return `${sourcePage(items.value[index])} ${timeout ? '加载超时' : '加载失败'}`
+}
+
 function frameReady(event: Event) {
   const element = event.target as HTMLIFrameElement
   if (element !== frame.value || !plan.value) { return }
   const doc = element.contentDocument
   if (!doc || !doc.querySelector('.print-page')) { return }
   clearTimeout(loadTimer)
-  failed.value = Array.from(doc.images).length !== items.value.length || Array.from(doc.images).some(image => !image.complete || image.naturalWidth <= 0)
+  previewError.value = previewFailure(doc)
   if (!failed.value) {
     preparePrintImages(doc, plan.value)
     updatePreviewSheet()
@@ -352,10 +375,11 @@ function frameReady(event: Event) {
 watch([html, retry], () => {
   previewRevision.value++
   loaded.value = false
-  failed.value = false
+  previewError.value = ''
+  if (!props.printing) { preparation.value = null }
   clearTimeout(loadTimer)
   if (html.value) {
-    loadTimer = setTimeout(() => { failed.value = true }, 12000)
+    loadTimer = setTimeout(() => { previewError.value = previewFailure(frame.value?.contentDocument, true) }, 12000)
   }
 }, { immediate: true, flush: 'sync' })
 watch(sheet, updatePreviewSheet)
@@ -507,7 +531,7 @@ function confirm() {
               @load="frameReady"
             />
             <div v-if="!loaded" class="print-preview-status">
-              <span>{{ failed ? '影像未完整加载，暂不能打印' : '正在准备打印影像…' }}</span>
+              <span>{{ failed ? `${previewError}，暂不能打印` : '正在准备打印影像…' }}</span>
               <el-button v-if="failed" size="small" @click="retry++">
                 重新加载
               </el-button>
@@ -756,6 +780,7 @@ function confirm() {
             <span class="print-output-label">输出文件</span>
             <span class="print-output-filename" :title="`${filename}.pdf`">{{ filename }}.pdf</span><el-button text size="small" :icon="Pencil" aria-label="修改输出文件名称" :disabled="printing" @click="editFilename" />
           </div>
+          <span v-if="preparationText" :role="printError ? 'alert' : 'status'">{{ preparationText }}</span>
           <span v-if="filenameError" role="alert">{{ filenameError }}</span>
           <span v-if="preparing" role="status">正在增强 {{ processingProgress }} / {{ items.length }} 张 · 暂停输出</span>
         </div>
@@ -770,7 +795,7 @@ function confirm() {
             保存排版 PDF
           </el-button>
           <el-button type="primary" :icon="Printer" :loading="printing" :disabled="!plan || !loaded || failed || comparingOriginal || comparisonOpen || filenameEditing" @click="confirm">
-            确认打印
+            {{ printError ? '重试打印' : '确认打印' }}
           </el-button>
         </div>
       </div>

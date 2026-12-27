@@ -50,6 +50,41 @@ afterEach(() => {
 })
 
 describe('print readiness and cleanup', () => {
+  it('识别乱序就绪与超时的具体位置，取消后不保留上次错误', async () => {
+    const p = printer(['pending', true, 'pending'])
+    const pending = p.task.printSelected(p.images)
+    expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 1, total: 3, index: 0 })
+    Object.defineProperty(p.pages[2], 'naturalWidth', { value: 100 })
+    p.pages[2].dispatchEvent(new Event('load'))
+    expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 2, total: 3, index: 0 })
+    await vi.advanceTimersByTimeAsync(5000)
+    await pending
+    expect(p.task.printPreparation.value).toEqual({ state: 'timeout', ready: 2, total: 3, index: 0 })
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(document.querySelector('iframe')).toBeNull()
+    // jsdom 删除 iframe 后排入下一帧样式刷新。让虚拟时钟推进一帧，再核对没有残留任务。
+    await vi.advanceTimersByTimeAsync(20)
+    expect(vi.getTimerCount()).toBe(0)
+    p.task.cancelPrint()
+    expect(p.task.printPreparation.value).toBeNull()
+  })
+
+  it('已损坏、加载失败和清单数量不符均阻止输出，数量异常不推测缺失位置', async () => {
+    const p = printer([true, false])
+    await p.task.printSelected(p.images)
+    expect(p.task.printPreparation.value).toMatchObject({ state: 'failed', index: 1 })
+    Object.defineProperty(p.pages[1], 'complete', { value: false })
+    const retry = p.task.printSelected(p.images)
+    expect(p.task.printPreparation.value).toMatchObject({ state: 'waiting', index: 1 })
+    p.pages[1].dispatchEvent(new Event('error'))
+    await retry
+    expect(p.task.printPreparation.value).toMatchObject({ state: 'failed', index: 1 })
+    p.doc.images = [p.pages[0]]
+    await p.task.printSelected(p.images)
+    expect(p.task.printPreparation.value).toMatchObject({ state: 'mismatch', index: null })
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(p.task.printing.value).toBe(false)
+  })
   it('uses the confirmed filename in both native document titles and restores the application title', async () => {
     const p = printer([true])
     const original = document.title

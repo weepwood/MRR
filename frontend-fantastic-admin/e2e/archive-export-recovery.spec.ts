@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { firstBah, holdRequest, nextBah, prepareReader } from './helpers/reader-sample'
 
@@ -183,5 +184,48 @@ test('输入校验失败后返回同一病案，也不能复活已失效的整�
   await expect(page.locator('.patient-field--record-number .field-value')).toHaveText(firstBah)
   await expect(page.locator('.archive-download-all')).toContainText('下载病案（整份）')
   await expect(retry).toHaveCount(0)
+  expect(creations).toEqual(['whole'])
+})
+
+test('取消请求返回 500 后原任务生成成功，只有主动下载才交付一次', async ({ page }) => {
+  const { creations } = await interceptJobs(page)
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined }))
+  let cancels = 0
+  let transfers = 0
+  const payload = 'synthetic-manual-only'
+  await page.route(`${jobs}/whole/cancel`, (route) => {
+    cancels++
+    return route.fulfill({ status: 500, json: { code: 500, message: '未获得取消确认' } })
+  })
+  await page.route(`${jobs}/whole`, route => route.fulfill(reply({
+    id: 'whole',
+    format: 'ZIP',
+    scope: 'WHOLE_ARCHIVE',
+    plannedCount: 6,
+    processedCount: cancels ? 6 : 1,
+    failedCount: 0,
+    status: cancels ? 'SUCCESS' : 'PROCESSING',
+    outputBytes: cancels ? payload.length : 0,
+    cancelRequested: false,
+    fileName: 'synthetic.zip',
+  })))
+  await page.route(`${jobs}/whole/download`, (route) => {
+    transfers++
+    return route.fulfill({ contentType: 'application/zip', body: payload })
+  })
+  await page.goto(`/archive?bah=${firstBah}`)
+  const button = page.locator('.archive-download-all')
+  await button.click()
+  await expect(button).toHaveAccessibleName('取消整档 ZIP')
+  await button.click()
+  await page.getByRole('button', { name: '取消任务', exact: true }).click()
+  await expect(button).toHaveAccessibleName(/下载病案（6 张/)
+  await expect(button).toBeEnabled()
+  expect(cancels).toBe(1)
+  expect(transfers).toBe(0)
+  await expect(page.getByText('导出文件已生成，未自动下载，可按需手动下载', { exact: true })).toBeVisible()
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()])
+  expect(await readFile(await file.path(), 'utf8')).toBe(payload)
+  expect(transfers).toBe(1)
   expect(creations).toEqual(['whole'])
 })

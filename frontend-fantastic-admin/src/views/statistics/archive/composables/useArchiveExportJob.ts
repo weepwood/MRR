@@ -11,6 +11,7 @@ import {
   getArchiveExportJob,
 } from '@/api/modules/archive-export'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
+import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { isTransientRequestFailure } from '@/utils/request-retry'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import {
@@ -24,6 +25,20 @@ function createIdempotencyKey(request: CreateArchiveExportJobRequest): string {
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
   return `${request.format.toLowerCase()}:${random}`
+}
+
+// 取消请求发生冲突、网络故障或服务端异常时，请求可能已经生效。
+// 这里只约束原任务的自动交付，不重发取消，也不扩大状态查询的重试范围。
+function uncertainCancellation(error: unknown) {
+  if (isTransientRequestFailure(error)) { return true }
+  interface Fields { code?: unknown, status?: unknown }
+  const failure = error as (Fields & { response?: { data?: Fields } }) | null
+  const body = failure?.response?.data
+  return [getRequestErrorStatus(error), body?.code, body?.status, failure?.code, failure?.status].some((value) => {
+    if (typeof value !== 'number' && typeof value !== 'string') { return false }
+    const status = Number(value)
+    return status === 409 || (Number.isInteger(status) && status >= 500 && status < 600)
+  })
 }
 
 export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
@@ -139,7 +154,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
       if (!isCurrent(id, token) || dismissDenied(error) || revision !== pollRevision) { return }
       stopPolling()
       cancelling.value = false
-      const status = (error as { response?: { status?: number } } | null)?.response?.status
+      const status = getRequestErrorStatus(error)
       if (status === 404 || status === 410) {
         dismiss()
         ElMessage.warning('导出任务已不可用，请重新导出')
@@ -261,11 +276,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
       if (!isCurrent(current.id, token)) { return }
       if (isSessionAccessDenied(error)) { dismiss() }
       else {
-        const failure = error as { code?: number, response?: { status?: number, data?: { code?: number } } } | null
-        // 取消回执可能在网络中丢失。继续核实状态，但不能把不确定的结果当成下载许可。
-        if (isTransientRequestFailure(error) || failure?.response?.status === 409 || failure?.response?.data?.code === 409 || failure?.code === 409) {
-          cancelGeneration = token
-        }
+        if (uncertainCancellation(error)) { cancelGeneration = token }
         cancelling.value = false
         if (job.value && !isTerminal(job.value.status)) { schedulePoll(current.id, token, 500) }
       }

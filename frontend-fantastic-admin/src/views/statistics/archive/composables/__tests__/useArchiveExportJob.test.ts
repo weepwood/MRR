@@ -296,6 +296,11 @@ describe('useArchiveExportJob', () => {
 
   it.each([
     { response: { status: 409 } },
+    { response: { status: 500 } },
+    { response: { status: 599 } },
+    { response: { data: { code: '500' } } },
+    { code: 500 },
+    { status: '409' },
     { isAxiosError: true, code: 'ERR_NETWORK' },
     { isAxiosError: true, response: { status: 503 } },
   ])('取消请求结果未确认 %j，即使任务完成也仅允许手动下载', async (conflict) => {

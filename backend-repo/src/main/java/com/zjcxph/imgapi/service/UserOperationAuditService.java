@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.audit.OperationChanges;
 import com.zjcxph.imgapi.audit.UserOperation;
 import com.zjcxph.imgapi.dto.req.UserOperationQuery;
 import com.zjcxph.imgapi.dto.resp.UserOperationReport;
@@ -9,6 +10,8 @@ import com.zjcxph.imgapi.dto.resp.UserOperationReport.Source;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.LogMapper;
 import com.zjcxph.imgapi.utils.AuditPayloadSanitizer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,12 +29,41 @@ public class UserOperationAuditService {
     private static final Set<String> OUTCOMES = Set.of("RETURNED", "DENIED", "FAILED", "OTHER");
     private static final int PAGE_SIZE = 25;
     private final LogMapper mapper;
+    private UserOperationReport.Rules rules = new UserOperationReport.Rules(30,5,3);
+
+    @Autowired
+    void configure(@Value("${mrr.audit.behavior.queries:30}") int queries,
+                   @Value("${mrr.audit.behavior.downloads:5}") int downloads,
+                   @Value("${mrr.audit.behavior.denied:3}") int denied) {
+        if (queries <= 0 || downloads <= 0 || denied <= 0) throw new IllegalArgumentException("预警阈值必须大于零");
+        rules = new UserOperationReport.Rules(queries,downloads,denied);
+    }
+
+    private UserOperationReport.Alerts alerts(UserOperationQuery query) {
+        var peaks = mapper.operationAlerts(query,rules);
+        return new UserOperationReport.Alerts(rules, peaks.stream().limit(20).toList(), peaks.size() > 20);
+    }
+
+    /** Technical polling only returns a bounded count. Opening the report records a separate review. */
+    @Transactional(readOnly = true, timeout = 9)
+    public UserOperationReport.Watch watch() {
+        var end = LocalDateTime.now().withNano(0);
+        var start = end.minusMinutes(10).plusSeconds(1);
+        var result = alerts(new UserOperationQuery(start,end.plusSeconds(1),null,null,null,null,null,false));
+        return new UserOperationReport.Watch(start.format(SECOND),end.format(SECOND),result.items().size(),result.hasMore());
+    }
 
     public UserOperationAuditService(LogMapper mapper) { this.mapper = mapper; }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 12)
     public UserOperationReport query(LocalDateTime start, LocalDateTime end, String username, String action,
                                      String outcome, LocalDateTime beforeTime, Long beforeId) {
+        return query(start,end,username,action,outcome,beforeTime,beforeId,false);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 12)
+    public UserOperationReport query(LocalDateTime start, LocalDateTime end, String username, String action,
+                                     String outcome, LocalDateTime beforeTime, Long beforeId, boolean changesOnly) {
         if ((start == null) != (end == null)) throw new BusinessException(400, "请选择完整的时间范围");
         if (end == null) {
             end = LocalDateTime.now().withNano(0);
@@ -54,25 +86,41 @@ public class UserOperationAuditService {
                 || (outcome != null && !OUTCOMES.contains(outcome))) {
             throw new BusinessException(400, "操作审计筛选条件无效");
         }
-        var query = new UserOperationQuery(start, until, username, action, outcome, beforeTime, beforeId);
+        var query = new UserOperationQuery(start, until, username, action, outcome, beforeTime, beforeId, changesOnly);
         var actions = new ArrayList<Count>();
         var accounts = new ArrayList<Count>();
-        long total = 0, denied = 0, failed = 0;
+        var days = new java.util.TreeMap<String,UserOperationReport.Day>();
+        var hours = new java.util.TreeMap<String,Long>();
+        for (int i=0;i<24;i++) hours.put(i<10?"0"+i:String.valueOf(i),0L);
+        long total = 0, denied = 0, failed = 0, exports = 0, downloads = 0, changes = 0;
         for (var item : mapper.operationSummary(query)) {
             if ("account".equals(item.kind())) {
                 accounts.add(new Count(item.value(), item.amount()));
-            } else {
+            } else if ("day".equals(item.kind())) {
+                days.put(item.value(),new UserOperationReport.Day(item.value(),item.amount(),item.exports(),item.downloads()));
+            } else if ("hour".equals(item.kind())) {
+                hours.put(item.value(),item.amount());
+            } else if ("action".equals(item.kind())) {
+                exports += item.exports();
+                downloads += item.downloads();
+                changes += item.changes();
                 actions.add(new Count(item.value(), item.amount()));
                 total += item.amount();
                 denied += item.denied();
                 failed += item.failed();
             }
         }
+        for (var d=start.toLocalDate();!d.isAfter(end.toLocalDate());d=d.plusDays(1)) {
+            days.putIfAbsent(d.toString(),new UserOperationReport.Day(d.toString(),0,0,0));
+        }
+        var analysis = new UserOperationReport.Analysis(List.copyOf(days.values()),
+                hours.entrySet().stream().map(e -> new Count(e.getKey(),e.getValue())).toList(),exports,downloads,changes);
         var labels = new LinkedHashMap<String,String>();
         for (var op : UserOperation.values()) labels.put(op.name(), op.label());
         var fetched = total == 0 ? List.<Source>of() : mapper.operationRows(query, PAGE_SIZE + 1);
         return new UserOperationReport(start.format(SECOND), end.format(SECOND), total, denied, failed,
-                labels, actions, accounts, fetched.stream().limit(PAGE_SIZE).map(this::row).toList(), fetched.size() > PAGE_SIZE);
+                labels, actions, accounts, fetched.stream().limit(PAGE_SIZE).map(this::row).toList(), fetched.size() > PAGE_SIZE,
+                analysis, alerts(query));
     }
 
     private static String optional(String value) {
@@ -87,7 +135,8 @@ public class UserOperationAuditService {
         return new Row(Long.toString(source.id()), time, source.username(), source.clientIp(),
                 request != null && request.matches("[0-9a-f]{16}") ? request : null,
                 source.action(), source.outcome(), source.status(), fingerprint,
-                note(source.action(), source.description()), source.inferred());
+                note(source.action(), source.description()), source.inferred(),
+                OperationChanges.read(source.action(),source.description()));
     }
 
     // Never project arbitrary historic descriptions, filenames, raw URLs, or request parameters.

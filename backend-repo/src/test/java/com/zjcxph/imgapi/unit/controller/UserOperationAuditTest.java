@@ -93,12 +93,19 @@ class UserOperationAuditTest {
         String path = "/api/v1/logs/audit/operations";
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path).requestAttr("AUTH_SESSION",user)).andExpect(status().isForbidden());
+        mvc.perform(get(path+"/watch").requestAttr("AUTH_SESSION",user)).andExpect(status().isForbidden());
         verifyNoInteractions(mapper);
         user.setPermissions(List.of("log:read"));
         mvc.perform(get(path).requestAttr("AUTH_SESSION",user)).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "private, no-store, max-age=0"))
                 .andExpect(jsonPath("$.data.labels.LOGIN").value("登录"))
-                .andExpect(jsonPath("$.data.rows").isEmpty());
+                .andExpect(jsonPath("$.data.rows").isEmpty())
+                .andExpect(jsonPath("$.data.analysis.days").isArray())
+                .andExpect(jsonPath("$.data.alerts.items").isArray());
+        mvc.perform(get(path+"/watch").requestAttr("AUTH_SESSION",user)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "private, no-store, max-age=0"))
+                .andExpect(jsonPath("$.data.count").value(0))
+                .andExpect(jsonPath("$.data.items").doesNotExist());
     }
 
     @Test

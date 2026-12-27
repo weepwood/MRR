@@ -180,5 +180,8 @@ public interface LogMapper {
 
     List<UserOperationReport.Aggregate> operationSummary(@Param("q") UserOperationQuery query);
 
+    List<UserOperationReport.Alert> operationAlerts(@Param("q") UserOperationQuery query,
+                                                    @Param("rules") UserOperationReport.Rules rules);
+
     List<UserOperationReport.Source> operationRows(@Param("q") UserOperationQuery query, @Param("limit") int limit);
 }

@@ -89,4 +89,63 @@ class UserOperationAuditPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(second.hasMore()).isFalse();
         assertThat(second.rows()).extracting(r -> r.id()).containsExactly("9007199254740994","9007199254740993");
     }
+
+    @Test
+    void rollingWindowsCrossClockBoundariesButNeverMixActorsOrBridgeInterveningResponses() {
+        jdbc.execute("""
+            INSERT INTO access_log(id,access_time,username,audit_action,response_status)
+            SELECT 100+n,TIMESTAMP '2026-06-01 00:04:45'+n*interval '1 second','reader','ARCHIVE_QUERY','200'
+              FROM generate_series(1,30) n;
+            INSERT INTO access_log(id,access_time,username,audit_action,response_status)
+            SELECT 200+n,TIMESTAMP '2026-06-01 00:04:45'+n*interval '75 seconds','reader','EXPORT_TRANSFER','200'
+              FROM generate_series(1,5) n;
+            INSERT INTO access_log(id,access_time,username,audit_action,response_status)
+            SELECT 300+n,TIMESTAMP '2026-06-01 00:10:00'+n*interval '76 seconds','slow','DOWNLOAD','200'
+              FROM generate_series(1,5) n;
+            INSERT INTO access_log(id,access_time,username,audit_action,response_status)
+            VALUES (401,'2026-06-01 00:41','interrupt','DOWNLOAD','403'),
+                   (402,'2026-06-01 00:41','interrupt','DOWNLOAD','401'),
+                   (403,'2026-06-01 00:41','interrupt','LOGIN','200'),
+                   (404,'2026-06-01 00:41','interrupt','DOWNLOAD','403'),
+                   (405,'2026-06-01 00:41','blocked','SCAN_QUERY','403'),
+                   (406,'2026-06-01 00:41','blocked','DOWNLOAD','401'),
+                   (407,'2026-06-01 00:41','blocked','DOWNLOAD','403'),
+                   (408,'2026-06-01 00:41',null,'LOGIN','401'),
+                   (409,'2026-06-01 00:41',null,'LOGIN','401'),
+                   (410,'2026-06-01 00:41',null,'LOGIN','401');
+            """);
+        var all = service.query(start,end,null,null,null,null,null);
+        assertThat(all.alerts().items()).extracting(a -> a.username()+":"+a.rule()+":"+a.amount())
+                .containsExactlyInAnyOrder("reader:QUERY:30","reader:DOWNLOAD:5","blocked:DENIED:3");
+        var profile = service.query(start,end,"reader",null,null,null,null);
+        assertThat(profile.analysis().days()).hasSize(1);
+        assertThat(profile.analysis().days().getFirst().amount()).isEqualTo(35);
+        assertThat(profile.analysis().hours().getFirst().count()).isEqualTo(35);
+        assertThat(profile.analysis().downloads()).isEqualTo(5);
+        assertThat(profile.analysis().exports()).isZero();
+        assertThat(profile.rows()).hasSize(25);
+        assertThat(service.query(start,end,"interrupt","DOWNLOAD","DENIED",null,null).alerts().items()).isEmpty();
+        assertThat(service.query(start,end,"reader","EXPORT_TRANSFER",null,null,null).analysis().downloads()).isEqualTo(5);
+        assertThat(service.query(start.plusMinutes(5),end,"reader",null,null,null,null).alerts().items())
+                .extracting(a -> a.rule()).containsExactly("DOWNLOAD");
+    }
+
+    @Test
+    void changesAreFilterableAndFreeTextCannotEnterProjection() {
+        jdbc.execute("""
+            INSERT INTO access_log(id,access_time,username,audit_action,response_status,audit_description)
+            VALUES (501,'2026-06-01','editor','BOX_EDIT','200','DIFF1|BOX_STATUS:MISSING:NORMAL|BOX_NO:EMPTY:SET'),
+                   (502,'2026-06-01','editor','BOX_EDIT','409','private-old'),
+                   (503,'2026-06-01','editor','PATIENT_EDIT','200','DIFF1|NAME:private-data:SET'),
+                   (504,'2026-06-01','editor','PDF_EXPORT','200',null),
+                   (505,'2026-06-01','editor','EXPORT_JOB','403',null)
+            """);
+        var page=service.query(start,end,"editor",null,null,null,null,true);
+        assertThat(page.rows()).hasSize(1);
+        assertThat(page.rows().getFirst().changes()).extracting(c -> c.field()).containsExactly("装箱状态","实际箱号");
+        var all=service.query(start,end,"editor",null,null,null,null);
+        assertThat(all.toString()).doesNotContain("private-data","private-old");
+        assertThat(all.analysis().exports()).isEqualTo(2);
+        assertThat(all.analysis().changes()).isEqualTo(1);
+    }
 }

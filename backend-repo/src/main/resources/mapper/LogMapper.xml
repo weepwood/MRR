@@ -257,7 +257,12 @@
 
     <!-- 历史兼容仅匹配 Spring 的精确方法和模板。没有模板时禁止解析原始路径或载荷。
          时间下限包含、上限不包含，保留分区裁剪。汇总与翻页共用相同筛选。 -->
+    <sql id="downloadActions">
+        ('DOWNLOAD','ZIP_EXPORT','PDF_EXPORT','EXPORT_DOWNLOAD','EXPORT_TRANSFER','EXTERNAL_DOWNLOAD',
+         'PATIENT_EXPORT','SCAN_EXPORT','BOX_EXPORT','STATISTICS_EXPORT','ARCHIVE_EXPORT','AUDIT_EXPORT','LOG_EXPORT')
+    </sql>
     <sql id="userOperations">
+        <bind name="changePattern" value="q.changePattern"/>
         WITH routes(verb, template, code) AS (VALUES
             <foreach collection="q.routes" item="r" separator=",">
                 (#{r.method}, #{r.template}, #{r.action})
@@ -277,14 +282,21 @@
                     ELSE 'OTHER'
                 END AS outcome,
                 CASE WHEN l.response_status ~ '^[1-5][0-9]{2}$' THEN l.response_status END AS status,
-                l.audit_target, l.audit_description, l.audit_action IS NULL AS inferred
+                l.audit_target, l.audit_description, l.audit_action IS NULL AS inferred,
+                CASE WHEN l.audit_action IN
+                    <foreach collection="q.changeActions" item="a" open="(" close=")" separator=",">#{a}</foreach>
+                    AND length(l.audit_description) &lt;= 2048 AND l.audit_description LIKE 'DIFF1|%'
+                    THEN l.audit_description ~ #{changePattern} ELSE false END AS changed
             FROM access_log l
             LEFT JOIN routes r ON l.audit_action IS NULL AND l.method = r.verb AND l.endpoint_template = r.template
             WHERE l.access_time &gt;= #{q.start} AND l.access_time &lt; #{q.until}
             <if test="q.username != null">AND l.username = #{q.username}</if>
-        ), matched AS (
+        ), recognized AS (
             SELECT * FROM classified WHERE action IN
             <foreach collection="q.codes" item="code" open="(" close=")" separator=",">#{code}</foreach>
+        ), matched AS (
+            SELECT * FROM recognized WHERE true
+            <if test="q.changesOnly">AND changed</if>
             <if test="q.action != null">AND action = #{q.action}</if>
             <if test="q.outcome != null">AND outcome = #{q.outcome}</if>
         )
@@ -292,18 +304,60 @@
 
     <select id="operationSummary" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Aggregate" timeout="8" useCache="false">
         <include refid="userOperations"/>
-        , counts AS (
-            SELECT CASE WHEN GROUPING(action) = 1 THEN 'account' ELSE 'action' END AS kind,
-                   COALESCE(action, username) AS value, COUNT(*) AS amount,
+        , buckets AS (
+            SELECT action, username, outcome, changed, to_char(access_time, 'YYYY-MM-DD') AS day_key,
+                   to_char(access_time, 'HH24') AS hour_key FROM matched
+        ), counts AS (
+            SELECT CASE WHEN GROUPING(action)=0 THEN 'action' WHEN GROUPING(username)=0 THEN 'account'
+                        WHEN GROUPING(day_key)=0 THEN 'day' ELSE 'hour' END AS kind,
+                   COALESCE(action, username, day_key, hour_key) AS value, COUNT(*) AS amount,
                    COUNT(*) FILTER (WHERE outcome = 'DENIED') AS denied,
-                   COUNT(*) FILTER (WHERE outcome = 'FAILED') AS failed
-            FROM matched GROUP BY GROUPING SETS ((action), (username))
+                   COUNT(*) FILTER (WHERE outcome = 'FAILED') AS failed,
+                   COUNT(*) FILTER (WHERE action IN ('PATIENT_EXPORT','SCAN_EXPORT','BOX_EXPORT','STATISTICS_EXPORT',
+                       'ARCHIVE_EXPORT','ZIP_EXPORT','PDF_EXPORT','EXPORT_JOB','AUDIT_EXPORT','LOG_EXPORT')) AS exports,
+                   COUNT(*) FILTER (WHERE action IN <include refid="downloadActions"/>) AS downloads,
+                   COUNT(*) FILTER (WHERE changed) AS changes
+            FROM buckets GROUP BY GROUPING SETS ((action), (username), (day_key), (hour_key))
         )
-        SELECT * FROM counts WHERE kind='action'
+        SELECT * FROM counts WHERE kind != 'account'
         UNION ALL
         (SELECT * FROM counts WHERE kind='account' AND NULLIF(TRIM(value),'') IS NOT NULL
          ORDER BY amount DESC, value LIMIT 8)
         ORDER BY amount DESC, value
+    </select>
+
+    <!-- 先在账号的全部可识别操作上断开拒绝序列，再分规则滚动计数。界面结果筛选不可伪造连续拒绝。 -->
+    <select id="operationAlerts" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Alert" timeout="8" useCache="false">
+        <include refid="userOperations"/>
+        , ordered AS (
+            SELECT id, username, access_time, request_id, outcome, action,
+                   count(*) FILTER (WHERE outcome != 'DENIED') OVER (
+                       PARTITION BY username ORDER BY access_time,id ROWS UNBOUNDED PRECEDING) AS streak
+            FROM recognized WHERE NULLIF(trim(username),'') IS NOT NULL
+        ), tagged AS (
+            SELECT id,username,access_time,request_id,
+                   CASE WHEN outcome='DENIED' THEN 'DENIED'
+                        WHEN action IN <include refid="downloadActions"/> THEN 'DOWNLOAD'
+                        WHEN action IN ('ARCHIVE_QUERY','ARCHIVE_VIEW','PATIENT_QUERY','PATIENT_ID_QUERY','SCAN_QUERY')
+                            THEN 'QUERY' END AS rule,
+                   CASE WHEN outcome='DENIED' THEN streak ELSE 0 END AS sequence_key
+            FROM ordered WHERE outcome IN ('DENIED','RETURNED')
+        ), windows AS (
+            SELECT id, username, rule, access_time, request_id, count(*) OVER w AS amount,
+                   min(access_time) OVER w AS first_seen
+            FROM tagged WHERE rule IS NOT NULL
+            WINDOW w AS (PARTITION BY username,rule,sequence_key ORDER BY access_time
+                         RANGE BETWEEN INTERVAL '5 minutes' PRECEDING AND CURRENT ROW)
+        ), peaks AS (
+            SELECT DISTINCT ON (username,rule) * FROM windows
+            WHERE amount &gt;= CASE rule WHEN 'QUERY' THEN #{rules.queries} WHEN 'DOWNLOAD' THEN #{rules.downloads}
+                                      ELSE #{rules.denied} END
+            ORDER BY username,rule,amount DESC,access_time DESC,id DESC
+        )
+        SELECT username, rule, amount, to_char(first_seen,'YYYY-MM-DD HH24:MI:SS') AS "firstTime",
+               to_char(access_time,'YYYY-MM-DD HH24:MI:SS') AS "lastTime",
+               CASE WHEN request_id ~ '^[0-9a-f]{16}$' THEN request_id END AS "requestId"
+        FROM peaks ORDER BY access_time DESC, id DESC LIMIT 21
     </select>
 
     <select id="operationRows" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Source" timeout="8" useCache="false">

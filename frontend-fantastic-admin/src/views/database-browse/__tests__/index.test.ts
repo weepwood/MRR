@@ -46,6 +46,63 @@ beforeEach(() => {
 })
 afterEach(() => { while (wrappers.length) { wrappers.pop()?.unmount() } })
 describe('数据表浏览请求生命周期', () => {
+  it('超过五个非空条件时阻止整次提交，修正后保留掩码等值与逗号编码', async () => {
+    const fields = ['bah', 'sjh', 'box_no', 'status', 'created_at', 'updated_at']
+    const columns = fields.map((name, index) => ({
+      name,
+      label: name,
+      type: index >= 4 ? 'DATETIME' : 'TEXT',
+      mask: index < 2 ? 'CODE' : 'NONE',
+      filterable: true,
+      allowedOps: index === 2 ? ['EQ', 'PREFIX'] : ['EQ'],
+    }))
+    api.getBrowseSchema.mockResolvedValueOnce({ ...schema('scan'), columns })
+    const state = open()
+    await flushPromises()
+    await state.selectTable('scan')
+    await state.jumpToPage(2)
+    const page = state.page
+    const draft = { bah: 'demo-1', sjh: 'demo-2', box_no: 'box,a', status: 'NORMAL', created_at: '2026-01-01T00:00:00', updated_at: '2026-01-02T00:00:00' }
+    Object.assign(state.filterValues, draft)
+    await state.search()
+    expect(api.getBrowseRows).toHaveBeenCalledTimes(2)
+    expect(state.page).toBe(page)
+    expect(state.pageIndex).toBe(2)
+    expect(state.filterValues).toEqual(draft)
+    state.filterValues.created_at = '   '
+    await state.search()
+    expect(api.getBrowseRows).toHaveBeenLastCalledWith('scan', {
+      page: 1,
+      size: 50,
+      cursor: undefined,
+      filter: 'bah:EQ:demo-1,sjh:EQ:demo-2,box_no:PREFIX:box%2Ca,status:EQ:NORMAL,updated_at:EQ:2026-01-02T00:00:00',
+    }, expect.any(AbortSignal))
+    expect(state.pageIndex).toBe(1)
+  })
+
+  it('第二页重新查询或重置失败应在筛选区重试，翻页和切换条数失败应在页脚重试', async () => {
+    const state = open()
+    await flushPromises()
+    await state.selectTable('scan')
+    await state.jumpToPage(2)
+    for (const action of [() => state.search(), () => state.resetFilters()]) {
+      api.getBrowseRows.mockRejectedValueOnce(new Error('synthetic failure'))
+      await action()
+      expect(state.pageIndex).toBe(2)
+      expect(state.errorMessage).toContain('synthetic failure')
+      expect(state.retryAtFooter).toBe(false)
+    }
+    api.getBrowseRows.mockRejectedValueOnce(new Error('synthetic failure'))
+    await state.jumpToPage(1)
+    expect(state.retryAtFooter).toBe(true)
+    await state.retryAction()
+    expect(state.retryAtFooter).toBe(false)
+    expect(state.pageIndex).toBe(1)
+    api.getBrowseRows.mockRejectedValueOnce(new Error('synthetic failure'))
+    await state.changePageSize(10)
+    expect(state.retryAtFooter).toBe(true)
+  })
+
   it('迟到的表结构不能替换新选择', async () => {
     const state = open()
     await flushPromises()

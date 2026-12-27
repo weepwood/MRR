@@ -75,6 +75,40 @@ class ArchiveContentVerificationTest {
     }
 
     @Test
+    void exactStreamLengthTakesAnUnknownStoredSizeThroughVerification() throws Exception {
+        available(ImageReadStream.withLength(new ByteArrayInputStream(new byte[]{97,98,99}), 3L));
+        image.setFileSize(0L);
+        assertThat(storage.verifyContent(image, "900150983cd24fb0d6963f7d28e17f72").status()).isEqualTo("VERIFIED");
+        verify(source, never()).size(any());
+    }
+
+    @Test
+    void noConfiguredSourceProvidesNoEvidenceOfMissingOrTimedOutFiles() throws IOException {
+        var resolver = mock(ArchiveImageSourceResolver.class);
+        when(resolver.resolveCandidates(image)).thenReturn(List.of());
+        var chain = new ResolvedImageStorage(resolver, new SimpleMeterRegistry());
+        assertThat(chain.verifyContent(image, null)).isEqualTo(
+                new ResolvedImageStorage.ContentVerification("SOURCE_UNAVAILABLE", 0L, ""));
+    }
+
+    @Test
+    void aReadFailureWithTheInterruptFlagSetCannotBeReportedAsAnOrdinaryFault() throws Exception {
+        available(new InputStream() {
+            @Override public int read() throws IOException {
+                Thread.currentThread().interrupt();
+                throw new IOException("synthetic read failure");
+            }
+        });
+        try {
+            assertThat(storage.verifyContent(image, null)).isEqualTo(
+                    new ResolvedImageStorage.ContentVerification("INTERRUPTED", 0L, ""));
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void unknownStreamLengthDoesNotPreventReadingToTheEnd() throws Exception {
         available(ImageReadStream.withLength(new ByteArrayInputStream(new byte[]{97, 98, 99}), -1));
         assertThat(storage.verifyContent(image, "900150983CD24FB0D6963F7D28E17F72").status()).isEqualTo("VERIFIED");

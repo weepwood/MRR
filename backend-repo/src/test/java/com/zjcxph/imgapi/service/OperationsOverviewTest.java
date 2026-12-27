@@ -76,8 +76,71 @@ class OperationsOverviewTest {
     }
 
     @Test
+    void exportedOverviewAndChecksUseOneFreshObservationWithoutFreeText() {
+        when(readiness.refreshSnapshot()).thenReturn(Map.of(
+                "ready", true, "readOnly", false, "checkedAt", "2026-11-02T02:00:00Z",
+                "checks", List.of(Map.of("code", "scan-code-key-indexes", "name", "索引",
+                        "severity", "WARNING", "passed", true, "message", "synthetic internal message",
+                        "details", Map.of("state", "READY", "totalBytes", 999L, "path", "synthetic path")))));
+        when(maintenance.getStatus()).thenReturn(
+                Map.of("enabled", true, "updatedBy", "synthetic actor", "reason", "synthetic maintenance"),
+                Map.of("enabled", false));
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(12L, 0L);
+        when(jdbc.queryForList(anyString())).thenReturn(List.of(Map.of("status", "FAILED", "count", 3L)), List.of());
+
+        var report = service.diagnosticReport();
+        Map<?, ?> overview = (Map<?, ?>) report.get("overview");
+        Map<?, ?> effective = (Map<?, ?>) overview.get("readiness");
+        Map<?, ?> checks = (Map<?, ?>) report.get("diagnostics");
+        assertThat(effective.get("checkedAt")).isEqualTo("2026-11-02T02:00:00Z");
+        assertThat(effective.get("mode")).isEqualTo("READ_ONLY_MAINTENANCE").isEqualTo(checks.get("mode"));
+        assertThat(check(checks, "maintenance-mode").get("passed")).isEqualTo(false);
+        assertThat(check(checks, "maintenance-mode").get("details")).isEqualTo(Map.of("enabled", true));
+        assertThat(check(checks, "background-tasks").get("details")).isEqualTo(overview.get("taskSummary"));
+        assertThat(check(checks, "runtime-memory").get("details")).isEqualTo(overview.get("runtime"));
+        var errors = (Map<?, ?>) check(checks, "recent-server-errors").get("details");
+        assertThat(errors.get("count")).isEqualTo(overview.get("recentServerErrors")).isEqualTo(12L);
+        assertThat(check(checks, "scan-code-key-indexes").get("details"))
+                .isEqualTo(Map.of("state", "READY", "totalBytes", 999L));
+        assertThat(report.toString()).doesNotContain("synthetic");
+        verify(readiness).refreshSnapshot();
+        verify(readiness, never()).getSnapshot();
+        verify(maintenance).getStatus();
+        verify(jdbc).queryForList(anyString());
+        verify(jdbc).queryForObject(anyString(), eq(Long.class));
+    }
+
+    @Test
+    void maintenanceFlagAndDetailsCannotComeFromDifferentStates() {
+        when(maintenance.isEnabled()).thenReturn(false);
+        when(readiness.getSnapshot()).thenReturn(Map.of("ready", true, "readOnly", false));
+        var result = service.readiness();
+        assertThat(result.get("mode")).isEqualTo("READ_ONLY_MAINTENANCE");
+        assertThat(result.get("readOnly")).isEqualTo(true);
+        assertThat(result.get("maintenanceReadOnly")).isEqualTo(true);
+        assertThat(result.get("maintenance").toString()).contains("synthetic private reason");
+        verify(maintenance, never()).isEnabled();
+    }
+
+    @Test
+    void oneFailedCounterDoesNotRecoverHalfwayThroughTheSameReport() {
+        var snapshot = readiness.getSnapshot();
+        when(readiness.refreshSnapshot()).thenReturn(snapshot);
+        var unavailable = new DataAccessResourceFailureException("synthetic data failure");
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenThrow(unavailable).thenReturn(0L);
+        when(jdbc.queryForList(anyString())).thenReturn(List.of());
+        var report = service.diagnosticReport();
+        assertThat(((Map<?, ?>) report.get("overview")).get("recentServerErrorsAvailable")).isEqualTo(false);
+        var checks = (Map<?, ?>) report.get("diagnostics");
+        assertThat(check(checks, "recent-server-errors").get("passed")).isEqualTo(false);
+        assertThat(check(checks, "background-tasks").get("passed")).isEqualTo(true);
+        assertThat(report.toString()).doesNotContain("synthetic");
+    }
+
+    @Test
     void fullDiagnosticsReportUnavailableCountersAsWarningsWithoutClaimingZero() {
-        when(readiness.refreshSnapshot()).thenReturn(Map.of("readOnly", false, "checks", List.of()));
+        when(readiness.refreshSnapshot()).thenReturn(Map.of("ready", true, "readOnly", false,
+                "checkedAt", "2026-11-02T02:00:00Z", "checks", List.of()));
         var outage = new DataAccessResourceFailureException("synthetic counter failure");
         when(jdbc.queryForList(anyString())).thenThrow(outage);
         when(jdbc.queryForObject(anyString(), eq(Long.class))).thenThrow(outage);

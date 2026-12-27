@@ -105,15 +105,27 @@ public class OperationsCenterService {
                 ((Number)runtime.get("heapMaxBytes")).longValue(),bytes,open,waiting);
     }
 
+    // 一次请求内各项各取一次，计数不可用时也保留该次观察结果。
+    private record Observation(Instant startedAt, Map<String, Object> readiness, Map<String, Object> runtime,
+                               Map<String, Object> tasks, Long recentErrors) {}
+
+    private Observation observe(Instant startedAt, Map<String, Object> readiness) {
+        return new Observation(startedAt, readiness, runtimeInfo(), taskSummary(), recentServerErrorCount());
+    }
+
     public Map<String, Object> overview() {
-        Map<String, Object> readiness = overviewReadiness(effectiveReadiness(readinessService.getSnapshot()));
-        Long recentErrors = recentServerErrorCount();
+        return overview(observe(Instant.now(), overviewReadiness(readiness())));
+    }
+
+    private Map<String, Object> overview(Observation observation) {
+        Map<String, Object> readiness = observation.readiness();
+        Long recentErrors = observation.recentErrors();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("generatedAt", Instant.now().toString());
         result.put("readiness", readiness);
         result.put("maintenance", readiness.get("maintenance"));
-        result.put("runtime", runtimeInfo());
-        result.put("taskSummary", taskSummary());
+        result.put("runtime", observation.runtime());
+        result.put("taskSummary", observation.tasks());
         result.put("recentServerErrors", recentErrors == null ? 0L : recentErrors);
         result.put("recentServerErrorsAvailable", recentErrors != null);
         // Older clients expect this object. Full operation details belong to the audit endpoint.
@@ -171,16 +183,19 @@ public class OperationsCenterService {
     }
 
     public Map<String, Object> runFullDiagnostics() {
-        Instant startedAt = Instant.now();
-        Map<String, Object> readiness = refreshReadiness();
+        return diagnostics(observe(Instant.now(), refreshReadiness()));
+    }
+
+    private Map<String, Object> diagnostics(Observation observation) {
+        Map<String, Object> readiness = observation.readiness();
         List<Map<String, Object>> checks = new ArrayList<>();
         for (Map<String, Object> item : castChecks(readiness.get("checks"))) {
             checks.add(enrichReadinessCheck(item));
         }
-        checks.add(runtimeCheck());
-        checks.add(exportBacklogCheck());
-        checks.add(recentErrorsCheck());
-        checks.add(maintenanceCheck());
+        checks.add(runtimeCheck(observation.runtime()));
+        checks.add(exportBacklogCheck(observation.tasks()));
+        checks.add(recentErrorsCheck(observation.recentErrors()));
+        checks.add(maintenanceCheck(readiness));
 
         long failed = checks.stream().filter(item -> !Boolean.TRUE.equals(item.get("passed"))).count();
         long critical = checks.stream().filter(item -> !Boolean.TRUE.equals(item.get("passed"))
@@ -194,7 +209,7 @@ public class OperationsCenterService {
         summary.put("warnings", Math.max(0L, failed - critical));
 
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("startedAt", startedAt.toString());
+        result.put("startedAt", observation.startedAt().toString());
         result.put("completedAt", Instant.now().toString());
         result.put("summary", Map.copyOf(summary));
         result.put("mode", readiness.getOrDefault("mode", "READ_ONLY_DEGRADED"));
@@ -213,11 +228,13 @@ public class OperationsCenterService {
         permissionSummary.put("endpointCount", endpoints.size());
         permissionSummary.put("roleCount", roles.size());
 
+        // 两个导出区块共用刷新后的白名单摘要。维护原因和操作人仅留在交互式管理视图。
+        var observation = observe(Instant.now(), overviewReadiness(refreshReadiness()));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("reportVersion", 1);
         result.put("generatedAt", Instant.now().toString());
-        result.put("overview", redactOverviewForReport(overview()));
-        result.put("diagnostics", runFullDiagnostics());
+        result.put("overview", redactOverviewForReport(overview(observation)));
+        result.put("diagnostics", diagnostics(observation));
         result.put("integrity", redactIntegrityForReport(integrityDiagnosticsService.getSnapshot()));
         result.put("permissionSummary", Map.copyOf(permissionSummary));
         result.put("recentOperations", redactedRecentOperations(50));
@@ -307,7 +324,8 @@ public class OperationsCenterService {
 
     private Map<String, Object> effectiveReadiness(Map<String, Object> base) {
         boolean automaticReadOnly = Boolean.TRUE.equals(base.get("readOnly"));
-        boolean maintenanceReadOnly = maintenanceModeService.isEnabled();
+        Map<String, Object> maintenance = maintenanceModeService.getStatus();
+        boolean maintenanceReadOnly = Boolean.TRUE.equals(maintenance.get("enabled"));
         String mode = automaticReadOnly
                 ? "READ_ONLY_DEGRADED"
                 : maintenanceReadOnly ? "READ_ONLY_MAINTENANCE" : "READ_WRITE";
@@ -317,7 +335,7 @@ public class OperationsCenterService {
         result.put("maintenanceReadOnly", maintenanceReadOnly);
         result.put("readOnly", automaticReadOnly || maintenanceReadOnly);
         result.put("mode", mode);
-        result.put("maintenance", maintenanceModeService.getStatus());
+        result.put("maintenance", maintenance);
         return Map.copyOf(result);
     }
 
@@ -399,8 +417,7 @@ public class OperationsCenterService {
         }
     }
 
-    private Map<String, Object> runtimeCheck() {
-        Map<String, Object> runtime = runtimeInfo();
+    private Map<String, Object> runtimeCheck(Map<String, Object> runtime) {
         long heapUsed = numberValue(runtime.get("heapUsedBytes"));
         long heapMax = numberValue(runtime.get("heapMaxBytes"));
         double ratio = heapMax > 0 ? (double) heapUsed / heapMax : 0D;
@@ -418,8 +435,7 @@ public class OperationsCenterService {
         );
     }
 
-    private Map<String, Object> exportBacklogCheck() {
-        Map<String, Object> summary = taskSummary();
+    private Map<String, Object> exportBacklogCheck(Map<String, Object> summary) {
         if (!Boolean.TRUE.equals(summary.get("available"))) {
             return diagnosticCheck("background-tasks", "后台导出任务", false, "WARNING",
                     "导出任务统计暂不可用，无法判断是否积压或失败", Map.of("available", false),
@@ -441,8 +457,7 @@ public class OperationsCenterService {
         );
     }
 
-    private Map<String, Object> recentErrorsCheck() {
-        Long errors = recentServerErrorCount();
+    private Map<String, Object> recentErrorsCheck(Long errors) {
         if (errors == null) {
             return diagnosticCheck("recent-server-errors", "近 24 小时服务端错误", false, "WARNING",
                     "近 24 小时服务端错误统计暂不可用", Map.of("available", false, "warningThreshold", RECENT_ERROR_WARNING),
@@ -462,16 +477,15 @@ public class OperationsCenterService {
         );
     }
 
-    private Map<String, Object> maintenanceCheck() {
-        Map<String, Object> maintenance = maintenanceModeService.getStatus();
-        boolean enabled = Boolean.TRUE.equals(maintenance.get("enabled"));
+    private Map<String, Object> maintenanceCheck(Map<String, Object> readiness) {
+        boolean enabled = Boolean.TRUE.equals(readiness.get("maintenanceReadOnly"));
         return diagnosticCheck(
                 "maintenance-mode",
                 "主动维护模式",
                 !enabled,
                 "WARNING",
                 enabled ? "系统由管理员主动置为维护只读" : "系统未启用主动维护模式",
-                maintenance,
+                readiness.get("maintenance"),
                 enabled ? "维护完成后先重新执行全面体检，确认自动检查通过，再关闭维护模式。" : "无需处理。",
                 "维护模式",
                 "/operations-center?tab=maintenance"

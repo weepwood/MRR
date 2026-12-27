@@ -60,6 +60,9 @@ class ArchiveRelationLifecycleExperiment extends PostgresqlIntegrationTestSuppor
         assertThat(db.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
         assertThat(db.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
         for(String t:TABLES)assertThat(count(t)).isZero();
+        // Earlier fixtures leave dead tuples and stale statistics even when these tables
+        // are empty. Finish their maintenance before seeding the next NOWAIT experiment.
+        db.execute("VACUUM (ANALYZE) app."+String.join(", app.",TABLES));
         guarded=true;
         tx=new TransactionTemplate(manager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

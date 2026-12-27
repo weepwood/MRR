@@ -44,9 +44,19 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
 
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
 
+    private void prepareRecoveryTables() {
+        // Discard earlier fixtures' dead rows before testing deliberate NOWAIT conflicts.
+        // VACUUM must run outside the test transaction, before writing any new fixture.
+        var maintenance = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        maintenance.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+        maintenance.executeWithoutResult(ignored -> jdbcTemplate.execute(
+                "VACUUM (ANALYZE) app.migration_job, app.migration_archive_record, app.mr_scan"));
+    }
+
     @Test
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void maintenanceConflictRollsBackAndExclusiveRecoveryUpdatesBothDomains()throws Exception{
+        prepareRecoveryTables();
         int id=jdbcTemplate.queryForObject("""
             INSERT INTO app.mr_scan(bah,sjh,brxh,filename,folder,uploadflag,source_type,source_ref)
             VALUES ('8765453','12345678','8765453','synthetic.jpg','synthetic',1,'LOCAL','synthetic.jpg') RETURNING id
@@ -92,6 +102,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     @Test
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void durableExecutionFenceSurvivesSessionDeathAndRequiresExplicitRecovery(){
+        prepareRecoveryTables();
         var one=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
         var two=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
         var recovery=new com.zjcxph.imgapi.service.impl.MigrationMaintenanceRecovery(jdbcTemplate,migrationJobs,scanMapper,transactionManager);
@@ -820,6 +831,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
 
     @Test
     void explicitOfflineRecoveryPreservesAutomaticJobAndReconcilesAlreadyWrittenObject() throws Exception {
+        prepareRecoveryTables();
         long archive=archiveFixture("930000","776000");
         int first=archiveScan(archive,"930000","776000","already.jpg","synthetic-completed");
         int second=archiveScan(archive,"930000","776000","uncertain.jpg",null);
@@ -869,6 +881,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission","lost","interrupt-reject"})
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void parallelWaveDrainsBeforeTerminalControlAndNeverCrossesArchive(String action)throws Exception{
+        prepareRecoveryTables();
         long high=archiveFixture("940001","777001"),low=archiveFixture("940000","777000");
         int first=archiveScan(high,"940001","777001","first.jpg",null);
         int second=archiveScan(high,"940001","777001","second.jpg",null);

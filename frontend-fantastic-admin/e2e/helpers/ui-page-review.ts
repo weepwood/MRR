@@ -4,9 +4,18 @@ import { expect } from '@playwright/test'
 import { isolateLocalVisualSettings } from './local-visual-settings'
 import { expectSegmentLabels, settleGeometry } from './settled-geometry'
 
-export async function prepareVisualPage(page: Page, theme: string, palette = 'mrr', style = 'card') {
+export function trackUiErrors(page: Page) {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.name))
+  // Vue 会接管组件事件异常，不一定触发 pageerror。只记录错误类别，避免带入请求内容。
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('[Vue error]')) { errors.push('Vue') }
+  })
+  return errors
+}
+
+export async function prepareVisualPage(page: Page, theme: string, palette = 'mrr', style = 'card') {
+  const errors = trackUiErrors(page)
   await isolateLocalVisualSettings(page)
   await page.addInitScript(({ theme, palette, style }) => {
     localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({

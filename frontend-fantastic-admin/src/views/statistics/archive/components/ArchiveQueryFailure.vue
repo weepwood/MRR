@@ -61,8 +61,8 @@ const meta = computed(() => REASON_META[props.reason || ''] || {
 })
 
 function selectTrace(event: FocusEvent) {
-  const input = event.target as HTMLInputElement | null
-  input?.select()
+  // 组件的 focus 也可能来自后缀按钮。只在实际输入框获得焦点时全选编号。
+  if (event.target instanceof HTMLInputElement) { event.target.select() }
 }
 
 async function copyTrace() {
@@ -89,14 +89,13 @@ async function copyTrace() {
       </div>
     </div>
 
-    <div v-if="props.requestId" class="query-failure-trace">
+    <div v-if="props.requestId" class="query-failure-trace" @focusin="selectTrace">
       <span class="trace-label">追踪编号</span>
       <el-input
         :model-value="props.requestId"
         readonly
         aria-label="本次请求追踪编号"
         class="trace-input mrr-readonly-field"
-        @focus="selectTrace"
       >
         <template #suffix>
           <el-button

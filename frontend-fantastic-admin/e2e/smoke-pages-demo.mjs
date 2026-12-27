@@ -60,6 +60,7 @@ async function smokePagesDemo() {
     assert.equal(publicConfig.login.data.systemAdminContactVisible, false)
     assert.equal(publicConfig.environment.code, 503)
     assert.equal(publicConfig.environment.data, undefined)
+    assert.equal(publicConfig.environment.meta?.reasonCode, 'DEMO_UNAVAILABLE')
     assert.deepEqual(publicConfig.docs.data, { documentationUserGuideUrl: '', documentationDeveloperUrl: '', documentationOperationsUrl: '' })
     assert.equal(publicConfig.session.code, 503)
     const uiSettings = await page.evaluate(() => fetch('/proxy/api/v1/settings/ui').then(response => response.json()))
@@ -85,9 +86,16 @@ async function smokePagesDemo() {
     assert.equal(demoBrowse.filtered.data.rows.length, 2)
     assert.ok(demoBrowse.filtered.data.rows.every(row => row.bah === '26****00'))
     assert.equal(demoBrowse.unknown.code, 404)
+    const integration = await page.evaluate(() => fetch('/proxy/api/v1/integration/archive/status').then(response => response.json()))
+    assert.equal(integration.code, 200)
+    assert.equal(integration.meta?.reasonCode, 'DEMO_UNAVAILABLE')
+    assert.equal(integration.data.enabled, false)
+    assert.equal(integration.data.requestIp, '')
+    assert.deepEqual(integration.data.clients, [])
+
     const denied = await page.evaluate(async () => {
       const call = (path, method = 'GET') => fetch(`/proxy/api/v1/${path}`, { method }).then(response => response.json())
-      return Promise.all([call('external/archive/session', 'POST'), call('external/archive/context'), call('external/archive/images'), call('auth/users', 'POST'), call('auth/password/required-change', 'POST'), call('search/archive-cases', 'POST'), call('patients/1', 'PUT'), call('data-exchange/patients/import', 'POST')])
+      return Promise.all([call('integration/archive/tickets', 'POST'), call('external/archive/session', 'POST'), call('external/archive/context'), call('external/archive/images'), call('auth/users', 'POST'), call('auth/password/required-change', 'POST'), call('search/archive-cases', 'POST'), call('patients/1', 'PUT'), call('data-exchange/patients/import', 'POST')])
     })
     assert.ok(denied.every(result => result.code === 503 && result.data === undefined), '不得伪造真实认证或医疗写入成功')
 

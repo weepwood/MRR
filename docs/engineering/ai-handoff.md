@@ -26,7 +26,7 @@
 
 ## 历史证据
 
-- [前端架构阶段 6](frontend-acceptance-phase6.md) · [逐页设计复核与回归](../design/page-review-20261227.md) · [窄屏、键盘与操作结果](../design/frontend-interactions-20261227.md)
+- [前端架构阶段 6](frontend-acceptance-phase6.md) · [逐页设计复核与回归](../design/page-review-20261227.md) · [窄屏、键盘与操作结果](../design/frontend-interactions-20261227.md) · [六页交互复核](../design/frontend-six-page-review-20261227.md)
 
 - [统一开发入口与双仓库归档](local-ui-consolidation-20261209.md)
 - [1.2.4 发布前完整任务快照](roadmap-history-20261214.md) · [前后端专项回归](full-stack-review-regression-20261213.md)

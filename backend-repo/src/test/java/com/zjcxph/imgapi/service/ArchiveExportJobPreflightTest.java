@@ -88,6 +88,16 @@ class ArchiveExportJobPreflightTest {
     }
 
     @Test
+    void missingReadbackCannotManufactureAPendingReceipt() {
+        when(exporter.summarizeArchive("789508", "")).thenReturn(new ArchiveExportSummary(1, 10));
+        when(repository.findById(anyString())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(session(), request()))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(503));
+        verify(repository).insert(any());
+    }
+
+    @Test
     void emptySummaryKeepsSynchronousNotFoundAndNeverQueuesAJob() {
         when(exporter.summarizeArchive("789508", "")).thenReturn(new ArchiveExportSummary(0, 0));
         when(exporter.prepareArchive("789508", "")).thenReturn(export());
@@ -162,12 +172,15 @@ class ArchiveExportJobPreflightTest {
         when(exporter.summarizeArchive("789508", "")).thenReturn(new ArchiveExportSummary(1, 10));
         when(exporter.prepareArchive("789508", "")).thenReturn(export());
         when(repository.markProcessing(anyString(), any(), any(), any())).thenReturn(1);
+        when(repository.isCancelRequested(anyString())).thenReturn(false, true);
         when(repository.updatePlan(anyString(), anyInt(), anyLong(), any())).thenReturn(0);
+        when(repository.markCancelled(anyString(), any())).thenReturn(1);
         String id = service.create(session(), request()).id();
 
         queue.getFirst().run();
 
         verify(repository).markCancelled(eq(id), any());
+        verify(repository, never()).markFailed(anyString(), anyString(), any());
         verify(exporter, never()).writeBatchZip(any(), any(), any());
         verifyNoInteractions(files);
     }

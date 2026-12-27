@@ -190,7 +190,8 @@ public class ArchiveExportJobService {
             throw exception;
         }
         submit(job.getId());
-        return ArchiveExportJobResponse.from(repository.findById(job.getId()).orElse(job));
+        return ArchiveExportJobResponse.from(repository.findById(job.getId())
+                .orElseThrow(() -> new BusinessException(503, "导出任务状态未确认，请先核对任务列表")));
     }
 
     public ArchiveExportJobResponse get(AuthSession session, String id) {
@@ -445,7 +446,10 @@ public class ArchiveExportJobService {
             return;
         }
         try {
-            runClaimedJob(job);
+            if (!runClaimedJob(job)) {
+                // 终态写入未命中，保留本次领取的凭据供现有对账任务核实。
+                exits.defer(id, expiry);
+            }
         } catch (RuntimeException failure) {
             // Output streams and reservations have unwound. Do not publish or replay from here.
             exits.defer(id, expiry);
@@ -453,7 +457,14 @@ public class ArchiveExportJobService {
         }
     }
 
-    private void runClaimedJob(ArchiveExportJob job) {
+    private void requireWorkerWrite(String id, int changed) throws ArchiveExportCancelledException {
+        if (changed == 1) return;
+        if (repository.isCancelRequested(id)) throw new ArchiveExportCancelledException();
+        throw new IllegalStateException("Export job update not confirmed");
+    }
+
+    /** 仅在本次执行的终态写入已确认时返回 true。 */
+    private boolean runClaimedJob(ArchiveExportJob job) {
         String id = job.getId();
         AtomicBoolean cancellation = cancellationFlags.computeIfAbsent(id, ignored -> new AtomicBoolean());
         String previousRequestId = MDC.get("requestId");
@@ -470,18 +481,14 @@ public class ArchiveExportJobService {
             if (export.itemCount() == 0) {
                 throw new IOException("病案已没有可导出的影像");
             }
-            if (repository.updatePlan(id, export.itemCount(), estimateBytes(export),
-                    String.join(",", export.sourceSummary())) == 0) {
-                throw new ArchiveExportCancelledException();
-            }
+            requireWorkerWrite(id, repository.updatePlan(id, export.itemCount(), estimateBytes(export),
+                    String.join(",", export.sourceSummary())));
             if (!tempFileManager.deleteManagedFile(job.getFilePath())) {
                 throw new IOException("Export temporary cleanup unavailable");
             }
             executionAccess.require(job);
             reservation = tempFileManager.reserve(id, estimateBytes(export), extension);
-            if (repository.setOutputFile(id, reservation.path().toString()) == 0) {
-                throw new ArchiveExportCancelledException();
-            }
+            requireWorkerWrite(id, repository.setOutputFile(id, reservation.path().toString()));
 
             ArchiveExportService.ExportProgress progress = new ArchiveExportService.ExportProgress() {
                 private int lastCompleted;
@@ -533,19 +540,19 @@ public class ArchiveExportJobService {
             try (InputStream input = Files.newInputStream(reservation.path())) {
                 sha256 = DigestUtils.sha256Hex(input);
             }
-            if (cancellation.get() || Thread.currentThread().isInterrupted() || repository.isCancelRequested(id)
-                    || executionAccess.publish(job, () -> repository.markSuccess(id, outputBytes, sha256, LocalDateTime.now())) == 0) {
+            if (cancellation.get() || Thread.currentThread().isInterrupted() || repository.isCancelRequested(id)) {
                 throw new ArchiveExportCancelledException();
             }
+            requireWorkerWrite(id, executionAccess.publish(job,
+                    () -> repository.markSuccess(id, outputBytes, sha256, LocalDateTime.now())));
             success = true;
+            return true;
         } catch (ArchiveExportCancelledException exception) {
-            repository.markCancelled(id, LocalDateTime.now());
+            return repository.markCancelled(id, LocalDateTime.now()) == 1;
         } catch (Exception exception) {
             logger.error("Archive export job failed: jobId={}, errorType={}", id, exception.getClass().getSimpleName());
-            if (repository.markFailed(id, publicFailureMessage(exception), LocalDateTime.now()) == 0
-                    && repository.isCancelRequested(id)) {
-                repository.markCancelled(id, LocalDateTime.now());
-            }
+            if (repository.markFailed(id, publicFailureMessage(exception), LocalDateTime.now()) == 1) return true;
+            return repository.isCancelRequested(id) && repository.markCancelled(id, LocalDateTime.now()) == 1;
         } finally {
             cancellationFlags.remove(id);
             if (reservation != null) {

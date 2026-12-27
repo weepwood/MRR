@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.repository;
 
 import com.zjcxph.imgapi.entity.ArchiveExportJob;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -25,7 +26,7 @@ public class ArchiveExportJobRepository {
     }
 
     public void insert(ArchiveExportJob job) {
-        jdbcTemplate.update("""
+        int inserted = jdbcTemplate.update("""
                 INSERT INTO app.archive_export_job (
                     id, owner_user_id, owner_username, format, scope, status,
                     bah, sjh, scan_ids, planned_count, processed_count, failed_count,
@@ -40,6 +41,9 @@ public class ArchiveExportJobRepository {
                 job.getScope(), job.getStatus(), job.getBah(), job.getSjh(), job.getScanIds(),
                 job.getPlannedCount(), job.getEstimatedBytes(), job.getSourceSummary(),
                 job.getFileName(), job.getIdempotencyKey(), timestamp(job.getExpiresAt()));
+        if (inserted != 1) {
+            throw new DataIntegrityViolationException("Export job registration not confirmed");
+        }
     }
 
     public Optional<ArchiveExportJob> findById(String id) {

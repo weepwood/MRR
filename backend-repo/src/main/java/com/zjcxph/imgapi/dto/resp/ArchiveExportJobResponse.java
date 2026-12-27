@@ -60,6 +60,9 @@ public record ArchiveExportJobResponse(
         return switch (value) {
             case "异步导出队列已满，请稍后重试",
                  "病案导出失败，请使用任务编号联系管理员",
+                 "导出任务授权已失效，请重新发起",
+                 "任务状态保存中断，请重新导出",
+                 com.zjcxph.imgapi.utils.ArchiveImageReadGuard.EXPORT_ITEM_LIMIT_MESSAGE,
                  com.zjcxph.imgapi.utils.ExportSizeLimitOutputStream.LIMIT_MESSAGE -> value;
             default -> "病案导出失败，请使用任务编号联系管理员";
         };

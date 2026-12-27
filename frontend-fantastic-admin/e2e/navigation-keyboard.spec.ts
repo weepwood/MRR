@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { expectReadable } from './helpers/text-contrast'
 
 test.beforeEach(async ({ page }) => {
   await isolateLocalVisualSettings(page)
@@ -18,6 +19,52 @@ async function tabTo(page: Page, target: Locator) {
 }
 
 for (const mode of ['side', 'head'] as const) {
+  for (const palette of ['mrr', 'gr8r'] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`${mode} ${palette}/${theme} 主导航名称完整，常态、悬停和选中文字可读`, async ({ page }) => {
+        await page.addInitScript(({ mode, palette, theme }) => {
+          localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+            app: { themePalette: palette, colorScheme: theme, enableMotion: false },
+            menu: { mode },
+            layout: { enableMobileAdaptation: true },
+          }))
+        }, { mode, palette, theme })
+        await page.setViewportSize({ width: 1024, height: 900 })
+        await page.goto('/patients')
+        await expect(page.getByRole('heading', { level: 1, name: '患者管理' })).toBeVisible()
+        await expect(page.locator('body')).toHaveAttribute('data-menu-mode', mode)
+        await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
+        await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
+        const navigation = page.getByRole('navigation', { name: '主导航', exact: true })
+        const group = navigation.getByRole('button', { name: '数据治理', exact: true })
+        const caption = group.getByText('数据治理', { exact: true })
+        const selected = navigation.getByRole('button', { name: '业务', exact: true })
+        for (const width of [1024, 320]) {
+          if (width === 320) {
+            await page.setViewportSize({ width, height: 760 })
+            await page.getByRole('button', { name: '切换侧栏导航' }).click()
+          }
+          await page.mouse.move(width - 1, 1)
+          await expect(group).toHaveAttribute('aria-pressed', 'false')
+          await expect(selected).toHaveAttribute('aria-pressed', 'true')
+          await expectReadable(selected.getByText('业务', { exact: true }))
+          await expectReadable(caption)
+          expect.soft(await group.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+          // 按实际文字测量，避免无障碍名称完整但按钮上只显示“数据…”。
+          const size = await caption.evaluate((el) => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            return { text: range.getBoundingClientRect().width, available: el.getBoundingClientRect().width }
+          })
+          expect.soft(size.text, `${width}px 主导航应显示完整分组名称`).toBeLessThanOrEqual(size.available)
+          await group.hover()
+          await expect(group).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+          await expectReadable(caption)
+        }
+      })
+    }
+  }
+
   test(`${mode} 导航可以用 Tab 切换分组并打开病案扫描统计`, async ({ page }) => {
     await page.addInitScript((menuMode) => {
       localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ menu: { mode: menuMode } }))

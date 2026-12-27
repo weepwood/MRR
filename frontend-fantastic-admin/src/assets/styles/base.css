@@ -94,6 +94,12 @@ textarea {
   font: inherit;
 }
 
+/* 主导航静止时透出顶栏或窄栏底色，避免原生按钮在深色模式下填充系统灰。 */
+.mrr-navigation-control[aria-pressed] {
+  appearance: none;
+  background: transparent;
+}
+
 .mrr-navigation-control:focus-visible {
   outline: 2px solid var(--mrr-navigation-active-foreground);
   outline-offset: -2px;

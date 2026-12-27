@@ -1,12 +1,20 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { settleGeometry } from './helpers/settled-geometry'
+import { openHomeWithDelayedFonts } from './helpers/startup-font'
 
-for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'light'], ['gr8r', 'dark']] as const) {
-  test(`${palette}/${theme} 侧栏等高与个人设置弹窗`, async ({ page }, info) => {
+for (const [palette, theme, delayedFonts] of [
+  ['mrr', 'light'],
+  ['mrr', 'dark'],
+  ['gr8r', 'light'],
+  ['gr8r', 'dark'],
+  ['gr8r', 'dark', true],
+] as const) {
+  test(`${palette}/${theme}${delayedFonts ? ' 系统字体回退' : ''} 侧栏等高与个人设置弹窗`, async ({ page }, info) => {
     await isolateLocalVisualSettings(page)
     await page.addInitScript(({ palette, theme }) => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette: palette, colorScheme: theme, enableMotion: false }, menu: { mode: 'single' }, layout: { enableMobileAdaptation: true } })), { palette, theme })
-    await page.goto('/')
+    if (delayedFonts) { await openHomeWithDelayedFonts(page) }
+    else { await page.goto('/') }
     const account = page.locator('.account-area .account-trigger')
     await expect(account).toBeVisible()
     const height = await page.locator('#mrr-sub-navigation').evaluate(el => ({

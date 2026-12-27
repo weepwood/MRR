@@ -1,32 +1,19 @@
 import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
+import { openHomeWithDelayedFonts } from './helpers/startup-font'
 
 test('慢速字体使用稳定回退，不等待全部资源', async ({ page }, info) => {
-  let release!: () => void
-  const gate = new Promise<void>((resolve) => { release = resolve })
-  await page.route('**/fonts/*.woff2', async (route) => {
-    await gate
-    await route.continue()
-  })
   await page.route('**/api/v1/settings/ui', route => route.fulfill({ json: { code: 200, data: {} } }))
-  try {
-    await page.goto('/', { waitUntil: 'commit' })
-    await expect(page.locator('html')).toHaveAttribute('data-mrr-startup-font', 'system')
-    await expect(page.locator('[data-app-loading]')).toHaveCount(0)
-    const font = await page.locator('#app').evaluate(el => getComputedStyle(el).getPropertyValue('--mrr-font-sans'))
-    expect(font).not.toContain('HarmonyOS Sans SC')
+  await openHomeWithDelayedFonts(page, async () => {
     // CDP captures the current frame without Playwright awaiting the deliberately held fonts.
     const cdp = await page.context().newCDPSession(page)
-    const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-    await info.attach('fallback-first', { body: Buffer.from(screenshot.data, 'base64'), contentType: 'image/png' })
-    await cdp.detach()
-    release()
-    await page.evaluate(() => document.fonts.ready)
-    await expect(page.locator('html')).toHaveAttribute('data-mrr-startup-font', 'system')
-    expect(await page.locator('#app').evaluate(el => getComputedStyle(el).getPropertyValue('--mrr-font-sans'))).toBe(font)
-    await page.screenshot({ path: info.outputPath('fallback-settled.png') })
-  }
-  finally { release() }
+    try {
+      const screenshot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+      await info.attach('fallback-first', { body: Buffer.from(screenshot.data, 'base64'), contentType: 'image/png' })
+    }
+    finally { await cdp.detach() }
+  })
+  await page.screenshot({ path: info.outputPath('fallback-settled.png') })
 })
 
 test('首屏等待已在途外观配置，应用后才揭示页面', async ({ page }, info) => {

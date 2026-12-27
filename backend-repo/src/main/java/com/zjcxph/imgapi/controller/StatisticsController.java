@@ -73,8 +73,7 @@ public class StatisticsController {
             @Parameter(description = "排序方向：asc/desc", example = "desc")
             @RequestParam(required = false) String sortOrder) {
 
-        logger.info("获取统计数据：page={}, size={}, keyword={}, bah={}, sjh={}, type={}, startDate={}, endDate={}, sortBy={}, sortOrder={}",
-                page, size, keyword, bah, sjh, type, startDate, endDate, sortBy, sortOrder);
+        logger.info("获取统计数据：page={}, size={}", page, size);
 
         PaginationUtils.validatePageParams(page, size);
 
@@ -89,7 +88,7 @@ public class StatisticsController {
             @PathVariable
             @Parameter(description = "病案号", example = "00789508")
             String bah) {
-        logger.info("查询病案号 {} 的统计数据", bah);
+        logger.info("按病案号查询统计数据");
 
         if (bah == null || bah.isEmpty()) {
             return Result.fail("病案号不能为空");
@@ -105,7 +104,7 @@ public class StatisticsController {
             @PathVariable
             @Parameter(description = "日期，格式：YYYY-MM-DD 或 YYYY.MM.DD", example = "2024-01-15")
             String date) {
-        logger.info("查询日期 {} 的统计数据", date);
+        logger.info("按日期查询统计数据");
 
         if (date == null || date.isEmpty()) {
             return Result.fail("日期不能为空");
@@ -158,7 +157,7 @@ public class StatisticsController {
             @Parameter(description = "类型", example = "type1")
             @RequestParam(required = false) String type) {
 
-        logger.info("按条件统计：startDate={}, endDate={}, type={}", startDate, endDate, type);
+        logger.info("按条件统计每日数据");
 
         String startDateStr = (startDate != null) ? startDate.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : null;
         String endDateStr = (endDate != null) ? endDate.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) : null;

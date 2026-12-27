@@ -105,6 +105,33 @@ class StatisticsControllerTest {
         }
     }
 
+    @Test
+    void statisticsQueryLogsKeepPagingButOmitSearchValues() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StatisticsController.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            var mapper = mock(StatisticsMapper.class);
+            var endpoint = new StatisticsController(new StatisticsServiceImpl(mapper));
+            String key = "synthetic-private";
+            var date = java.time.LocalDate.of(2031, 5, 9);
+            assertThat(endpoint.getAllStatistics(1, 20, key, key + "-bah", key + "-shelf", key + "-type",
+                    date.toString(), null, key + "-sort", key + "-order").getData().getList()).isEmpty();
+            assertThat(endpoint.getStatisticsByBah(key + "-bah").getCode()).isEqualTo(200);
+            assertThat(endpoint.getStatisticsByDate(date.toString()).getCode()).isEqualTo(200);
+            assertThat(endpoint.getDateStatisticsByCondition(date, date, key + "-type").getCode()).isEqualTo(200);
+            assertThat(events.list).anyMatch(event -> event.getFormattedMessage().contains("page=1, size=20"));
+            assertThat(events.list).allSatisfy(event -> {
+                assertThat(event.getFormattedMessage()).doesNotContain(key, date.toString());
+                assertThat(java.util.Arrays.toString(event.getArgumentArray())).doesNotContain(key, date.toString());
+            });
+        } finally {
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
+
     @Nested
     @DisplayName("getStatisticsByBah")
     class GetStatisticsByBah {

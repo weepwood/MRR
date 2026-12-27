@@ -9,7 +9,7 @@ import { checkLayout, checkPageIdentity, prepareVisualPage } from './helpers/ui-
 const filters = process.env.MRR_UI_MATRIX_SCOPE === 'filters'
 const pages = selectCases(filters ? filterPages : uiPages, process.env.MRR_UI_MATRIX_ROUTES)
 const palettes = selectCases([{ key: 'mrr' }, { key: 'gr8r' }], process.env.MRR_UI_MATRIX_PALETTES ?? 'mrr')
-const widths = filters ? [1920, 1440, 375] : [1440, 1100, 760, 390, 375]
+const widths = filters ? [1920, 1440, 375, 320] : [1440, 1100, 760, 390, 375, 320]
 const roles = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'tab', 'checkbox', 'switch', 'radio', 'spinbutton', 'listbox', 'dialog', 'slider'])
 
 for (const item of pages) {

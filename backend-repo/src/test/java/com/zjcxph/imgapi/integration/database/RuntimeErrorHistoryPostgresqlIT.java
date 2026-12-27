@@ -21,6 +21,62 @@ import static org.assertj.core.api.Assertions.*;
 class RuntimeErrorHistoryPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
     @Autowired SystemErrorEventMapper mapper;
+    @Test
+    void lateHistoryCannotEvictMoreRecentOccurrencesOrTheirSearchableIds() {
+        String fingerprint = UUID.randomUUID().toString();
+        var now = jdbc.queryForObject("SELECT LOCALTIMESTAMP(0)", LocalDateTime.class);
+        var first = event(fingerprint, now.minusDays(3), "first");
+        mapper.upsert(first);
+        var recent = new java.util.ArrayList<SystemErrorEvent>();
+        for (int i = 0; i < 50; i++) {
+            var occurrence = event(fingerprint, now.minusHours(2).plusMinutes(i), "recent-" + i);
+            recent.add(occurrence);
+            assertThat(mapper.upsert(occurrence)).isOne();
+        }
+        long id = jdbc.queryForObject("SELECT id FROM app.system_error_event WHERE fingerprint=?", Long.class, fingerprint);
+        assertThat(mapper.updateStatus(id, "RESOLVED", "synthetic-operator")).isOne();
+        var late = event(fingerprint, now.minusDays(2), "late");
+        assertThat(mapper.upsert(late)).isOne();
+        assertThat(mapper.upsert(late)).isZero();
+        var row = mapper.search(first.getErrorId(), null, null, null, null, 1, 0).getFirst();
+        assertThat(row.getRecent24hCount()).isEqualTo(50);
+        assertThat(row.getOccurrenceCount()).isEqualTo(52);
+        assertThat(row.getStatus()).isEqualTo("RESOLVED");
+        assertThat(row.getRequestId()).isEqualTo("recent-49");
+        assertThat(mapper.count(recent.getFirst().getErrorId(), null, null, null, null)).isOne();
+        assertThat(mapper.count(late.getErrorId(), null, null, null, null)).isZero();
+
+        // 同时刻的两次独立事件均应保留，删除最早的一次。
+        var tied = event(fingerprint, recent.getLast().getLastSeenAt(), "tied");
+        assertThat(mapper.upsert(tied)).isOne();
+        assertThat(mapper.count(recent.getFirst().getErrorId(), null, null, null, null)).isZero();
+        assertThat(mapper.count(recent.getLast().getErrorId(), null, null, null, null)).isOne();
+        assertThat(mapper.count(tied.getErrorId(), null, null, null, null)).isOne();
+        assertThat(jdbc.queryForObject("""
+                SELECT cardinality(error_ids)=50 AND cardinality(recent_seen_at)=50
+                FROM app.system_error_event WHERE id=?
+                """, Boolean.class, id)).isTrue();
+    }
+
+    @Test
+    void legacyAliasWithoutAnObservationTimeIsNotCountedAsAnOccurrence() {
+        String fingerprint = UUID.randomUUID().toString();
+        var now = jdbc.queryForObject("SELECT LOCALTIMESTAMP(0)", LocalDateTime.class);
+        var recent = event(fingerprint, now.minusHours(1), "current");
+        mapper.upsert(recent);
+        // 历史升级只为整组回填过一次 last_seen_at，编号数组可能更长。
+        jdbc.update("""
+                UPDATE app.system_error_event SET error_ids=ARRAY['legacy-alias']::varchar(32)[] || error_ids
+                WHERE fingerprint=?
+                """, fingerprint);
+        mapper.upsert(event(fingerprint, now.minusDays(3), "late"));
+        var rows = mapper.search("legacy-alias", null, null, null, null, 5, 0);
+        assertThat(rows).singleElement().satisfies(row -> {
+            assertThat(row.getRecent24hCount()).isOne();
+            assertThat(row.getLastSeenAt()).isEqualTo(recent.getLastSeenAt());
+        });
+    }
+
     @Test void olderImportedEventsCannotMoveLastSeenBackwardsOrReopenResolvedErrors() {
         String fingerprint=UUID.randomUUID().toString();
         LocalDateTime current=LocalDateTime.now().minusHours(1).withNano(0);
@@ -67,19 +123,20 @@ class RuntimeErrorHistoryPostgresqlIT extends PostgresqlIntegrationTestSupport {
         eventB.setModule("synthetic-alpha");
         var eventC=event(fingerprintC,LocalDateTime.now(),"synthetic-modules-c");
         eventC.setModule("");
+        var eventD=event(fingerprintA,LocalDateTime.now().plusSeconds(1),"synthetic-modules-a");
         try {
             mapper.upsert(eventA);
             mapper.upsert(eventB);
             mapper.upsert(eventC);
             // 同指纹重复 upsert 不产生重复模块名。
-            mapper.upsert(event(fingerprintA,LocalDateTime.now().plusSeconds(1),"synthetic-modules-a"));
+            mapper.upsert(eventD);
             java.util.List<String> modules=mapper.listModules();
             assertThat(modules).containsSubsequence("synthetic","synthetic-alpha");
             assertThat(modules.stream().noneMatch(String::isBlank)).isTrue();
         } finally {
             jdbc.update("DELETE FROM app.system_error_event WHERE fingerprint IN (?,?,?)",fingerprintA,fingerprintB,fingerprintC);
-            jdbc.update("DELETE FROM app.runtime_error_projection_receipt WHERE event_id IN (CAST(? AS UUID),CAST(? AS UUID),CAST(? AS UUID))",
-                    eventA.getProjectionEventId(),eventB.getProjectionEventId(),eventC.getProjectionEventId());
+            jdbc.update("DELETE FROM app.runtime_error_projection_receipt WHERE event_id IN (CAST(? AS UUID),CAST(? AS UUID),CAST(? AS UUID),CAST(? AS UUID))",
+                    eventA.getProjectionEventId(),eventB.getProjectionEventId(),eventC.getProjectionEventId(),eventD.getProjectionEventId());
         }
     }
 

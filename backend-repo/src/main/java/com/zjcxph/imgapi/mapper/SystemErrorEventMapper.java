@@ -27,16 +27,24 @@ public interface SystemErrorEventMapper {
                 #{firstSeenAt}, #{lastSeenAt}, 1, 'OPEN', ARRAY[#{lastSeenAt}]::TIMESTAMP WITHOUT TIME ZONE[]
             FROM receipt WHERE TRUE
             ON CONFLICT (fingerprint) DO UPDATE SET
-                error_ids = CASE
-                    WHEN CARDINALITY(system_error_event.error_ids) >= 50
-                        THEN system_error_event.error_ids[2:50] || EXCLUDED.error_ids
-                    ELSE system_error_event.error_ids || EXCLUDED.error_ids
-                END,
-                recent_seen_at = CASE
-                    WHEN CARDINALITY(system_error_event.recent_seen_at) >= 50
-                        THEN system_error_event.recent_seen_at[2:50] || EXCLUDED.recent_seen_at
-                    ELSE system_error_event.recent_seen_at || EXCLUDED.recent_seen_at
-                END,
+                -- 迟到的历史投递只按发生时间进入最近 50 次。旧组的时间数组可能只回填了最后一次，
+                -- 从尾部配对，保留没有时间的旧编号但不虚构发生次数。同一时刻以后到的投递优先。
+                (error_ids, recent_seen_at) = (
+                    SELECT array_agg(alias_id ORDER BY seen_at NULLS FIRST, distance DESC)
+                               FILTER (WHERE alias_id IS NOT NULL),
+                           array_agg(seen_at ORDER BY seen_at) FILTER (WHERE seen_at IS NOT NULL)
+                    FROM (
+                        SELECT EXCLUDED.error_id AS alias_id, EXCLUDED.last_seen_at AS seen_at, 0 AS distance
+                        UNION ALL
+                        SELECT system_error_event.error_ids[cardinality(system_error_event.error_ids) + 1 - n],
+                               system_error_event.recent_seen_at[cardinality(system_error_event.recent_seen_at) + 1 - n],
+                               n
+                        FROM generate_series(1, LEAST(50, GREATEST(cardinality(system_error_event.error_ids),
+                                                           cardinality(system_error_event.recent_seen_at)))) AS history(n)
+                        ORDER BY seen_at DESC NULLS LAST, distance
+                        LIMIT 50
+                    ) AS recent
+                ),
                 level = CASE WHEN EXCLUDED.last_seen_at >= system_error_event.last_seen_at THEN EXCLUDED.level ELSE system_error_event.level END,
                 module = CASE WHEN EXCLUDED.last_seen_at >= system_error_event.last_seen_at THEN EXCLUDED.module ELSE system_error_event.module END,
                 logger_name = CASE WHEN EXCLUDED.last_seen_at >= system_error_event.last_seen_at THEN EXCLUDED.logger_name ELSE system_error_event.logger_name END,

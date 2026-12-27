@@ -8,6 +8,10 @@ import com.zjcxph.imgapi.mapper.MigrationJobMapper;
 import com.zjcxph.imgapi.mapper.ScanMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -26,6 +30,7 @@ final class MigrationBatchExecutor {
     private final MigrationJobMapper migrationJobMapper;
     private final MigrationImageUploader uploader;
     private final MigrationArchiveHistoryQuery archiveHistory;
+    private final TransactionTemplate checkpoints;
     private final IntSupplier concurrency;
     private final IntPredicate diskHeadroom;
     private final Runnable invalidate;
@@ -34,6 +39,7 @@ final class MigrationBatchExecutor {
                            MigrationJobMapper migrationJobMapper,
                            MigrationImageUploader uploader,
                            MigrationArchiveHistoryQuery archiveHistory,
+                           PlatformTransactionManager transactionManager,
                            IntSupplier concurrency,
                            IntPredicate diskHeadroom,
                            Runnable invalidate) {
@@ -41,6 +47,8 @@ final class MigrationBatchExecutor {
         this.migrationJobMapper = migrationJobMapper;
         this.uploader = uploader;
         this.archiveHistory = archiveHistory;
+        this.checkpoints = new TransactionTemplate(transactionManager);
+        this.checkpoints.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
         this.concurrency = concurrency;
         this.diskHeadroom = diskHeadroom;
         this.invalidate = invalidate;
@@ -308,8 +316,9 @@ final class MigrationBatchExecutor {
                 // Recount authoritative image rows before resuming; do not invent lost attempt/byte metrics.
                 var currentCounts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
                 long total=number(currentCounts,"total"),migrated=number(currentCounts,"migrated");
-                if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                    "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
+                if (!checkpoint(lease, new MigrationJobMapper.BookCheckpoint(
+                        id, book.getId(), total, migrated, images, failures, bytes, "running",
+                        jobImages, jobFailures, processed, failed, activeMillis, jobBytes, metrics))) return;
                 while(Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))) {
                     observed=migrationJobMapper.findExecutionState(id);
                     if(!isExecutingJob(observed))return;
@@ -412,8 +421,9 @@ final class MigrationBatchExecutor {
                             pauseReason=strongerPause(pauseReason,"UNCERTAIN_WRITE");stopped=true;
                         }
                         if(dirty>=10||pauseReason!=null||System.nanoTime()-lastUpdate>=2_000_000_000L){
-                            if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                                "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
+                            if (!checkpoint(lease, new MigrationJobMapper.BookCheckpoint(
+                                    id, book.getId(), total, migrated, images, failures, bytes, "running",
+                                    jobImages, jobFailures, processed, failed, activeMillis, jobBytes, metrics))) return;
                             dirty=0;lastUpdate=System.nanoTime();
                         }
                         if(pauseReason!=null)stopped=true;
@@ -424,8 +434,9 @@ final class MigrationBatchExecutor {
                     }
                     var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
                     total=number(counts,"total");migrated=number(counts,"migrated");
-                    if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                        "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
+                    if (!checkpoint(lease, new MigrationJobMapper.BookCheckpoint(
+                            id, book.getId(), total, migrated, images, failures, bytes, "running",
+                            jobImages, jobFailures, processed, failed, activeMillis, jobBytes, metrics))) return;
                     if(stopped)break;
                 }
                 lease.check();
@@ -442,8 +453,9 @@ final class MigrationBatchExecutor {
                 else if("completed".equals(previous)&&!complete)failed++;
                 else if(!"completed".equals(previous)&&complete)failed=Math.max(0,failed-1);
                 String state=complete?"completed":migrated>0?"partial":"failed";
-                if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,state,
-                    jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
+                if (!checkpoint(lease, new MigrationJobMapper.BookCheckpoint(
+                        id, book.getId(), total, migrated, images, failures, bytes, state,
+                        jobImages, jobFailures, processed, failed, activeMillis, jobBytes, metrics))) return;
                 last=migrationJobMapper.latestBookInRound(id,round);
             }
         }catch(MigrationExecutionFence.Unavailable lost){throw lost;
@@ -467,6 +479,17 @@ final class MigrationBatchExecutor {
             archiveHistory.invalidate();
             invalidate.run();
         }
+    }
+
+    private boolean checkpoint(MigrationExecutionFence.Lease lease, MigrationJobMapper.BookCheckpoint progress) {
+        // 写入 CTE 可能已更新单本历史，而外层任务 UPDATE 命中零行。只在此短事务内
+        // 同时确认两者，先回滚未确认的历史，再按最新控制请求暂停或取消。
+        int updated = checkpoints.execute(tx -> {
+            int rows = migrationJobMapper.updateAutoBook(progress);
+            if (rows != 1) tx.setRollbackOnly();
+            return rows;
+        });
+        return confirmedAutoWrite(progress.jobId(), lease, updated);
     }
 
     // 不能跳过未登记的病案，也不能无界重试同一条条件更新。此处均已排空在途图片。

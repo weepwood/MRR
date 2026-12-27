@@ -87,6 +87,8 @@ class MigrationServiceImplTest {
     @Mock
     private MigrationExecutionFence executionFence;
     @Mock
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Mock
     private MigrationExecutionFence.Lease lease;
 
     @InjectMocks

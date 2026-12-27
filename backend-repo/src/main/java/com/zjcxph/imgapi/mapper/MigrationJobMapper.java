@@ -181,7 +181,12 @@ public interface MigrationJobMapper {
         """)
     int resumeBook(@Param("recordId") long recordId);
 
-    // Both the history observation and the session counters commit in one SQL statement.
+    record BookCheckpoint(long jobId, long recordId, long total, long migrated, long images, long failures,
+                          long bytes, String bookStatus, long jobImages, long jobFailures, long processed,
+                          long failed, long activeMillis, long jobBytes,
+                          com.zjcxph.imgapi.service.impl.MigrationStageMetrics metrics) {}
+
+    // 由执行器在检查点事务内校验外层更新行数。
     @Update("""
         WITH changed AS (
           UPDATE app.migration_archive_record h SET total_count=#{total},migrated_count=#{migrated},
@@ -207,12 +212,7 @@ public interface MigrationJobMapper {
           rate_wait_nanos=#{metrics.rateWaitNanos},updated_at=statement_timestamp()
         FROM changed WHERE j.id=#{jobId} AND j.status IN ('running','cancelling')
         """)
-    int updateAutoBook(@Param("jobId") long jobId,@Param("recordId") long recordId,
-        @Param("total") long total,@Param("migrated") long migrated,@Param("images") long images,
-        @Param("failures") long failures,@Param("bytes") long bytes,@Param("bookStatus") String bookStatus,
-        @Param("jobImages") long jobImages,@Param("jobFailures") long jobFailures,
-        @Param("processed") long processed,@Param("failed") long failed,@Param("activeMillis") long activeMillis,@Param("jobBytes") long jobBytes,
-        @Param("metrics") com.zjcxph.imgapi.service.impl.MigrationStageMetrics metrics);
+    int updateAutoBook(BookCheckpoint progress);
 
     @Update("""
         WITH stopped AS (

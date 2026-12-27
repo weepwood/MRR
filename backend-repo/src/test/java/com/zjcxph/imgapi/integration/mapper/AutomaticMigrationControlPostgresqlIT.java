@@ -19,6 +19,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.cache.CacheManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.*;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class AutomaticMigrationControlPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
     @Autowired MigrationJobMapper jobs;
     @Autowired ScanMapper scans;
     @Autowired ImageMigrationLogMapper logs;
@@ -52,7 +54,7 @@ class AutomaticMigrationControlPostgresqlIT extends PostgresqlIntegrationTestSup
         var lease = mock(MigrationExecutionFence.Lease.class);
         when(fence.acquire("job")).thenReturn(lease);
         var service = new MigrationServiceImpl(oss, workerScans, logs, workerJobs, source, Runnable::run,
-                mock(CacheManager.class), fence);
+                mock(CacheManager.class), fence, transactionManager);
         ReflectionTestUtils.invokeMethod(service, "runMigrationJob", id);
         verify(lease).close();
     }
@@ -135,9 +137,8 @@ class AutomaticMigrationControlPostgresqlIT extends PostgresqlIntegrationTestSup
                 if ("resume".equals(step)) {
                     rejectOnce.when(workerJobs).resumeBook(record);
                 } else {
-                    rejectOnce.when(workerJobs).updateAutoBook(eq(id), eq(record), anyLong(), anyLong(), anyLong(),
-                            anyLong(), anyLong(), eq("running"), anyLong(), anyLong(), anyLong(), anyLong(),
-                            anyLong(), anyLong(), any());
+                    rejectOnce.when(workerJobs).updateAutoBook(argThat(checkpoint -> checkpoint.jobId() == id
+                            && checkpoint.recordId() == record && "running".equals(checkpoint.bookStatus())));
                 }
             }
             case "wait", "round" -> {
@@ -160,6 +161,46 @@ class AutomaticMigrationControlPostgresqlIT extends PostgresqlIntegrationTestSup
         } else {
             assertThat(jobs.latestBook(id)).isNull();
         }
+        verifyNoInteractions(source, oss);
+    }
+
+    @Test
+    void rejectedJobCounterDoesNotLeaveAFinishedBookAheadOfItsCursor() {
+        long id = pendingJob(0, 0, 0);
+        long record = jdbc.queryForObject("""
+                INSERT INTO app.migration_archive_record(job_id,archive_id,sjh,status)
+                VALUES (?,10,'880003','paused') RETURNING id
+                """, Long.class, id);
+        jdbc.execute("""
+                CREATE FUNCTION pg_temp.skip_counter() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RETURN NULL; END $$
+                """);
+        jdbc.execute("""
+                CREATE TRIGGER skip_counter BEFORE UPDATE ON app.migration_job FOR EACH ROW
+                WHEN (NEW.status = 'running' AND NEW.processed_count > OLD.processed_count)
+                EXECUTE FUNCTION pg_temp.skip_counter()
+                """);
+
+        execute(id, jobs);
+        var paused = jobs.findById(id);
+        assertThat(paused.getStatus()).isEqualTo("paused");
+        assertThat(paused.getPauseReason()).isEqualTo("UNCERTAIN_WRITE");
+        assertThat(paused.getProcessedCount()).isZero();
+        assertThat(paused.getFailedCount()).isZero();
+        var book = jobs.latestBook(id);
+        assertThat(book.getId()).isEqualTo(record);
+        assertThat(book.getStatus()).isEqualTo("paused");
+        assertThat(book.getEndedAt()).isNull();
+
+        jdbc.execute("DROP TRIGGER skip_counter ON app.migration_job");
+        assertThat(jobs.resumeAuto(id)).isOne();
+        execute(id, jobs);
+        var done = jobs.findById(id);
+        assertThat(done.getStatus()).isEqualTo("completed_with_errors");
+        assertThat(done.getProcessedCount()).isOne();
+        assertThat(done.getFailedCount()).isOne();
+        assertThat(jobs.latestBook(id).getId()).isEqualTo(record);
+        assertThat(jobs.latestBook(id).getStatus()).isEqualTo("failed");
         verifyNoInteractions(source, oss);
     }
 

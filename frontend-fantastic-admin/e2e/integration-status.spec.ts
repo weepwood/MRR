@@ -25,6 +25,8 @@ test('集成状态不完整时提示重试，恢复后展示有效状态', async
   await page.getByRole('button', { name: '检查后端配置', exact: true }).click()
   await expect(page.getByText('外部系统集成未启用', { exact: true })).toBeVisible()
   await expect(error).toHaveCount(0)
+  await expect(page.getByRole('alert').filter({ hasText: '外部系统集成未启用' })).toHaveClass(/el-alert--error/)
+  await expect(page.getByRole('button', { name: '发送票据请求' })).toBeEnabled()
   await expect(meta.locator('span')).toHaveText(['状态接口 HTTP：200', 'Ticket：90 秒', 'Session：1800 秒', '时间容差：±300 秒', '单次最多：100 份'])
   for (const width of [375, 1440]) {
     await page.setViewportSize({ width, height: 844 })
@@ -92,8 +94,13 @@ test('演示接口提供明确的停用状态，不伪造客户端地址或签�
   })
   await page.goto('/auth-test')
   await expect(page.getByText('外部系统集成未启用', { exact: true })).toBeVisible()
+  const notice = page.getByRole('alert').filter({ hasText: '外部系统集成未启用' })
+  await expect(notice).toHaveClass(/el-alert--info/)
+  await expect(notice).toContainText('演示环境不连接外部系统，也不签发票据')
   await expect(page.getByText('尚未检查后端配置')).toHaveCount(0)
   await expect(page.getByRole('group', { name: '集成配置检查' })).toContainText('尚未识别')
+  await expect(page.getByRole('group', { name: '集成配置检查' })).not.toContainText('待处理')
+  await expect(page.getByRole('button', { name: '发送票据请求' })).toBeDisabled()
   expect(attempts).toBe(0)
 
   const unavailable = await request.post('/proxy/api/v1/integration/archive/tickets', { data: {} })

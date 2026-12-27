@@ -158,7 +158,7 @@ async function probeEnvironment(isAutomaticRetry = false) {
     const probe = await getPublicClientEnvironment()
     if (!loginViewActive) return
     clientProbe.value = probe
-    if (networkSnapshot.value.online && probe.reachable) {
+    if (probe.demoUnavailable || (networkSnapshot.value.online && probe.reachable)) {
       clearEnvironmentRetry()
       environmentProbeFailureCount = 0
     }

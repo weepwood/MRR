@@ -13,6 +13,7 @@ import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { isDemoUnavailable } from '@/utils/demo-availability'
 import {
   createExternalArchiveSignature,
   createRequestNonce,
@@ -46,6 +47,7 @@ const sessionEpoch = userStore.sessionEpoch
 const { loading: statusLoading, run: loadStatus } = useLatestQuery(() => userStore.sessionEpoch === sessionEpoch)
 const integrationStatus = ref<ExternalArchiveIntegrationStatus | null>(null)
 const integrationStatusError = ref('')
+const demoUnavailable = ref(false)
 const statusHttpCode = ref<number | null>(null)
 
 const loading = ref(false)
@@ -176,6 +178,7 @@ function responseTone(value: AuthTestResult | null) {
 function checkStatus(showMessage = true) {
   integrationStatus.value = null
   integrationStatusError.value = ''
+  demoUnavailable.value = false
   statusHttpCode.value = null
   const path = '/api/v1/integration/archive/status'
   return loadStatus(
@@ -196,6 +199,7 @@ function checkStatus(showMessage = true) {
         return
       }
       integrationStatus.value = status
+      demoUnavailable.value = !status.enabled && isDemoUnavailable(response.data)
       const clients = status.clients
       if (clients.length && !clients.some(client => client.clientId === form.clientId)) {
         form.clientId = clients[0].clientId
@@ -508,11 +512,11 @@ onMounted(() => {
       <AppError v-else-if="integrationStatusError" size="compact" :message="integrationStatusError" :retryable="false" />
       <el-alert
         v-else-if="integrationStatus"
-        :type="alertType"
+        :type="demoUnavailable ? 'info' : alertType"
         :closable="false"
         show-icon
         :title="readiness.title"
-        :description="readiness.description"
+        :description="demoUnavailable ? '演示环境不连接外部系统，也不签发票据。下方仅展示配置示例。' : readiness.description"
       />
 
       <div v-if="integrationStatus" class="check-grid" aria-label="集成配置检查" role="group">
@@ -522,6 +526,7 @@ onMounted(() => {
             <span>{{ item.detail }}</span>
           </div>
           <MrrStatusTag
+            v-if="!demoUnavailable"
             :status="item.ok ? 'success' : '待处理'"
             :label="item.ok ? '通过' : '待处理'"
           />
@@ -715,7 +720,7 @@ onMounted(() => {
             <el-button :disabled="loading" :loading="signing" @click="signOnly">
               仅生成签名
             </el-button>
-            <el-button type="primary" :disabled="signing || statusLoading" :icon="Promotion" :loading="loading" @click="sendTicket()">
+            <el-button type="primary" :disabled="signing || statusLoading || demoUnavailable" :icon="Promotion" :loading="loading" @click="sendTicket()">
               发送票据请求
             </el-button>
           </div>

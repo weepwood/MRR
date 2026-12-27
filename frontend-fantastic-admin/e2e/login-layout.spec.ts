@@ -193,6 +193,31 @@ test.describe('登录页统一设计', () => {
     await expect(page.getByText('工作日 08:00–17:30')).toBeVisible()
   })
 
+  test('登录页明确演示限制，停止无效自动重试，手动刷新仍可识别真实故障并恢复', async ({ page }) => {
+    let requests = 0
+    await page.route('**/api/v1/public/config/client-environment', async (route) => {
+      requests++
+      if (requests === 1) { return route.fallback() }
+      if (requests === 2) { return route.fulfill({ status: 503, json: { code: 503 } }) }
+      return route.fulfill({ json: { code: 200, data: { clientIp: '192.0.2.7', ipVersion: 'IPV4' } } })
+    })
+    await page.clock.install()
+    await page.goto('/login')
+    const badge = page.locator('.brand-footer').getByRole('button', { name: /MRR v/ })
+    await expect(badge).toContainText('演示环境')
+    await page.clock.fastForward(65_000)
+    await badge.click()
+    const panel = page.locator('#login-environment-panel')
+    await expect(panel).toContainText('演示环境未接入')
+    await expect(panel).toContainText('演示环境不采集')
+    expect(requests).toBe(1)
+    await panel.locator('.environment-actions button').first().click()
+    await expect(badge).toContainText('后端不可达')
+    await page.clock.fastForward(2_100)
+    await expect(badge).toContainText('192.0.2.7')
+    expect(requests).toBe(3)
+  })
+
   test('接入环境自检展开后展示地址、网络与浏览器信息', async ({ page }) => {
     let probeRequestCount = 0
     await page.route('**/api/v1/public/config/client-environment', async (route) => {

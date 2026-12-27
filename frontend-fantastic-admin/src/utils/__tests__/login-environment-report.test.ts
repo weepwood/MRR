@@ -119,6 +119,20 @@ describe('buildLoginEnvironmentView', () => {
     expect(findItem(view, 'address', '客户端 IP')?.value).toBe('未能获取')
   })
 
+  it('演示停用与实际网络中断分开，报告不虚构可达性、地址或延时', () => {
+    const probe = { reachable: false, latencyMs: 77, demoUnavailable: true }
+    const demo = build({ probe })
+    expect(demo.statusLabel).toBe('演示环境')
+    expect(demo.statusTone).toBe('neutral')
+    expect(demo.clientIpLabel).toBe('')
+    expect(findItem(demo, 'network', '后端可达性')).toMatchObject({ value: '演示环境未接入', tone: 'neutral' })
+    expect(findItem(demo, 'address', '客户端 IP')?.value).toBe('演示环境不采集')
+    expect(demo.reportText).not.toMatch(/77 毫秒|不可达|直连后端/)
+    const offline = build({ probe, network: { ...ONLINE_NETWORK, online: false } })
+    expect(offline.statusLabel).toBe('网络已断开')
+    expect(offline.statusTone).toBe('danger')
+  })
+
   it('网络断开时优先报告连接状态', () => {
     const view = build({ network: { ...ONLINE_NETWORK, online: false } })
 

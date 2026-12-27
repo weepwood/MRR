@@ -18,14 +18,17 @@ export default defineFakeRoute([
   {
     url: '/api/v1/integration/archive/status',
     method: 'GET',
-    response: () => demoOk({
-      enabled: false,
-      requestIp: '',
-      clients: [],
-      ticketTtlSeconds: 90,
-      sessionTtlSeconds: 1800,
-      timestampToleranceSeconds: 300,
-      maxArchivesPerTicket: 100,
+    response: () => ({
+      ...demoOk({
+        enabled: false,
+        requestIp: '',
+        clients: [],
+        ticketTtlSeconds: 90,
+        sessionTtlSeconds: 1800,
+        timestampToleranceSeconds: 300,
+        maxArchivesPerTicket: 100,
+      }),
+      meta: { reasonCode: 'DEMO_UNAVAILABLE' },
     }),
   },
   { url: '/api/v1/integration/archive/tickets', method: 'POST', statusCode: 503, response: disabled },

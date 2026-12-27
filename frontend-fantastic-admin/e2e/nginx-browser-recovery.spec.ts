@@ -22,6 +22,40 @@ function directory(path: string, offset = 0, serverKey = server.key) {
   }
 }
 
+test.describe('Nginx 目录详情', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' })
+
+  test('目录加载期间已转到路径栏时不抢回焦点，修改时间区分有效时间和未知', async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    let resume!: () => void
+    const pending = new Promise<void>((resolve) => { resume = resolve })
+    await page.route('**/api/v1/nginx-browser/servers', route => route.fulfill({ json: { code: 200, data: [server] } }))
+    await page.route(/\/api\/v1\/nginx-browser(?:\?|$)/, async (route) => {
+      const path = new URL(route.request().url()).searchParams.get('path') ?? ''
+      const result = directory(path)
+      if (path) { await pending }
+      const lastModified = path ? null : '2026-07-22T10:00:00Z'
+      const entries = result.data.entries.map(entry => ({ ...entry, lastModified }))
+      await route.fulfill({ json: { ...result, data: { ...result.data, entries } } })
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/nginx-browser')
+    const pane = page.getByRole('region', { name: '目录内容' })
+    const folder = pane.getByRole('row', { name: /样例目录/ })
+    await expect(folder.locator('.column-modified')).toHaveText('2026/07/22 18:00')
+    const address = page.getByRole('textbox', { name: '目录路径' })
+    try {
+      await folder.getByRole('button', { name: '样例目录' }).press('Space')
+      await page.getByRole('button', { name: '打开文件夹' }).press('Enter')
+      await expect(pane).toHaveAttribute('aria-busy', 'true')
+      await address.focus()
+    }
+    finally { resume() }
+    await expect(pane.getByRole('row', { name: /page-1\.png/ }).locator('.column-modified')).toHaveText('—')
+    await expect(address).toBeFocused()
+  })
+})
+
 test('返回目录失败后保留原位置和历史，并重试失败的目标', async ({ page }) => {
   let failReturn = false
   await page.route('**/api/v1/nginx-browser/servers', route => route.fulfill({ json: { code: 200, data: [server] } }))

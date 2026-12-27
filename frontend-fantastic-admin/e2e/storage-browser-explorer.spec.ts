@@ -2,6 +2,35 @@ import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
 for (const path of ['/nginx-browser', '/oss-browser']) {
+  test(`${path} 从详情打开目录、清除筛选并关闭详情时键盘焦点跟随当前条目`, async ({ page }) => {
+    await isolateLocalVisualSettings(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(path)
+    const pane = page.getByRole('region', { name: '目录内容' })
+    const entries = pane.locator('button[data-file-entry]')
+    if (path === '/oss-browser') {
+      await page.getByRole('radio', { name: '详细列表' }).press('ArrowLeft')
+      await expect(page.getByRole('radio', { name: '图标' })).toBeChecked()
+    }
+    await entries.first().press('Space')
+    const open = page.getByRole('button', { name: '打开文件夹', exact: true })
+    await open.press('Enter')
+    await expect(open).toHaveCount(0)
+    await expect(entries.first()).toBeFocused()
+    const second = entries.nth(1)
+    await second.press('Space')
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('textbox', { name: '筛选当前页' }).fill('synthetic-no-match')
+    await expect(entries).toHaveCount(0)
+    await page.getByRole('button', { name: '清除筛选' }).press('Enter')
+    await expect(second).toBeFocused()
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '关闭详情' }).press('Enter')
+    await expect(second).toBeFocused()
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(() => pane.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  })
+
   test(`${path} 宽屏列表表头受工作区圆角裁切`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 })
     await page.goto(path)

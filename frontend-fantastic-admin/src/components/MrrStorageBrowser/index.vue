@@ -162,17 +162,26 @@ function selectRow(entry: Entry, event: MouseEvent) {
   row.querySelector('button')?.focus()
 }
 
-watch(() => props.entries, async () => {
-  const pane = filePane.value
-  if (!pane?.contains(document.activeElement)) {
-    return
-  }
+async function focusListingIfLost() {
   await nextTick()
-  if (document.activeElement === document.body) {
-    const target = pane.querySelector<HTMLElement>('button[data-file-entry]') ?? pane
-    target.focus()
+  const pane = filePane.value
+  if (!pane?.isConnected || document.activeElement !== document.body) { return }
+  const target = pane.querySelector<HTMLElement>('button[data-file-entry][tabindex="0"]') ?? pane
+  target.focus()
+}
+
+watch(() => props.entries, () => {
+  // 列表项和详情中的“打开文件夹”都会随目录更新卸载。
+  const origin = document.activeElement
+  if (filePane.value?.contains(origin) || detailsPane.value?.contains(origin)) {
+    void focusListingIfLost()
   }
 })
+
+function clearFilter() {
+  filter.value = ''
+  void focusListingIfLost()
+}
 
 // 在路径栏里粘贴文件相对路径时，上层会进入父目录并选中该项；把它带回可视区，
 // 否则选中行可能落在长列表的可视范围之外，看起来像「什么都没发生」。
@@ -440,7 +449,7 @@ onBeforeUnmount(() => {
               :icon="!available ? 'i-lucide:cloud-off' : keyword ? 'i-lucide:search-x' : 'i-lucide:folder-open'"
               :description="!available ? unavailableText : keyword ? '当前页没有匹配的条目' : '此目录为空'"
               :action-text="available && keyword ? '清除筛选' : undefined"
-              @action="filter = ''"
+              @action="clearFilter"
             >
               <template v-if="available" #illustration>
                 <MrrIllustration :variant="keyword ? 'search' : 'folder'" compact />

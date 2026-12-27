@@ -1323,8 +1323,13 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         ProcessHandle orphan=null;
         try{
             awaitMarker(supervisorLog,"SUPERVISING ");awaitMarker(workerLog,"OPEN ");
-            long pid=Long.parseLong(Files.readString(supervisorLog).strip().split(" ")[1]);
-            orphan=original.descendants().filter(p->p.pid()==pid).findFirst().orElseThrow();
+            // JVM 提示也写入该日志。只核对本次启动的直接子进程和完整的监督标记行。
+            var children = original.children().toList();
+            assertThat(children).hasSize(1);
+            orphan = children.getFirst();
+            assertThat(Files.readAllLines(supervisorLog).stream()
+                    .filter(line -> line.startsWith("SUPERVISING ")).toList())
+                    .containsExactly("SUPERVISING " + orphan.pid());
             assertThat(orphan.isAlive()).isTrue();
             assertThat(Files.readAllLines(control.resolve("receipt"))).containsExactly(lease.toString(),owner);
             String evidence=masterEvidence();

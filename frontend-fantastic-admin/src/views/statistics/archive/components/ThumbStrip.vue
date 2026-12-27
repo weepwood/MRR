@@ -50,23 +50,32 @@ const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
-const { isVirtual, thumbItemWidth, pageSize, visibleCount, resetVisible } = useThumbLayout(
+const { rows, isVirtual, thumbItemWidth, pageSize, visibleCount, resetVisible } = useThumbLayout(
   thumbsContainer,
   viewMode,
   thumbnailSize,
   preloadCount,
-  () => props.images.length,
+  () => props.images,
 )
 
 // Reuse VueUse's fixed-row virtualizer only for large list-mode dossiers.
 const VIRTUAL_ROW_HEIGHT = 48
 const virtualSource = computed(() => isVirtual.value ? props.images : [])
 const virtual = useVirtualList(virtualSource, { itemHeight: VIRTUAL_ROW_HEIGHT, overscan: 6 })
-const displayed = computed(() => isVirtual.value
-  ? virtual.list.value
-  : props.images.slice(0, visibleCount.value).map((data, index) => ({ data, index })))
-const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : undefined)
-watch([thumbsContainer, isVirtual], ([container, enabled]) => {
+const { geometry, step, focused } = rows
+const displayed = computed(() => {
+  if (isVirtual.value) { return virtual.list.value }
+  if (geometry.value) { return rows.indices.value.map(index => ({ data: props.images[index], index })) }
+  return props.images.slice(0, visibleCount.value).map((data, index) => ({ data, index }))
+})
+const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : rows.style.value)
+watch([geometry, thumbnailSize, preloadCount], () => {
+  void nextTick(() => {
+    if (!isVirtual.value) { scrollToIndex(props.selectedIndex) }
+  })
+}, { flush: 'post' })
+// 筛选结果可能不足百张，两种目录都不虚拟化，仍须在重置首批数量后定位当前页。
+watch([thumbsContainer, isVirtual, viewMode], ([container, enabled]) => {
   virtual.containerProps.ref.value = enabled ? container : null
   if (container) {
     container.scrollTop = 0
@@ -81,6 +90,7 @@ watch([thumbsContainer, isVirtual], ([container, enabled]) => {
   })
 }, { flush: 'post' })
 watch(() => props.images, (images) => {
+  focused.value = null
   const keys = new Set(images.map(imageKey))
   failedImageKeys.value = new Set([...failedImageKeys.value].filter(key => keys.has(key)))
   thumbRefs.value.length = Math.min(images.length, isVirtual.value ? images.length : visibleCount.value)
@@ -197,6 +207,10 @@ function scrollToIndex(index: number) {
     nextTick(alignKeyboardFocus)
     return
   }
+  if (rows.reveal(index)) {
+    nextTick(alignKeyboardFocus)
+    return
+  }
   if (index >= visibleCount.value) {
     visibleCount.value = Math.min(props.images.length, index + pageSize.value)
   }
@@ -235,18 +249,20 @@ defineExpose({ resetVisible, scrollToIndex })
       @click="restoreReaderFocusAfterPointer"
     />
     <div ref="thumbsContainer" class="thumb-strip archive-scroll-region" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
-      <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual }" :style="virtualStyle">
+      <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual, 'thumb-items--window': geometry }" :style="virtualStyle">
         <div
           v-for="{ data: img, index } in displayed"
           :key="img.id || img.filename || index"
           :ref="(el: Element | ComponentPublicInstance | null) => setThumbRef(index, el)"
           class="thumb-item"
           :class="{ active: index === props.selectedIndex, checked: props.isSelected(img) }"
-          :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px` } : {}"
+          :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px`, top: geometry ? `${index * step}px` : undefined } : {}"
           role="button"
           :aria-current="index === props.selectedIndex ? 'true' : undefined"
           :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(img.btype, props.showTypeCode)}`"
           tabindex="0"
+          @focusin="focused = index"
+          @focusout="focused = null"
           @focus="onCardFocus(index)"
           @click="onCardClick(index, $event)"
           @contextmenu="onCardContextMenu(index, $event)"
@@ -306,7 +322,7 @@ defineExpose({ resetVisible, scrollToIndex })
         <ArchiveEmptyIllustration v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" variant="thumb" />
         <span>{{ ARCHIVE_EMPTY_COPY[props.emptyKind].thumbnails }}</span>
       </div>
-      <div v-else-if="!isVirtual && visibleCount < props.images.length" class="load-hint">
+      <div v-else-if="!isVirtual && !geometry && visibleCount < props.images.length" class="load-hint">
         滚动加载更多（{{ visibleCount }}/{{ props.images.length }}）
       </div>
     </div>
@@ -329,6 +345,19 @@ defineExpose({ resetVisible, scrollToIndex })
 
 .thumb-items {
   display: contents;
+}
+
+.thumb-items--window {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 100%;
+  overflow-anchor: none;
+}
+
+.thumb-items--window .thumb-item {
+  position: absolute;
+  left: 0;
 }
 
 .thumb-items--virtual {

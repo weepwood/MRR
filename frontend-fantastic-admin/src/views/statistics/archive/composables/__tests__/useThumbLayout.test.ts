@@ -1,17 +1,18 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { computed, defineComponent, h, nextTick, ref } from 'vue'
 import { useThumbLayout } from '../useThumbLayout'
 
 function fixture() {
   const key = ref(1)
   const root = ref<HTMLElement | null>(null)
   const count = ref(43)
+  const images = computed(() => Array.from({ length: count.value }, (_, i) => i))
   const mode = ref<'thumb' | 'list'>('thumb')
   let layout!: ReturnType<typeof useThumbLayout>
   const wrapper = mount(defineComponent({
     setup() {
-      layout = useThumbLayout(root, mode, ref(180), ref(20), () => count.value)
+      layout = useThumbLayout(root, mode, ref(180), ref(20), () => images.value)
       return () => h('div', { key: key.value, ref: root })
     },
   }))

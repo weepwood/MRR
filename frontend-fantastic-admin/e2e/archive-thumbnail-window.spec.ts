@@ -61,3 +61,161 @@ test('99 张保留原目录与滚动加载，不增加切换栏', async ({ page 
   await visible(page, 99)
   await expect(strip(page).locator('.thumb-item')).toHaveCount(99)
 })
+
+for (const total of [100, 600]) {
+  test(`${total} 张单列目录远跳和返回有界，焦点与选页使用原下标`, async ({ page }) => {
+    await open(page, total)
+    const root = strip(page)
+    const rows = root.locator('.thumb-item')
+    const count = () => rows.count()
+    await expect(modes(page)).toBeVisible()
+    await card(page, 1).focus()
+    const initialHeight = await root.evaluate(el => el.scrollHeight)
+    await page.keyboard.press('End')
+    await visible(page, total)
+    expect(await count()).toBeLessThanOrEqual(21)
+    await expect(card(page, total)).toBeFocused()
+    await expect.poll(() => root.locator('.thumb-media img').count()).toBeLessThan(12)
+    await expect.poll(() => card(page, total).locator('img').first().evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
+    expect(Math.abs(await root.evaluate(el => el.scrollHeight) - initialHeight)).toBeLessThanOrEqual(1)
+    await page.keyboard.press('Enter')
+    await expect(check(page, total)).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Home')
+    await visible(page, 1)
+    await expect(card(page, 1)).toBeFocused()
+    expect(await count()).toBeLessThanOrEqual(21)
+    await expect(card(page, total)).toHaveCount(0)
+    await page.keyboard.press('End')
+    await visible(page, total)
+    await expect(check(page, total)).toHaveAttribute('aria-checked', 'true')
+    await expect(check(page, total - 1)).toHaveAttribute('aria-checked', 'false')
+    await page.keyboard.press('Shift+Enter')
+    await expect(page.locator('.archive-selection-count')).toHaveText('已选 0 张')
+  })
+}
+
+test('侧栏独立滚动保留焦点且不误翻页，原位置的勾选仍指向同一张', async ({ page }) => {
+  await open(page, 600)
+  const root = strip(page)
+  await check(page, 1).focus()
+  await root.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await expect(card(page, 600)).toBeInViewport()
+  await expect(check(page, 1)).toBeFocused()
+  await expect(page.locator('.archive-image-position')).toHaveText('1 / 600 张')
+  await page.keyboard.press('Enter')
+  await expect(check(page, 1)).toHaveAttribute('aria-checked', 'true')
+  await expect(check(page, 600)).toHaveAttribute('aria-checked', 'false')
+  await card(page, 600).focus()
+  await visible(page, 600)
+  await expect(card(page, 1)).toHaveCount(0)
+  await page.keyboard.press('Home')
+  await visible(page, 1)
+  await expect(check(page, 1)).toHaveAttribute('aria-checked', 'true')
+})
+
+test('初始链接定位与连续翻页不依赖前段卡片，越过窗口仍可范围选择和撤销', async ({ page }) => {
+  await open(page, 600, 382)
+  const root = strip(page)
+  expect(await root.locator('.thumb-item').count()).toBeLessThanOrEqual(21)
+  await card(page, 382).focus()
+  for (let n = 383; n <= 403; n++) {
+    await page.keyboard.press('ArrowRight')
+    await visible(page, n)
+    await expect(card(page, n)).toBeFocused()
+  }
+  await card(page, 403).click({ modifiers: ['Control'] })
+  await page.locator('.preview-panel').press('End')
+  await visible(page, 600)
+  await card(page, 600).click({ modifiers: ['Shift'] })
+  await expect(page.locator('.archive-selection-count')).toHaveText('已选 198 张')
+  await page.locator('.preview-panel').press('Control+z')
+  await expect(page.locator('.archive-selection-count')).toHaveText('已选 1 张')
+  await expect(check(page, 600)).toHaveAttribute('aria-checked', 'false')
+  expect(await root.locator('.thumb-item').count()).toBeLessThanOrEqual(21)
+})
+
+test('末页跨单列和窄屏多列往返仍跟随当前影像，恢复单列后释放卡片', async ({ page }) => {
+  await open(page, 600, 600)
+  const root = strip(page)
+  await page.setViewportSize({ width: 730, height: 850 })
+  await expect.poll(() => root.evaluate((el) => {
+    const active = el.querySelector('.thumb-item.active')?.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return !!active && active.top < r.bottom && active.bottom > r.top && active.width < r.width / 2
+  })).toBe(true)
+  await expect(card(page, 600)).toHaveAttribute('aria-current', 'true')
+  await page.setViewportSize({ width: 1366, height: 750 })
+  await visible(page, 600)
+  await expect.poll(() => root.locator('.thumb-item').count()).toBeLessThanOrEqual(21)
+  await page.locator('.preview-panel').press('Home')
+  await visible(page, 1)
+})
+
+test('不同高度的缩略图保留逐批加载，不能套用等高行定位', async ({ page }) => {
+  await open(page, 100)
+  await page.addStyleTag({ content: '.thumb-strip.thumb .thumb-item:nth-child(even){padding-bottom:40px !important}' })
+  await expect(strip(page).locator('.load-hint')).toBeVisible()
+  await page.locator('.preview-panel').press('End')
+  await visible(page, 100)
+  await expect(strip(page).locator('.thumb-item')).toHaveCount(100)
+  await page.locator('.preview-panel').press('Home')
+  await visible(page, 1)
+})
+
+test('同数量的分类切换后继续使用新分类的行和影像，远跳不恢复旧目录', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/archive?bah=00800999')
+  const tabs = page.locator('button.type-tab:enabled')
+  await expect(page.locator('.archive-download-all')).toBeEnabled()
+  await tabs.nth(4).click()
+  await expect(page.locator('.archive-image-position')).toHaveText('1 / 150 张')
+  await visible(page, 1)
+  for (const index of [1, 2, 3, 4]) {
+    await tabs.nth(index).click()
+    await expect(page.locator('.archive-image-position')).toHaveText('1 / 150 张')
+    await visible(page, 1)
+    await page.locator('.preview-panel').press('End')
+    await visible(page, 150)
+    expect(await strip(page).locator('.thumb-item').count()).toBeLessThanOrEqual(21)
+    const active = card(page, 150)
+    const label = (await tabs.nth(index).locator('.type-tab-label').textContent())?.trim() ?? ''
+    expect(label).toBeTruthy()
+    await expect(active.locator('small')).toHaveText(label)
+    await expect.poll(() => active.locator('.thumb-media img').first().evaluate((el: HTMLImageElement) => {
+      const current = document.querySelector<HTMLImageElement>('.preview-image.is-loaded')
+      return el.naturalWidth > 0 && el.src === current?.src
+    })).toBe(true)
+  }
+})
+
+test('本地偏好为列表时首次打开远页不先渲染整批缩略图', async ({ page }) => {
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ archiveViewMode: 'list' }))
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.thumb-strip.thumb .thumb-item')) {
+        document.documentElement.dataset.unexpectedThumb = 'yes'
+        observer.disconnect()
+      }
+    })
+    observer.observe(document, { childList: true, subtree: true })
+  }, prefs)
+  await page.goto('/archive?bah=00800999&page=576')
+  await expect(strip(page)).toHaveClass(/is-virtual/)
+  await visible(page, 576)
+  expect(await page.evaluate(() => document.documentElement.dataset.unexpectedThumb)).toBeUndefined()
+})
+
+test('筛选后不足百张，在非首批页切换目录仍能定位原图', async ({ page }) => {
+  await open(page, 100)
+  await page.locator('button.type-tab:enabled').filter({ hasText: '97' }).click()
+  await expect(page.locator('.archive-image-position')).toHaveText('1 / 97 张')
+  await page.locator('.preview-panel').press('End')
+  await visible(page, 97)
+  await check(page, 97).click()
+  for (const name of ['列表', '缩略图']) {
+    await modes(page).getByText(name, { exact: true }).click()
+    await visible(page, 97)
+    await expect(check(page, 97)).toHaveAttribute('aria-checked', 'true')
+  }
+})

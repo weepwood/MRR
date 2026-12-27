@@ -130,15 +130,16 @@ function takePendingLocalPosition(): PendingLocalPosition | null {
   pendingLocalPosition.value = null
   return pending
 }
-const viewMode = ref<ViewMode>('thumb')
+// 首次渲染即采用已验证的本地偏好，避免等待远端设置期间先构建另一种目录。
+const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
+const viewMode = ref<ViewMode>(archiveLocalPreferences.value.archiveViewMode ?? archiveSettings.archiveDefaultView)
 let viewModeRevision = 0
 function selectViewMode(mode: ViewMode) {
   viewModeRevision++
   viewMode.value = mode
 }
-const previewMode = ref<ArchivePreviewMode>('single')
-const typeDisplayMode = ref<ArchiveTypeDisplayMode>('double-column')
-const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
+const previewMode = ref<ArchivePreviewMode>(archiveLocalPreferences.value.archivePreviewMode ?? archiveSettings.archivePreviewMode)
+const typeDisplayMode = ref<ArchiveTypeDisplayMode>(archiveLocalPreferences.value.archiveTypeDisplayMode ?? 'double-column')
 const searchBarRef = ref<InstanceType<typeof ArchiveSearchBar>>()
 const nextLookupOpen = ref(false)
 const archiveHeaderRef = ref<InstanceType<typeof ArchiveHeader> | null>(null)

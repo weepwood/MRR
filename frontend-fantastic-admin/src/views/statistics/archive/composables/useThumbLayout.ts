@@ -2,6 +2,7 @@ import type { Ref } from 'vue'
 import type { ViewMode } from '../types'
 import { computed, ref, watch } from 'vue'
 import { LARGE_ARCHIVE_THRESHOLD } from '../constants'
+import { useThumbWindow } from './useThumbWindow'
 
 const SCROLL_LOAD_THRESHOLD = 80
 
@@ -10,14 +11,23 @@ export function useThumbLayout(
   viewMode: Ref<ViewMode>,
   preferredWidth: Ref<number>,
   preloadCount: Ref<number>,
-  imageCount: () => number,
+  images: () => readonly unknown[],
 ) {
+  const imageCount = () => images().length
   const thumbColumns = ref(1)
   const thumbItemWidth = ref(preferredWidth.value)
   const pageSize = ref(preloadCount.value)
   const visibleCount = ref(Math.min(imageCount(), preloadCount.value))
 
   const isVirtual = computed(() => viewMode.value === 'list' && imageCount() >= LARGE_ARCHIVE_THRESHOLD)
+
+  const rows = useThumbWindow(
+    thumbsContainer,
+    () => viewMode.value === 'thumb' && thumbColumns.value === 1 && imageCount() >= LARGE_ARCHIVE_THRESHOLD,
+    thumbItemWidth,
+    pageSize,
+    images,
+  )
 
   function updatePageSize(nextPageSize: number): void {
     pageSize.value = Math.max(1, nextPageSize)
@@ -63,6 +73,10 @@ export function useThumbLayout(
 
   function onScroll(): void {
     const el = thumbsContainer.value
+    if (el && rows.geometry.value) {
+      rows.sync(el.scrollTop)
+      return
+    }
     if (!el || isVirtual.value || visibleCount.value >= imageCount()) {
       return
     }
@@ -93,6 +107,7 @@ export function useThumbLayout(
   }, { flush: 'post' })
 
   return {
+    rows,
     isVirtual,
     thumbColumns,
     thumbItemWidth,

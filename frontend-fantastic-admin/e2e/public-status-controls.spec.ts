@@ -18,6 +18,7 @@ test('公开状态页刷新、日期过滤与清除保持匿名可用', async ({
   await refresh.press('Enter')
   await expect.poll(() => summaries).toBeGreaterThan(initial)
   await expect(refresh).toBeEnabled()
+  await expect(refresh).toBeFocused()
   const today = page.getByRole('button', { name: '今天', exact: true })
   await expect(today).toBeDisabled()
   const day = page.locator('.day-cell.is-down').first()
@@ -25,8 +26,9 @@ test('公开状态页刷新、日期过滤与清除保持匿名可用', async ({
   await expect(day).toHaveAttribute('aria-pressed', 'true')
   await expect(today).toBeEnabled()
   await expect(page.getByRole('button', { name: '查看当天事件' })).toBeVisible()
-  await today.click()
+  await today.press('Enter')
   await expect(day).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('region', { name: '分时明细' })).toBeFocused()
   await expect(today).toBeDisabled()
   await expect(page.getByRole('button', { name: '查看历史事件' })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -58,9 +60,13 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   await expect(days.first()).toBeFocused()
   await days.first().press('ArrowRight')
   await expect(days.nth(1)).toBeFocused()
+  await expect(days.nth(1)).toHaveAttribute('tabindex', '0')
+  await expect(days.last()).toHaveAttribute('tabindex', '-1')
   await expect(page.locator('.day-tooltip')).toHaveText((await days.nth(1).getAttribute('aria-label'))!)
   await days.nth(1).press('Escape')
   await expect(page.locator('.day-tooltip')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '前一天' })).toBeFocused()
   expect(requests).toBe(1)
   fail = true
   const outage = page.locator('.day-cell.is-down').first()
@@ -68,8 +74,9 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   await expect(page.getByText('当天分钟记录读取失败')).toBeVisible()
   await expect(page.locator('.minute-cell')).toHaveCount(0)
   fail = false
-  await page.getByRole('button', { name: '重试' }).click()
+  await page.getByRole('button', { name: '重试' }).press('Enter')
   await expect(page.locator('.sample-ranges')).toContainText('共 15 分钟')
+  await expect(page.getByRole('region', { name: '分时明细' })).toBeFocused()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   for (const width of [1440, 1100, 760, 601, 600, 401, 390, 320]) {
     await page.setViewportSize({ width, height: 900 })
@@ -90,6 +97,49 @@ test('公开状态页按日期查看明细，键盘预览不请求，切换失�
   expect(requests).toBe(3)
 })
 
+test('逐日导航到边界时保留键盘入口，只在用户仍等待重试时恢复焦点', async ({ page }) => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  let attempts = 0
+  await page.goto('/status')
+  const detail = page.getByRole('region', { name: '分时明细' })
+  await expect(detail.getByRole('region', { name: '当日采样' })).toBeVisible()
+  const previous = detail.getByRole('button', { name: '前一天' })
+  const next = detail.getByRole('button', { name: '后一天' })
+  const days = page.locator('.day-cell')
+  await days.nth(1).press('Enter')
+  await previous.press('Enter')
+  await expect(previous).toBeDisabled()
+  await expect(detail).toBeFocused()
+  await expect(days.first()).toHaveAttribute('aria-pressed', 'true')
+  await days.nth(88).press('Enter')
+  await next.press('Enter')
+  await expect(next).toBeDisabled()
+  await expect(detail).toBeFocused()
+  await expect(days.last()).toHaveAttribute('aria-pressed', 'true')
+  await expect(detail).toHaveAttribute('aria-busy', 'false')
+
+  await page.route('**/api/v1/public/status/minutes**', async (route) => {
+    if (++attempts <= 2) { return route.fulfill({ status: 503 }) }
+    await pending
+    return route.fallback()
+  })
+  const retry = detail.getByRole('button', { name: '重试', exact: true })
+  try {
+    await previous.press('Enter')
+    await retry.press('Enter')
+    await expect.poll(() => attempts).toBe(2)
+    await expect(retry).toBeFocused()
+    await retry.press('Enter')
+    await expect.poll(() => attempts).toBe(3)
+    await previous.focus()
+  }
+  finally { release() }
+  await expect(detail.getByRole('region', { name: '当日采样' })).toBeVisible()
+  await expect(previous).toBeFocused()
+  expect(attempts).toBe(3)
+})
+
 test('公开状态页首次失败可以重试，无采样不会宣称正常或把中断显示为零', async ({ page }) => {
   let first = true
   await page.route('**/api/v1/public/status/summary**', async (route) => {
@@ -104,8 +154,9 @@ test('公开状态页首次失败可以重试，无采样不会宣称正常或�
   await page.goto('/status')
   await expect(page.getByRole('heading', { name: '暂时无法读取服务状态' })).toBeVisible()
   await expect(page.locator('.summary-card')).toHaveCount(0)
-  await page.getByRole('button', { name: '刷新状态' }).click()
+  await page.getByRole('button', { name: '刷新状态' }).press('Enter')
   await expect(page.getByRole('heading', { name: '正在收集运行数据' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '刷新状态' })).toBeFocused()
   await expect(page.locator('.summary-card strong')).toHaveText(['暂无数据', '暂无数据', '暂无数据'])
   await expect(page.locator('.state-meta strong')).toHaveText('暂无数据')
 })
@@ -161,8 +212,9 @@ test('从历史事件切换到相应日期，自动关闭弹窗并显示当天�
   await page.getByRole('button', { name: '查看历史事件' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
-  await dialog.getByRole('button', { name: '查看当天' }).first().click()
+  await dialog.getByRole('button', { name: '查看当天' }).first().press('Enter')
   await expect(dialog).toBeHidden()
+  await expect(page.getByRole('region', { name: '分时明细' })).toBeFocused()
   await expect(page.locator('.day-cell.is-down[aria-pressed="true"]')).toHaveCount(1)
   await expect(page.locator('.sample-ranges')).toContainText('共 15 分钟')
   expect(reads).toBe(2)
@@ -228,6 +280,21 @@ test.describe('公开状态页分区刷新', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(page.locator('.state-meta strong')).toHaveText('2026-02-12 12:01:00')
     await expect(detail.locator('.sample-ranges')).toContainText('12:00')
+  })
+
+  test('收到无效分时记录时保留同日样本并明确提示，切日失败不复用样本', async ({ page }) => {
+    const { detail, refresh } = await openStatus(page)
+    await page.route(minutesUrl, route => route.fulfill({ json: { code: 200, data: [null] } }), { times: 2 })
+    await refresh.press('Enter')
+    await expect(detail.getByRole('alert')).toContainText(/分钟.*刷新失败.*上次/)
+    await expect(detail.locator('.sample-caption')).toContainText('最后采样 00:04')
+    await page.locator('.day-cell').press('Enter')
+    await expect(detail.getByRole('alert')).toContainText('当天分钟记录读取失败')
+    await expect(detail.locator('.sample-caption')).toHaveCount(0)
+    await detail.getByRole('button', { name: '重试' }).press('Enter')
+    await expect(detail.locator('.sample-ranges')).toContainText('02:03')
+    await expect(detail).toBeFocused()
+    await expect(detail.getByRole('alert')).toHaveCount(0)
   })
 
   test('历史日已选中时忽略迟到的今日分钟失败', async ({ page }) => {

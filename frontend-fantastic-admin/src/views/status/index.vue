@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nextTick, ref } from 'vue'
+import { focusRetryResult } from '@/components/AppError/focus'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { formatIncidentRange, minuteLabel } from '@/features/monitoring/timeline'
 import { formatDurationSeconds as formatDuration } from '@/utils/display-format'
@@ -26,11 +28,12 @@ const {
   minuteFailed,
   hoveredDay,
   tabDate,
-  hasCoverage,
+  availability,
   hintX,
   hintY,
   previewDay,
   hideDay,
+  leaveDay,
   dismissDay,
   detailDate,
   timeline,
@@ -39,9 +42,7 @@ const {
   outages,
   lastSample,
   historyOpen,
-  revealEventDay,
   statusCopy,
-  uptimeText,
   currentDurationText,
   formatDateTime,
   dailyTitle,
@@ -49,6 +50,44 @@ const {
   moveDay,
   refreshCurrentStatus,
 } = usePublicStatus()
+
+const detail = ref<HTMLElement>()
+let eventDay: string | undefined
+
+async function changeDay(date: string | null, event: MouseEvent) {
+  const button = event.currentTarget as HTMLButtonElement
+  void selectDay(date)
+  await nextTick()
+  // Chrome 可能等到下一次布局才把焦点从已禁用按钮移到 body。
+  if (button.disabled && (document.activeElement === button || document.activeElement === document.body)) {
+    detail.value?.focus()
+  }
+}
+
+async function retryMinutes() {
+  const date = detailDate.value
+  await selectDay(selectedDate.value)
+  await nextTick()
+  if (date !== detailDate.value || minuteLoading.value) { return }
+  focusRetryResult(detail.value?.querySelector<HTMLButtonElement>('.day-preview button') ?? detail.value)
+}
+
+function revealEventDay(date: string) {
+  eventDay = date
+  historyOpen.value = false
+  void selectDay(date)
+}
+
+async function historyClosed() {
+  const date = eventDay
+  eventDay = undefined
+  await nextTick()
+  // 仅在明确跳转时改变弹窗默认的焦点归还位置。普通关闭仍回到历史入口。
+  if (!date || historyOpen.value || date !== selectedDate.value) { return }
+  if (document.activeElement === document.body || document.activeElement?.closest('.history-action')) {
+    detail.value?.focus()
+  }
+}
 </script>
 
 <template>
@@ -60,7 +99,7 @@ const {
           <strong>MRR</strong>
           <span class="brand-title">服务状态</span>
         </a>
-        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :disabled="refreshing || loading" :aria-busy="refreshing" @click="refreshCurrentStatus(true)">
+        <el-button class="refresh-button mrr-button-flow" :auto-insert-space="false" :aria-disabled="refreshing || loading" :aria-busy="refreshing || loading" @click="refreshCurrentStatus(true)">
           <i class="i-lucide:refresh-cw" :class="{ spinning: refreshing }" aria-hidden="true" />
           刷新状态
         </el-button>
@@ -101,7 +140,7 @@ const {
             <p>{{ statusCopy.description }}</p>
             <div class="state-meta">
               <span>最近检查 <strong>{{ formatDateTime(summary?.lastCheckedAt) }}</strong></span>
-              <span v-if="summary?.currentStatusSince && !summaryStale">{{ currentDurationText }}</span>
+              <span v-if="summary?.currentStatusSince && !summaryStale && currentState !== 'NO_DATA'">{{ currentDurationText }}</span>
             </div>
           </div>
         </section>
@@ -131,7 +170,7 @@ const {
               <div class="section-heading">
                 <h3>MRR 病案系统</h3>
                 <div class="summary-card uptime">
-                  <span>可用率</span><strong>{{ uptimeText }}</strong>
+                  <span>可用率</span><strong>{{ availability.uptime }}</strong>
                 </div>
               </div>
               <div class="calendar">
@@ -154,7 +193,7 @@ const {
                     @mouseenter="previewDay(item, $event)"
                     @pointerdown="previewDay(item, $event)"
                     @focus="previewDay(item, $event)"
-                    @blur="hideDay"
+                    @blur="leaveDay"
                     @keydown.esc="dismissDay(item.date)"
                     @keydown="moveDay($event, index)"
                     @click="selectDay(selectedDate === item.date ? null : item.date)"
@@ -177,30 +216,30 @@ const {
               </div>
               <div class="durations">
                 <div class="summary-card">
-                  <span>已监控</span><strong>{{ formatDuration(hasCoverage ? summary?.monitoredSeconds : undefined) }}</strong>
+                  <span>已监控</span><strong>{{ formatDuration(availability.monitored) }}</strong>
                 </div>
                 <div class="summary-card">
-                  <span>累计异常</span><strong>{{ formatDuration(hasCoverage ? summary?.downtimeSeconds : undefined) }}</strong>
+                  <span>累计异常</span><strong>{{ formatDuration(availability.downtime) }}</strong>
                 </div>
               </div>
             </div>
           </section>
 
-          <section class="day-detail" aria-label="分时明细" :aria-busy="minuteLoading">
+          <section ref="detail" class="day-detail mrr-focus-surface" tabindex="-1" aria-label="分时明细" :aria-busy="minuteLoading">
             <div class="section-heading">
               <h2>{{ detailDate }}<span class="date-context"> · {{ selectedDate ? '所选日期' : '今日' }}</span></h2>
               <div v-if="daily.length || selectedDate" class="date-controls" role="group" aria-label="切换分时日期">
                 <el-button-group>
-                  <el-button aria-label="前一天" :disabled="!previousDay" @click="previousDay && selectDay(previousDay)">
+                  <el-button aria-label="前一天" :disabled="!previousDay" @click="previousDay && changeDay(previousDay, $event)">
                     <i class="i-lucide:chevron-left" aria-hidden="true" />
                   </el-button>
                   <el-button
                     :disabled="!selectedDate" :auto-insert-space="false" title="回到今天并清除日期筛选"
-                    @click="selectDay(null)"
+                    @click="changeDay(null, $event)"
                   >
                     今天
                   </el-button>
-                  <el-button aria-label="后一天" :disabled="!nextDay" @click="nextDay && selectDay(nextDay)">
+                  <el-button aria-label="后一天" :disabled="!nextDay" @click="nextDay && changeDay(nextDay, $event)">
                     <i class="i-lucide:chevron-right" aria-hidden="true" />
                   </el-button>
                 </el-button-group>
@@ -211,7 +250,7 @@ const {
             </p>
             <div v-else-if="minuteFailed" role="alert" class="day-preview">
               <span>当天分钟记录读取失败</span>
-              <el-button @click="selectDay(selectedDate)">
+              <el-button @click="retryMinutes">
                 重试
               </el-button>
             </div>
@@ -251,6 +290,7 @@ const {
         <MrrDialog
           v-model="historyOpen" :title="selectedDate ? '当天事件' : '历史事件'"
           width="min(600px, 94vw)" :footer="false"
+          @closed="historyClosed"
         >
           <template #header>
             <div class="events-heading">
@@ -391,7 +431,7 @@ const {
 }
 
 .refresh-button.el-button:hover { opacity: 0.85; }
-.refresh-button.el-button.is-disabled { cursor: wait; opacity: 0.65; }
+.refresh-button.el-button[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
 .spinning { animation: spin var(--mrr-motion-loop) linear infinite; }
 
 .state-panel,
@@ -501,6 +541,11 @@ const {
   padding: var(--inset);
 }
 
+.day-detail {
+  border-bottom-right-radius: inherit;
+  border-bottom-left-radius: inherit;
+}
+
 .panel-heading,
 .history-body {
   border-bottom: 1px solid var(--mrr-border);
@@ -590,6 +635,7 @@ const {
   font-variant-numeric: tabular-nums;
   line-height: 1.55;
   color: var(--mrr-foreground);
+  white-space: pre-line;
   pointer-events: none;
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);

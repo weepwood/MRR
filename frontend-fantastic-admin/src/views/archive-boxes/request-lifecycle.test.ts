@@ -50,6 +50,12 @@ interface State {
   submitting: boolean
   loadRecords: () => Promise<void>
   handleViewChange: (v: string) => void
+  filters: { keyword: string, bah: string, sjh: string, status: string, boxNo: string }
+  boxKeyword: string
+  boxPage: number
+  sourceBox: string
+  openBox: (boxNo: string) => Promise<void>
+  returnToBoxes: () => Promise<void>
   openEdit: (row: ArchiveBoxRecord) => Promise<void>
   submitForm: () => Promise<void>
   removeRecord: (row: ArchiveBoxRecord) => Promise<void>
@@ -76,6 +82,48 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('装箱操作归属', () => {
+  it('按箱号查询只提交目标箱号，返回时沿用箱号视图的独立分页与条件', async () => {
+    const vm = await setup()
+    Object.assign(vm.filters, { keyword: 'prior', sjh: 'old', bah: 'demo', status: 'MISSING', boxNo: 'other' })
+    vm.page = 5
+    vm.boxKeyword = 'SYN'
+    vm.boxPage = 2
+    vm.handleViewChange('boxes')
+    await flushPromises()
+    vm.boxKeyword = 'unsubmitted'
+    await vm.openBox('BOX-SYNTHETIC')
+    expect(getArchiveBoxRecords).toHaveBeenCalledTimes(2)
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith({
+      page: 1,
+      size: 20,
+      sortBy: 'updatedAt',
+      sortOrder: 'desc',
+      boxNo: 'BOX-SYNTHETIC',
+    }, expect.any(AbortSignal))
+    expect(vm.filters).toEqual({ keyword: '', sjh: '', bah: '', status: '', boxNo: 'BOX-SYNTHETIC' })
+    expect(vm.sourceBox).toBe('BOX-SYNTHETIC')
+    await vm.returnToBoxes()
+    expect(vm.boxKeyword).toBe('unsubmitted')
+    expect(getArchiveBoxGroups).toHaveBeenCalledTimes(2)
+    expect(getArchiveBoxGroups).toHaveBeenLastCalledWith({ page: 2, size: 100, keyword: 'SYN' }, expect.any(AbortSignal))
+    expect(vm.sourceBox).toBe('')
+  })
+  it('切换会话后清除箱号返回位置，已失去权限时不能重新查箱', async () => {
+    const vm = await setup()
+    vm.handleViewChange('boxes')
+    await flushPromises()
+    await vm.openBox('BOX-SYNTHETIC')
+    store.current.isSessionVerified = false
+    await flushPromises()
+    expect(vm.sourceBox).toBe('')
+    expect(vm.filters.boxNo).toBe('')
+    vi.mocked(getArchiveBoxRecords).mockClear()
+    vi.mocked(getArchiveBoxGroups).mockClear()
+    await vm.openBox('BOX-SYNTHETIC')
+    await vm.returnToBoxes()
+    expect(getArchiveBoxRecords).not.toHaveBeenCalled()
+    expect(getArchiveBoxGroups).not.toHaveBeenCalled()
+  })
   it('首屏按 20 条请求，切换到 100 条后重置页码', async () => {
     const vm = await setup()
     expect(getArchiveBoxRecords).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }), expect.any(AbortSignal))

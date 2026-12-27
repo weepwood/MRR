@@ -271,14 +271,24 @@ test('窄屏装箱切换、筛选和表单完整可达', async ({ page }) => {
   expect(cards[3].left).toBeGreaterThanOrEqual(cards[2].right)
   await expect.poll(() => metrics.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await expect(page.getByText('存放在其他箱子', { exact: true }).filter({ visible: true })).toBeVisible()
+  const keyword = page.getByRole('textbox', { name: '综合搜索' })
+  await keyword.fill('unmatched-filter')
   await page.getByText('箱号视图', { exact: true }).click()
   await expect(page.getByRole('heading', { name: '箱号列表', level: 2 })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: '搜索箱号', exact: true })).toBeVisible()
+  const boxDraft = page.getByRole('textbox', { name: '搜索箱号', exact: true })
+  await expect(boxDraft).toBeVisible()
+  await boxDraft.fill('unsubmitted-group')
   const lookup = page.waitForResponse(response => /\/api\/v1\/archive-box-records\?/.test(response.url()) && new URL(response.url()).searchParams.get('boxNo') === 'BOX-DEMO-01')
   await page.getByRole('button', { name: 'BOX-DEMO-01', exact: true }).click()
-  await lookup
+  const lookupQuery = new URL((await lookup).url()).searchParams
+  expect(lookupQuery.has('keyword')).toBe(false)
+  await expect(keyword).toHaveValue('')
+  const back = page.getByRole('button', { name: '返回箱号列表' })
+  await expect(back).toBeFocused()
   // 病案号、上架号、实际箱号都是主行条件，点击箱号回填后直接可见。
-  await expect(page.getByRole('textbox', { name: '实际箱号', exact: true })).toHaveValue('BOX-DEMO-01')
+  const boxNumber = page.getByRole('textbox', { name: '实际箱号', exact: true })
+  await expect(boxNumber).toHaveValue('BOX-DEMO-01')
+  await expect.poll(() => boxNumber.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await expect(page.getByRole('cell', { name: '00000608', exact: true })).toBeVisible()
 
   await expect.poll(() => page.getByRole('button', { name: '查询', exact: true }).evaluate((el) => {
@@ -296,6 +306,10 @@ test('窄屏装箱切换、筛选和表单完整可达', async ({ page }) => {
   await expect(cancel).toBeInViewport({ ratio: 0.99 })
   await cancel.click()
   await expect(dialog).toBeHidden()
+  await back.press('Enter')
+  await expect(page.getByRole('button', { name: 'BOX-DEMO-01', exact: true })).toBeFocused()
+  await expect(back).toHaveCount(0)
+  await expect(boxDraft).toHaveValue('unsubmitted-group')
 })
 
 test('箱号查询失败时可在当前视图重试', async ({ page }) => {
@@ -309,7 +323,12 @@ test('箱号查询失败时可在当前视图重试', async ({ page }) => {
   const failed = page.locator('.app-error')
   await expect(failed).toBeVisible()
   await expect(page.getByRole('heading', { name: '箱号列表', level: 2 })).toBeVisible()
+  const boxDraft = page.getByRole('textbox', { name: '搜索箱号', exact: true })
+  await boxDraft.fill('unsubmitted-retry')
+  const retry = page.waitForRequest('**/api/v1/archive-box-records/boxes?**')
   await failed.getByRole('button', { name: '重试' }).click()
+  expect(new URL((await retry).url()).searchParams.has('keyword')).toBe(false)
+  await expect(boxDraft).toHaveValue('unsubmitted-retry')
   await expect(page.getByRole('button', { name: 'BOX-DEMO-01', exact: true })).toBeVisible()
   await expect(failed).toBeHidden()
 })

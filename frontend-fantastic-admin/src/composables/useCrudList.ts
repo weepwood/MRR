@@ -82,14 +82,16 @@ export function useCrudList<T, Q extends Record<string, any>>(opts: CrudListOpti
     watch([opts.session.key, opts.session.allowed], clearResults, { flush: 'sync' })
   }
 
-  async function loadData(options?: { silent?: boolean }) {
+  async function loadData(options?: { silent?: boolean, reuseSubmitted?: boolean }) {
     const silent = options?.silent === true
-    if (silent && !submitted) { return }
-    const params = silent
+    // 返回列表或重试需要前台加载反馈，但和轮询一样不应提交筛选草稿。
+    const reuseSubmitted = silent || options?.reuseSubmitted === true
+    if (reuseSubmitted && !submitted) { return }
+    const params = reuseSubmitted
       ? snapshot(submitted!)
       : snapshot({ ...query, page: pageNum.value, size: pageSize.value } as Params)
     await requests.run((context) => {
-      if (!silent) { submitted = snapshot(params) }
+      if (!reuseSubmitted) { submitted = snapshot(params) }
       return opts.fetchApi(params, context)
     }, (res) => {
       // 静默刷新失败时 fetchApi 可返回 undefined，保留上一轮结果。

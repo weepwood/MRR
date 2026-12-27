@@ -202,6 +202,31 @@ describe('已成功加载的序号偏移', () => {
 })
 
 describe('静默轮询与已提交筛选快照', () => {
+  it('前台重试复用上次条件，保留草稿和加载状态，清空后不能重放', async () => {
+    const pending = deferred<ReturnType<typeof result>>()
+    const fetchApi = vi.fn().mockResolvedValueOnce(result('first')).mockReturnValueOnce(pending.promise)
+    const scope = effectScope()
+    const state = scope.run(() => useCrudList({ fetchApi, defaultQuery: { keyword: 'applied' }, immediate: false }))!
+    try {
+      await state.handlePageChange(2)
+      state.query.keyword = 'draft'
+      const retry = state.loadData({ reuseSubmitted: true })
+      expect(state.loading.value).toBe(true)
+      expect(fetchApi.mock.lastCall?.[0]).toEqual({ keyword: 'applied', page: 2, size: 20 })
+      expect(fetchApi.mock.lastCall?.[1].silent).toBe(false)
+      pending.resolve({ ...result('updated'), page: 2 })
+      await retry
+      expect(state.list.value).toEqual(['updated'])
+      expect(state.loadedRowOffset.value).toBe(20)
+      expect(state.resultVersion.value).toBe(2)
+      expect(state.query.keyword).toBe('draft')
+      state.clearResults()
+      await state.loadData({ reuseSubmitted: true })
+      expect(fetchApi).toHaveBeenCalledTimes(2)
+    }
+    finally { scope.stop() }
+  })
+
   it('未提交的文字、日期数组和分页草稿不被轮询提交', async () => {
     const fetchApi = vi.fn().mockResolvedValue(result('rows'))
     const scope = effectScope()

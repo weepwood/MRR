@@ -342,24 +342,25 @@ function methodTagType(method: string) {
     <MrrDataTablePanel title="日志记录" :loading="loading" :result-key="resultVersion">
       <template #filters>
         <el-form label-position="top" @submit.prevent>
-          <MrrFilterBar class="log-filter-bar" embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
-            <el-form-item class="mrr-filter-field--keyword" label="关键字" for="logs-keyword">
+          <MrrFilterBar embedded :focus-ring="false" :advanced-count="advancedCount" :applied-advanced-count="appliedAdvancedCount" :advanced-dirty="advancedDirty">
+            <el-form-item class="mrr-filter-field--keyword mrr-filter-field--request" label="关键字" for="logs-keyword">
               <el-input
                 id="logs-keyword"
                 v-model="query.keyword"
                 clearable
-                placeholder="关键字或 request-id:请求号"
+                placeholder="request-id:编号"
+                title="输入关键字或 request-id:请求号"
                 @keydown.enter="handleFilterEnter"
               />
             </el-form-item>
             <el-form-item label="访问时间" class="mrr-filter-field--datetime">
               <MrrFilterDateRange v-model="query.timeRange" label="访问时间" with-time hint="（未选择则不限时间）" />
             </el-form-item>
-            <el-form-item class="mrr-filter-field--keyword" label="用户" for="logs-username">
+            <el-form-item class="mrr-filter-field--keyword mrr-filter-field--username" label="用户" for="logs-username">
               <MrrUserSearchSelect
                 id="logs-username"
                 v-model="query.username"
-                placeholder="搜索已存在用户名"
+                placeholder="输入用户名"
                 @update:model-value="handleSearch"
               />
             </el-form-item>
@@ -523,19 +524,6 @@ function methodTagType(method: string) {
 </template>
 
 <style scoped>
-@media (min-width: 1280px) {
-  .log-filter-bar :deep(.el-form-item.mrr-filter-field--keyword) {
-    flex: 1 1 148px;
-    width: 148px;
-  }
-
-  .log-filter-bar :deep(.mrr-filter-bar__row .el-form-item.mrr-filter-field--datetime) {
-    flex: 2 1 360px;
-    width: 360px;
-    max-width: 460px;
-  }
-}
-
 .auto-refresh-note {
   font-variant-numeric: tabular-nums;
 }

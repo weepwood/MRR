@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import type { ReviewPage } from './ui-page-catalog'
 import { expect } from '@playwright/test'
 import { isolateLocalVisualSettings } from './local-visual-settings'
-import { expectSegmentLabels, settleGeometry } from './settled-geometry'
+import { expectInputHints, expectSegmentLabels, settleGeometry } from './settled-geometry'
 
 export function trackUiErrors(page: Page) {
   const errors: string[] = []
@@ -90,5 +90,7 @@ export async function checkLayout(page: Page, width: number, theme: string, pale
     return result
   }).toMatchObject({ dark: theme === 'dark', actualPalette: palette, titleStyle: style, overflow: [] })
   await expectSegmentLabels(page, width)
+  const hints = page.locator('input[placeholder]:not([placeholder=""]):placeholder-shown:visible')
+  if (await hints.count()) { await expectInputHints(hints, width) }
   return result!
 }

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { expectInputHints, settleGeometry } from './helpers/settled-geometry'
 
 test.beforeEach(async ({ page }) => {
   await isolateLocalVisualSettings(page)
@@ -46,3 +47,67 @@ test('组件页的数据示例沿用业务页检索样式', async ({ page }) => 
   await page.getByRole('button', { name: /数据与组合/ }).click()
   await checkSearch(page, '筛选示例')
 })
+
+for (const [path, name] of [
+  ['/users', '关键词'],
+  ['/patients', '关键词'],
+  ['/data-exchange?dataset=patients', '病案号 / 姓名 / 身份证号 / 科室'],
+  ['/archive-boxes', '综合搜索'],
+  ['/runtime-errors', '关键字'],
+  ['/logs', '关键字'],
+  ['/audit-images', '关键字'],
+]) {
+  test(`${path} 空框提示完整，输入和清除不改变筛选布局`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+        app: { enableMotion: false },
+        layout: { enableMobileAdaptation: true },
+      }))
+    })
+    await page.goto(path)
+    const input = page.getByRole('textbox', { name, exact: true })
+    const box = page.locator('.el-input').filter({ has: input })
+    const bar = page.locator('.mrr-filter-bar').filter({ has: input })
+    await expect(input).toBeEnabled()
+    await expect(input).toHaveAttribute('placeholder', /\S/)
+    if (path === '/patients' || path === '/data-exchange?dataset=patients') {
+      await expect(input).toHaveAttribute('placeholder', /病案号.+姓名.+证件号.+科室.+病区.+床位/)
+    }
+    await expect(input).toHaveValue('')
+    for (const width of [1440, 1280, 1100, 375, 320]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(page.locator('body')).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
+      await settleGeometry(bar)
+      await expectInputHints(input, width)
+      if (path === '/logs' || path === '/audit-images') {
+        await expect(input).toHaveAttribute('placeholder', /request-id:/)
+        const user = bar.locator('.mrr-user-search-select .el-select__placeholder')
+        await expect(user).toBeVisible()
+        expect.soft(await user.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        if (width >= 1280) {
+          const rows = await bar.locator('.el-form-item:visible,.mrr-filter-bar__actions').evaluateAll(els => els.map(el => el.getBoundingClientRect().top))
+          expect(rows.length).toBeGreaterThanOrEqual(4)
+          expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(2)
+        }
+      }
+      if (path === '/archive-boxes' && width === 320) {
+        const widths = await bar.locator('.mrr-filter-bar__fields .el-input').evaluateAll(nodes => nodes.map(el => el.clientWidth))
+        expect(widths).toHaveLength(4)
+        expect.soft(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1)
+      }
+    }
+    const position = () => box.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return [Math.round(rect.left), Math.round(rect.width), el.clientHeight]
+    })
+    const before = await position()
+    await input.fill('sample')
+    await expect(input).toHaveValue('sample')
+    expect(await position()).toEqual(before)
+    await box.locator('.el-input__clear').click()
+    await expect(input).toHaveValue('')
+    await expect(input).toBeFocused()
+    expect(await position()).toEqual(before)
+    await expectInputHints(input, 320)
+  })
+}

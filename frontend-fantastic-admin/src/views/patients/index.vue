@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
                   id="patients-keyword"
                   v-model="filters.keyword"
                   aria-label="关键词"
-                  placeholder="病案号、姓名、证件号、科室、病区或床位"
+                  placeholder="病案号/姓名/证件号/科室/病区/床位"
                   clearable
                   @keyup.enter="handleSearch"
                 >

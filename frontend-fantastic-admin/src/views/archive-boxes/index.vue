@@ -519,7 +519,7 @@ onMounted(refreshAll)
         <MrrFilterBar embedded :focus-ring="false" class="archive-filter-bar">
           <template v-if="activeView === 'records'">
             <div class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
-              <el-input id="archive-keyword" v-model="filters.keyword" clearable aria-label="综合搜索" placeholder="编号、箱号、状态或备注" @keyup.enter="handleSearch">
+              <el-input id="archive-keyword" v-model="filters.keyword" clearable aria-label="综合搜索" placeholder="编号/箱号/状态/备注" @keyup.enter="handleSearch">
                 <template #prefix>
                   <FaIcon name="i-lucide:search" aria-hidden="true" />
                 </template>
@@ -785,14 +785,14 @@ onMounted(refreshAll)
  * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件，它们都是
  * 反查存放位置的主路径，因此不收进高级筛选，而是收紧宽度预算：
  * 综合搜索基准 180px（宽屏仍可伸展到 360px），三个编号框 140px。
- * 这样 1280px 视口下五个条件与查询/重置仍能排在同一行，不再把命令组挤到第二行。
+ * 窄屏网格使用整列宽度，命令组随可用宽度整体换行。
  */
 .archive-filter-bar :deep(.archive-filter__keyword) {
   flex: 1 1 180px;
   max-width: 360px;
 }
 
-.archive-filter-bar :deep(.mrr-filter-field--code) {
+.archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-field--code) {
   flex: 0 1 140px;
   width: 140px;
 }

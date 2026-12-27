@@ -278,6 +278,11 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   max-width: 360px;
 }
 
+/* 空框不为隐藏的清除按钮保留宽度。输入后交回 Element Plus，保留其他后缀。 */
+.mrr-filter-bar :deep(.el-input__inner:placeholder-shown + .el-input__suffix .el-input__clear) {
+  display: none;
+}
+
 .mrr-filter-bar :deep(.mrr-filter-field--range) {
   flex: 1 1 300px;
   width: 300px;
@@ -299,6 +304,26 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--datetime) {
   flex-basis: 420px;
   width: 420px;
+}
+
+/* 请求检索和用户筛选配合时间范围。1280px 起给请求格式多留 20px，
+ * 三个字段总基准仍为 656px，保留查询、重置和高级筛选在同一行。 */
+@media (min-width: 1280px) {
+  .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--request) {
+    flex-basis: 168px;
+    width: 168px;
+  }
+
+  .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--username) {
+    flex-basis: 128px;
+    width: 128px;
+  }
+
+  .mrr-filter-bar :deep(.el-form-item.mrr-filter-field--datetime) {
+    flex: 2 1 360px;
+    width: 360px;
+    max-width: 460px;
+  }
 }
 
 .mrr-filter-bar__summary {

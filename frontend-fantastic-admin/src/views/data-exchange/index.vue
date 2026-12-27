@@ -322,7 +322,7 @@ function today() {
         <div class="tab-content">
           <MrrSectionCard title="患者数据条件导出" description="导出字段与患者导入模板保持一致，可在本页面重新校验和导入。">
             <MrrFilterBar embedded :focus-ring="false">
-              <ExchangeFilterInput v-model="patientFilters.keyword" label="病案号 / 姓名 / 身份证号 / 科室" search-placeholder="病案号、姓名、证件号、科室、病区或床位" />
+              <ExchangeFilterInput v-model="patientFilters.keyword" label="病案号 / 姓名 / 身份证号 / 科室" search-placeholder="病案号/姓名/证件号/科室/病区/床位" />
               <template #actions>
                 <MrrFilterActionButton action="reset" @click="resetPatientFilters">
                   重置

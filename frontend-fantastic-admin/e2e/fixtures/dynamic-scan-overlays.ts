@@ -5,6 +5,7 @@ import MrrScanContentDialog from '../../src/components/MrrScanContentDialog/inde
 import ClassificationReview from '../../src/features/archive/ocr/ClassificationReview.vue'
 import OcrPanel from '../../src/features/archive/ocr/OcrPanel.vue'
 import { useUserStore } from '../../src/store/modules/user'
+import { focusOverlayTrigger } from '../../src/ui/provider/overlay-trigger'
 import { applyThemePalette } from '../../src/utils/theme-palette'
 import '@unocss/reset/tailwind-compat.css'
 import 'virtual:uno.css'
@@ -35,7 +36,7 @@ createApp({
       user.setSession({ token: user.token, user: { username: 'synthetic-replacement', roleCode: 'ADMIN', permissions: [] } })
     })
     return () => h('main', { style: 'display:grid;gap:16px;padding:24px;max-width:600px' }, [
-      h(ElButton, { onClick: () => { scan.value = 11 } }, () => '打开影像核对'),
+      h(ElButton, { onClick: (event: MouseEvent) => { focusOverlayTrigger(event); scan.value = 11 } }, () => '打开影像核对'),
       h('output', { 'data-testid': 'scan-close-count' }, String(closeCount.value)),
       scan.value !== null ? h(MrrScanContentDialog, { scanId: scan.value, onClose: () => { scan.value = null; closeCount.value++ } }) : null,
       h(OcrPanel, { scanId: 11, expectedArchiveId: 1, unclassified: true }),

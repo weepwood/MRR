@@ -6,6 +6,7 @@ import AppError from '@/components/AppError/index.vue'
 import MrrScanContentDialog from '@/components/MrrScanContentDialog/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
+import { focusOverlayTrigger } from '@/ui/provider/overlay-trigger'
 import { formatDateTime } from '@/utils/display-format'
 import { downloadBlob } from '@/utils/file-download'
 import { hasPermission } from '@/utils/session'
@@ -478,7 +479,7 @@ onBeforeUnmount(clear)
           <el-table-column prop="checkedAt" label="校验时间" min-width="200" />
           <el-table-column label="核对" width="95">
             <template #default="{ row }">
-              <el-button link type="primary" @click="scanPreview = Number(row.scanId)">
+              <el-button link type="primary" @click="focusOverlayTrigger($event); scanPreview = Number(row.scanId)">
                 查看影像
               </el-button>
             </template>

@@ -5,6 +5,7 @@ import { getClassificationSuggestions, getOcrItems, getRecordTypes, reviewClassi
 import { updateImageType } from '@/api/modules/image'
 import MrrScanContentDialog from '@/components/MrrScanContentDialog/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import { focusOverlayTrigger } from '@/ui/provider/overlay-trigger'
 import { hasPermission as auth } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
@@ -198,7 +199,7 @@ watch(() => props.jobId, () => { clear(); void load(true) })
       </el-table-column>
       <el-table-column label="原图">
         <template #default="{ row }">
-          <el-button link @click="showImage(row.scanId)">
+          <el-button link @click="focusOverlayTrigger($event); showImage(row.scanId)">
             核对原图
           </el-button>
         </template>
@@ -227,7 +228,7 @@ watch(() => props.jobId, () => { clear(); void load(true) })
       <el-table-column prop="status" label="原因" />
       <el-table-column label="原图">
         <template #default="{ row }">
-          <el-button link @click="showImage(row.scanId)">
+          <el-button link @click="focusOverlayTrigger($event); showImage(row.scanId)">
             核对原图
           </el-button>
         </template>

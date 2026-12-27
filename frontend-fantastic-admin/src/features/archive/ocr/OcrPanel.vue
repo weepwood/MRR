@@ -5,6 +5,7 @@ import { cancelOcrJob, createOcrJob, getOcrFact, getOcrJobs } from '@/api/module
 import MrrDrawer from '@/components/MrrDrawer/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
+import { focusOverlayTrigger } from '@/ui/provider/overlay-trigger'
 import { hasPermission as auth } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import ClassificationReview from './ClassificationReview.vue'
@@ -201,7 +202,7 @@ watch(() => job.value?.status, (status) => {
 
 <template>
   <el-config-provider v-if="canRead" :z-index="Z_INDEX.ocrDrawer">
-    <el-button v-if="auth('ocr:read') && (!inline || (!externalTrigger && !open))" size="small" @click="open = true">
+    <el-button v-if="auth('ocr:read') && (!inline || (!externalTrigger && !open))" size="small" @click="focusOverlayTrigger($event); open = true">
       识别文字
     </el-button>
     <component :is="inline ? 'section' : MrrDrawer" v-if="!inline || open" v-bind="inline ? { 'aria-label': '影像文字识别', 'class': 'ocr-inline' } : { modelValue: open, title: '影像文字识别', size: 'min(960px, 95vw)', footer: false, destroyOnClose: false }" @update:model-value="open = $event">

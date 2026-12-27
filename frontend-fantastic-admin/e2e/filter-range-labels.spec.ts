@@ -72,7 +72,7 @@ for (const { path, endpoint, label } of ranges) {
     await expect(caption).toBeVisible({ timeout: 3000 })
     await expect.soft(inputs.first()).toHaveAccessibleName(new RegExp(`${label}\\s*开始`), { timeout: 1500 })
     await expect.soft(inputs.last()).toHaveAccessibleName(new RegExp(`${label}\\s*结束`), { timeout: 1500 })
-    for (const width of [1440, 760, 390, 375, 320]) {
+    for (const width of [1440, 760, 390, 375, 361, 360, 320]) {
       await page.setViewportSize({ width, height: 900 })
       await expect.poll(() => editor.evaluate(el => Array.from(el.querySelectorAll('input')).map((input) => {
         const box = input.getBoundingClientRect()

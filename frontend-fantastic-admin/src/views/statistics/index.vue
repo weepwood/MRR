@@ -196,7 +196,7 @@ onMounted(loadOverview)
       aria-label="扫描趋势"
       tabindex="-1"
       title="扫描趋势"
-      description="柱形表示页数，折线表示记录数。默认展示最近 90 个统计日，滚轮可调整范围。统计日仅含有效日期，缺少计数时对应均值或峰值显示为未知。"
+      description="柱形展示扫描页数，折线展示扫描记录数。默认展示最近 90 个统计日，滚轮可调整范围。统计日仅含有效日期，缺少计数时对应均值或峰值显示为未知。"
       :loading="overviewLoading"
       :empty="!sortedDateData.length"
       empty-description="暂无扫描趋势数据"

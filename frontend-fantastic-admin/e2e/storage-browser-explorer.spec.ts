@@ -62,7 +62,7 @@ test('窄屏 OSS 的短路径与编号目录在列表和图标模式下可读', 
   await expect(address).toHaveValue('medical-records/0012/')
   const pane = explorer.getByRole('region', { name: '目录内容' })
   const labels = pane.locator('.entry-name span, .file-tile-name')
-  for (const width of [320, 390]) {
+  for (const width of [320, 360, 361, 390]) {
     await page.setViewportSize({ width, height: 844 })
     for (const mode of ['详细列表', '图标']) {
       await modes.getByText(mode, { exact: true }).click()

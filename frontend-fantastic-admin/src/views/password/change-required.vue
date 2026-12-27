@@ -206,7 +206,7 @@ async function submit() {
 }
 @media (max-width: 360px) {
   .password-page { padding-inline: var(--mrr-space-2); }
-  .password-card { padding-inline: var(--mrr-space-3); }
+  .password-card { padding-inline: var(--mrr-space-2); }
   .card-heading h1 { font-size: var(--mrr-font-size-title-compact); }
 }
 </style>

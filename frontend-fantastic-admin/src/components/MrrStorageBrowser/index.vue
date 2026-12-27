@@ -1290,12 +1290,17 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 360px) {
+  /* 有常驻滚动条时也要读到短路径的末级目录，保留导航按钮尺寸。 */
+  .browser-body {
+    padding-inline: var(--mrr-space-2);
+  }
+
   .location-bar > .el-button {
     padding-inline: var(--mrr-space-1);
   }
 
   .location-bar :deep(.el-input__wrapper) {
-    padding-inline: var(--mrr-space-2);
+    padding-inline: var(--mrr-space-1);
   }
 
   .location-bar :deep(.el-input__inner) {

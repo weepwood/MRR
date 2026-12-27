@@ -236,6 +236,13 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   border-radius: var(--mrr-radius-md);
 }
 
+/* 给常驻滚动条留出空间，避免访问时间的秒数被截断。内嵌模式仍由面板提供留白。 */
+@media (max-width: 360px) {
+  .mrr-filter-bar {
+    padding-inline: var(--mrr-space-2);
+  }
+}
+
 .mrr-filter-bar.mrr-filter-bar--embedded {
   padding: 0 0 var(--mrr-embedded-filter-bottom-space, var(--mrr-space-3));
   background: transparent;

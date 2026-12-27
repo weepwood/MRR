@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.service;
 
+import com.zjcxph.imgapi.controller.DataExchangeController;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.service.ArchiveBoxDataExchangeService;
 import com.zjcxph.imgapi.service.DataExchangeExportService;
@@ -22,6 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.io.ByteArrayOutputStream;
 import java.io.StringWriter;
@@ -30,6 +32,9 @@ import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @MybatisTest
 @Import({TabularImportFileReader.class, PatientImportService.class, com.zjcxph.imgapi.service.PatientService.class, StatisticsDataExchangeService.class,
@@ -61,6 +66,35 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     void clearData() {
         jdbc.execute("truncate app.mr_patient, app.mr_scan, app.mr_archive_box_record, "
                 + "app.mr_statistics, app.mr_archive restart identity cascade");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void patientPanelCanDistinguishFileRejectionFromRowErrors(boolean dryRun) throws Exception {
+        var controller = new DataExchangeController(patients, statistics, boxes, scans, exports);
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        String url = "/api/v1/data-exchange/patients/import";
+        try (var workbook = new XSSFWorkbook()) {
+            var row = sheetWithHeaders(workbook, PATIENT_HEADERS).createRow(1);
+            row.createCell(0).setCellValue(1_000_000_000_000_001d);
+            mvc.perform(multipart(url).file(xlsx(workbook)).param("dryRun", Boolean.toString(dryRun)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(400))
+                    .andExpect(jsonPath("$.message").value("第 2 行第 1 列长数字可能已丢失精度，请核对原始资料并重新录为文本"))
+                    .andExpect(jsonPath("$.data").doesNotExist());
+            assertThat(count("mr_patient")).isZero();
+
+            row.getCell(0).setCellValue("00000123");
+            row.createCell(3).setCellValue("2024-02-30");
+            mvc.perform(multipart(url).file(xlsx(workbook)).param("dryRun", Boolean.toString(dryRun)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.canImport").value(false))
+                    .andExpect(jsonPath("$.data.dryRun").value(dryRun))
+                    .andExpect(jsonPath("$.data.errors[0].rowNumber").value(2))
+                    .andExpect(jsonPath("$.data.errors[0].field").value("ruyuan"));
+            assertThat(count("mr_patient")).isZero();
+        }
     }
 
     @ParameterizedTest

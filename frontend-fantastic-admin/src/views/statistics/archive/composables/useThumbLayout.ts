@@ -88,12 +88,23 @@ export function useThumbLayout(
   // 引用可能在卸载钩子前清空。清理时始终解绑原先注册的容器。
   watch(thumbsContainer, (container, _, onCleanup) => {
     if (!container) { return }
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(calc)
+    // 改变列宽会让单列窗口重新测量并绑定卡片。等本轮尺寸通知全部结束再更新布局。
+    let frame: number | undefined
+    const observer = typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => {
+          if (frame !== undefined) { return }
+          frame = requestAnimationFrame(() => {
+            frame = undefined
+            if (thumbsContainer.value === container) { calc() }
+          })
+        })
     if (observer) { observer.observe(container) }
     else { window.addEventListener('resize', calc) }
     container.addEventListener('scroll', onScroll, { passive: true })
     onCleanup(() => {
       container.removeEventListener('scroll', onScroll)
+      if (frame !== undefined) { cancelAnimationFrame(frame) }
       if (observer) { observer.disconnect() }
       else { window.removeEventListener('resize', calc) }
     })

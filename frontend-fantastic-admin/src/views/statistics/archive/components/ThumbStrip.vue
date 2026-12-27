@@ -50,7 +50,7 @@ const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
-const { rows, isVirtual, thumbItemWidth, pageSize, visibleCount, resetVisible } = useThumbLayout(
+const { rows, isVirtual, thumbItemWidth, thumbColumns, pageSize, visibleCount, resetVisible } = useThumbLayout(
   thumbsContainer,
   viewMode,
   thumbnailSize,
@@ -69,7 +69,9 @@ const displayed = computed(() => {
   return props.images.slice(0, visibleCount.value).map((data, index) => ({ data, index }))
 })
 const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : rows.style.value)
-watch([geometry, thumbnailSize, preloadCount], () => {
+// 窄屏切换列数或列宽时，两侧都可能使用逐批加载，仍需跟随当前页。
+const fallbackGrid = computed(() => viewMode.value === 'thumb' && !geometry.value ? [thumbColumns.value, thumbItemWidth.value] : null)
+watch([geometry, thumbnailSize, preloadCount, fallbackGrid], () => {
   void nextTick(() => {
     if (!isVirtual.value) { scrollToIndex(props.selectedIndex) }
   })

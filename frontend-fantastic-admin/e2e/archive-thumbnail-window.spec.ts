@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { firstBah, prepareReader } from './helpers/reader-sample'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 const prefs = 'MRR-ADMIN:archive-local-preferences'
 const strip = (page: Page) => page.locator('.thumb-strip')
@@ -149,6 +150,31 @@ test('末页跨单列和窄屏多列往返仍跟随当前影像，恢复单列�
   await expect.poll(() => root.locator('.thumb-item').count()).toBeLessThanOrEqual(21)
   await page.locator('.preview-panel').press('Home')
   await visible(page, 1)
+})
+
+test('大档案桌面和窄屏往返时不触发尺寸通知循环，不丢失当前位置和选页', async ({ page }) => {
+  const errors = await trackResizeErrors(page)
+  await open(page, 600, 59)
+  await check(page, 59).click()
+  for (const width of [375, 1280, 375, 730, 375, 1366]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 5; frame++) { await new Promise(requestAnimationFrame) }
+    })
+    await expect(card(page, 59)).toHaveAttribute('aria-current', 'true')
+    await expect(check(page, 59)).toHaveAttribute('aria-checked', 'true')
+    await expect(page.locator('.archive-selection-count')).toHaveText('已选 1 张')
+    await expect.poll(() => strip(page).evaluate((el) => {
+      const active = el.querySelector('.thumb-item.active')?.getBoundingClientRect()
+      const viewport = el.getBoundingClientRect()
+      return !!active && active.top < viewport.bottom && active.bottom > viewport.top
+    })).toBe(true)
+    if (width > 1000) {
+      await visible(page, 59)
+      await expect.poll(() => strip(page).locator('.thumb-item').count()).toBeLessThanOrEqual(21)
+    }
+  }
+  expect(errors).toEqual([])
 })
 
 test('不同高度的缩略图保留逐批加载，不能套用等高行定位', async ({ page }) => {

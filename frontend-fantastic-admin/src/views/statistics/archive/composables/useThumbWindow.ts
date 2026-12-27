@@ -75,8 +75,10 @@ export function useThumbWindow(
     return true
   }
 
-  // 在 DOM 更新后测量。尺寸、列数、档案或批次变化时重新绑定，不保留离屏节点。
-  watch([root, eligible, width, images, count, pageSize, first, focused], ([container, enabled], _, onCleanup) => {
+  // 在逐批加载和窗口模式之间切换时，首个下标可能不变，但旧卡片已被卸载。
+  // 按更新后的窗口长度重新绑定，否则离屏节点的零尺寸会使刚恢复的窗口再次失效。
+  const windowSize = computed(() => geometry.value ? span.value : 0)
+  watch([root, eligible, width, images, count, pageSize, first, focused, windowSize], ([container, enabled], _, onCleanup) => {
     if (!enabled || !container || typeof ResizeObserver === 'undefined') {
       geometry.value = null
       first.value = 0

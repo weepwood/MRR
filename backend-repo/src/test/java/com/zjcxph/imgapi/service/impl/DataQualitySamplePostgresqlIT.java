@@ -18,6 +18,27 @@ class DataQualitySamplePostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
 
     @Test
+    void duplicatePageNeverCombinesIdsOrCodesFromThreeDifferentScans() {
+        var check = DataQualityCheckCatalog.standardChecks().stream()
+                .filter(row -> "DUPLICATE_SCAN_PAGE_RECENT".equals(row.code())).findFirst().orElseThrow();
+        Long archive = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('9821','8821') RETURNING id", Long.class);
+        Long initial = jdbc.queryForObject(check.countSql(), Long.class);
+        var ids = jdbc.queryForList("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,pages,uploadflag)
+                VALUES (?, '9821','8821','same.jpg',12,1),
+                       (?, '009821','08821','same.jpg',12,1),
+                       (?, '09821','008821','same.jpg',12,1),
+                       (?, '0009821','0008821','same.jpg',12,0)
+                RETURNING id
+                """, Integer.class, archive, archive, archive, archive);
+        assertThat(jdbc.queryForObject(check.countSql(), Long.class)).isEqualTo(initial + 2);
+        var sample = jdbc.queryForMap("SELECT * FROM (" + check.sampleSql() + ") d WHERE entity_id=?",
+                ids.getFirst().toString());
+        assertThat(sample).containsEntry("bah","9821").containsEntry("sjh","8821");
+        assertThat(sample.get("detail").toString()).contains("重复 3 条");
+    }
+
+    @Test
     void duplicateShelfUsesBothOriginalCodesFromTheSampledRow() {
         Long first = jdbc.queryForObject("""
                 INSERT INTO app.mr_archive(bah,sjh) VALUES ('10188888','7811') RETURNING id

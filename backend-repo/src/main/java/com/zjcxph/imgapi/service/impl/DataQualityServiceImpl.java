@@ -16,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.core.ColumnMapRowMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -515,39 +517,51 @@ public class DataQualityServiceImpl implements DataQualityService {
 
     private void saveRuleResult(long runId, DataQualityCheckDefinition check,
                                 long issueCount, List<Map<String, Object>> samples, long deadline) {
-        int changed;
         if (samples.isEmpty()) {
-            changed = budgetedUpdate(deadline, ACTIVE_GUARD + """
+            int changed = budgetedUpdate(deadline, ACTIVE_GUARD + """
                     INSERT INTO app.mrr_data_quality_check_result
                         (run_id, check_code, check_name, severity, issue_count, sampled_count)
                     SELECT id, ?, ?, ?, ?, 0 FROM active
                     """, runId, check.code(), check.name(), check.severity(), issueCount);
-        } else {
-            if (samples.size() > 1000) throw new IllegalStateException("异常样本超过持久化上限");
-            String placeholders = String.join(",", java.util.Collections.nCopies(samples.size(),
-                    "(?::text, ?::text, ?::text, ?::text, ?::text, ?::text, ?::text, ?::text)"));
-            List<Object> parameters = new ArrayList<>(samples.size() * 8 + 5);
-            parameters.add(runId);
-            for (Map<String, Object> sample : samples) {
-                java.util.Collections.addAll(parameters, check.code(), check.name(), check.severity(),
-                        sample.get("entity_type"), sample.get("entity_id"), sample.get("bah"),
-                        sample.get("sjh"), sample.get("detail"));
-            }
-            java.util.Collections.addAll(parameters, check.code(), check.name(), check.severity(), issueCount);
-            changed = budgetedUpdate(deadline, ACTIVE_GUARD + """
-                    , inserted AS (
-                        INSERT INTO app.mrr_data_quality_issue
-                            (run_id, check_code, check_name, severity, entity_type, entity_id, bah, sjh, detail)
-                        SELECT active.id, v.* FROM (VALUES %s)
-                        AS v(code,name,severity,entity_type,entity_id,bah,sjh,detail) CROSS JOIN active
-                        RETURNING 1
-                    )
-                    INSERT INTO app.mrr_data_quality_check_result
-                        (run_id, check_code, check_name, severity, issue_count, sampled_count)
-                    SELECT active.id, ?, ?, ?, ?, (SELECT count(*)::integer FROM inserted) FROM active
-                    """.formatted(placeholders), parameters.toArray());
+            if (changed != 1) throw new IllegalStateException("检查运行状态已变化或已取消");
+            return;
         }
-        if (changed != 1) throw new IllegalStateException("检查运行状态已变化或已取消");
+        if (samples.size() > 1000) throw new IllegalStateException("异常样本超过持久化上限");
+        String placeholders = String.join(",", java.util.Collections.nCopies(samples.size(),
+                "(?::text, ?::text, ?::text, ?::text, ?::text, ?::text, ?::text, ?::text)"));
+        List<Object> parameters = new ArrayList<>(samples.size() * 8 + 5);
+        parameters.add(runId);
+        for (Map<String, Object> sample : samples) {
+            java.util.Collections.addAll(parameters, check.code(), check.name(), check.severity(),
+                    sample.get("entity_type"), sample.get("entity_id"), sample.get("bah"),
+                    sample.get("sjh"), sample.get("detail"));
+        }
+        java.util.Collections.addAll(parameters, check.code(), check.name(), check.severity(), issueCount);
+        String sql = ACTIVE_GUARD + """
+                , inserted AS (
+                    INSERT INTO app.mrr_data_quality_issue
+                        (run_id, check_code, check_name, severity, entity_type, entity_id, bah, sjh, detail)
+                    SELECT active.id, v.* FROM (VALUES %s)
+                    AS v(code,name,severity,entity_type,entity_id,bah,sjh,detail) CROSS JOIN active
+                    RETURNING 1
+                )
+                INSERT INTO app.mrr_data_quality_check_result
+                    (run_id, check_code, check_name, severity, issue_count, sampled_count)
+                SELECT active.id, ?, ?, ?, ?, (SELECT count(*)::integer FROM inserted) FROM active
+                RETURNING sampled_count
+                """.formatted(placeholders);
+
+        // 触发器可以静默跳过明细或汇总。只在本项写入期间开启事务，核对实际写入数后再提交。
+        // 使用任务已限时的连接，计数、抽样和取消查询不持有这个事务。
+        var writer = taskJdbc(deadline);
+        var transaction = new TransactionTemplate(new JdbcTransactionManager(writer.getDataSource()));
+        transaction.setTimeout(remainingQuerySeconds(deadline));
+        transaction.executeWithoutResult(status -> {
+            Integer written = writer.queryForObject(sql, Integer.class, parameters.toArray());
+            if (!Integer.valueOf(samples.size()).equals(written)) {
+                throw new IllegalStateException("数据质量检查样本未完整保存");
+            }
+        });
     }
 
     private int budgetedUpdate(long deadline, String sql, Object... args) {

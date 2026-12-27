@@ -129,7 +129,7 @@ function toggleRecordNumber() {
 
 .field-label--switchable:hover,
 .field-label--switchable:focus-visible {
-  color: var(--el-color-primary);
+  color: var(--mrr-tone-primary-ink);
 }
 
 .field-label--switchable:focus-visible {

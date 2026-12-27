@@ -581,6 +581,10 @@ onBeforeUnmount(reset)
   background: var(--mrr-tone-primary-soft);
 }
 
+.scan-inspector--compact .scan-row[aria-pressed="true"] small {
+  color: inherit;
+}
+
 .scan-inspector--compact {
   scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + var(--mrr-space-3));
 }

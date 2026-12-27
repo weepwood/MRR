@@ -117,7 +117,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await expectReadable(page.getByTestId('role-link').locator('span'))
     })
 
-    test(`${palette}/${scheme} 开关在开启和关闭时都能读出状态`, async ({ page }) => {
+    test(`${palette}/${scheme} 开发者示例与开关的启闭状态文字可读`, async ({ page }) => {
       const errors = await prepareVisualPage(page, scheme, palette)
       // 开发者设置只核对默认外观，不改变业务配置。
       await page.goto('/settings?section=developer')
@@ -129,6 +129,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       const caption = (field: Locator) => page.locator('.el-switch').filter({ has: field }).locator('.el-switch__inner-wrapper span')
       await expect(caption(legacy)).toHaveText('关闭')
       await expectReadable(caption(legacy))
+      await expectReadable(page.locator('.source-examples code'))
 
       await page.goto('/oss-migration')
       const refresh = page.getByRole('switch', { name: '自动刷新迁移状态' })
@@ -139,6 +140,40 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await expect(refresh).not.toBeChecked()
       await expect(caption(refresh)).toHaveText('手动')
       await expectReadable(caption(refresh))
+      expect(errors).toEqual([])
+    })
+
+    test(`${palette}/${scheme} 档案查询历史、患者信息和影像选中项文字可读`, async ({ page }) => {
+      const errors = await prepareVisualPage(page, scheme, palette)
+      await page.route('**/api/v1/archive-search-history**', route => route.fulfill({ json: {
+        code: 200,
+        data: [{ id: 1, bah: '94001', sjh: '1234', imageCount: 0, queryCount: 0, success: false, searchedAt: new Date(Date.now() - 1000).toISOString(), favorite: false }],
+      } }))
+      await page.goto('/archive')
+      await page.getByRole('button', { name: '全部记录', exact: true }).click()
+      const filters = page.getByRole('group', { name: '筛选搜索记录' })
+      const button = filters.getByRole('button', { name: /失败查询/ })
+      await button.click()
+      await expect(button).toHaveAttribute('aria-pressed', 'true')
+      await expect(button.locator('.history-filter-count')).toHaveText('1')
+      await expectReadable(button.getByText('失败查询', { exact: true }))
+      await expectReadable(button.locator('.history-filter-count'))
+      await expectReadable(page.locator('.history-status'))
+
+      await page.goto('/archive?bah=00800001')
+      const control = page.locator('.field-label--switchable').first()
+      await control.hover()
+      await expectReadable(control)
+
+      await page.goto('/archive-workbench')
+      const search = page.getByRole('textbox', { name: '病案查询值' })
+      await search.fill('26070000')
+      await search.press('Enter')
+      await page.locator('.scan-row').first().click()
+      const caption = page.locator('.scan-row[aria-pressed="true"] small')
+      await expectReadable(caption)
+      expect(await simulateColorMixFallback(page, ['--mrr-navigation-active-foreground:'])).toBeGreaterThan(0)
+      await expectReadable(caption)
       expect(errors).toEqual([])
     })
 

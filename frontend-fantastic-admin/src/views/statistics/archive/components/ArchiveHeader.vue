@@ -717,7 +717,7 @@ defineExpose({ openAllHistory })
 }
 
 .history-filter-button.is-active {
-  color: var(--el-color-primary);
+  color: var(--mrr-tone-primary-ink);
   background: var(--el-bg-color);
   box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
 }
@@ -739,8 +739,7 @@ defineExpose({ openAllHistory })
 }
 
 .history-filter-button.is-active .history-filter-count {
-  color: var(--el-color-primary);
-  background: var(--el-color-primary-light-9);
+  background: var(--mrr-tone-primary-soft);
 }
 
 .history-status {
@@ -748,8 +747,8 @@ defineExpose({ openAllHistory })
   padding: 2px var(--mrr-space-2);
   font-size: 10px;
   font-weight: 600;
-  color: var(--el-color-danger);
-  background: var(--el-color-danger-light-9);
+  color: var(--mrr-tone-danger-ink);
+  background: var(--mrr-tone-danger-soft);
   border-radius: var(--mrr-radius-sm);
 }
 

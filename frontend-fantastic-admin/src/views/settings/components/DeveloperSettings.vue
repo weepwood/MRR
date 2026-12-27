@@ -137,7 +137,7 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
 
 .source-examples span { min-width: 0; overflow-wrap: anywhere; }
 
-.source-examples code { padding: 2px 5px; margin-right: 4px; font-size: var(--mrr-font-size-xs); color: var(--el-color-primary); background: var(--mrr-muted); border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px)); }
+.source-examples code { padding: 2px 5px; margin-right: 4px; font-size: var(--mrr-font-size-xs); color: var(--mrr-tone-primary-ink); background: var(--mrr-muted); border-radius: max(0px, calc(var(--mrr-radius-sm) - 2px)); }
 
 .developer-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 

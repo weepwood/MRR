@@ -1259,13 +1259,65 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 480px) {
   .location-bar {
     gap: var(--mrr-space-1);
   }
 
   .location-bar :deep(.el-input__prefix) {
     display: none;
+  }
+
+  .location-bar > .el-button-group :deep(.el-button) {
+    width: var(--mrr-control-height);
+    padding-inline: 0;
+  }
+
+  .location-bar > .el-button {
+    padding-inline: var(--mrr-space-2);
+  }
+
+  /* 带共同前缀的目录名要能读到后段，长文件名仍限制为两行。 */
+  .file-tile-name,
+  .entry-name span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+  }
+}
+
+@media (max-width: 360px) {
+  .location-bar > .el-button {
+    padding-inline: var(--mrr-space-1);
+  }
+
+  .location-bar :deep(.el-input__wrapper) {
+    padding-inline: var(--mrr-space-2);
+  }
+
+  .location-bar :deep(.el-input__inner) {
+    font-size: var(--mrr-font-size-xs);
+  }
+
+  .source-bar--extended .source-identity {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .source-bar--extended .source-identity :deep(.source-icon) {
+    display: none;
+  }
+
+  .source-bar--extended .source-identity :deep(.bucket-name) {
+    grid-column: 1;
+  }
+
+  .source-bar--extended .source-info {
+    grid-row: 1 / 3;
+    grid-column: 2;
   }
 
   .source-bar--extended .source-tools {

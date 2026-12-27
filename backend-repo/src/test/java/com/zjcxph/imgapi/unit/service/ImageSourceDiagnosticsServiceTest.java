@@ -32,13 +32,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class ImageSourceDiagnosticsServiceTest {
-    @Test
-    void directProbeDoesNotFollowRedirectOrReportRedirectAsAvailable() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {302, 204, 206, 200})
+    void directProbeRejectsRedirectAndPartialOrAbsentContent(int status) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger redirected = new AtomicInteger();
         server.createContext("/image", exchange -> {
-            exchange.getResponseHeaders().set("Location", "/target");
-            exchange.sendResponseHeaders(302, -1);
+            if (status == 302) exchange.getResponseHeaders().set("Location", "/target");
+            if (status == 200) exchange.getResponseHeaders().set("Content-Range", "bytes 0-1/20");
+            exchange.sendResponseHeaders(status, -1);
             exchange.close();
         });
         server.createContext("/target", exchange -> {
@@ -60,7 +62,9 @@ class ImageSourceDiagnosticsServiceTest {
             when(urls.buildPreferredImageUrl(scan)).thenReturn(url);
             when(urls.getEffectiveImageSource()).thenReturn("local");
             var service = new ImageSourceDiagnosticsService(scans, urls, mock(OssService.class), mapper, mock(ResolvedImageStorage.class));
-            Map<String, Object> report = service.diagnose(null, null, 1);
+            Map<String, Object> report;
+            try { report = service.diagnose(null, null, 1); }
+            finally { service.shutdown(); }
             assertThat(redirected.get()).isZero();
             assertThat(step(report, "LOCAL_SOURCE")).containsEntry("success", false);
             assertThat(step(report, "FINAL_SELECTION")).containsEntry("success", false);

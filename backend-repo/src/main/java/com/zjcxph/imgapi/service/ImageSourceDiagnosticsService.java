@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.service;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.mapper.ImageContentMapper;
+import com.zjcxph.imgapi.storage.ImageReadStream;
 import com.zjcxph.imgapi.storage.ResolvedImageStorage;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.ArchiveImageReadGuard;
@@ -265,9 +266,10 @@ public class ImageSourceDiagnosticsService {
                     .timeout(Duration.ofSeconds(5))
                     .method("HEAD", HttpRequest.BodyPublishers.noBody())
                     .build();
-            int status = httpClient.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+            var response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+            int status = response.statusCode();
             boolean serverReachable = status > 0;
-            boolean resourceAvailable = status >= 200 && status < 300;
+            boolean resourceAvailable = ImageReadStream.isFullHttpResponse(response);
             String error = resourceAvailable ? "" : switch (status) {
                 case 401, 403 -> "ACCESS_DENIED";
                 case 404, 410 -> "NOT_FOUND";

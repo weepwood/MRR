@@ -98,12 +98,7 @@ public class NginxArchiveImageSource implements ArchiveImageSource {
             try {
                 HttpResponse<InputStream> response = client.send(
                         request.build(), TimedHttpBody.handler(orDefault(sourceProperties.getNginxReadTimeout(), Duration.ofSeconds(60))));
-                if (response.statusCode() != 200) {
-                    response.body().close();
-                    throw new SourceHttpStatusException("Nginx", response.statusCode());
-                }
-                return ImageReadStream.withLength(response.body(),
-                        ImageReadStream.httpLength(response.headers()));
+                return ImageReadStream.fromFullResponse("Nginx", response);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new IOException("Nginx 图片读取被中断", exception);
@@ -128,8 +123,8 @@ public class NginxArchiveImageSource implements ArchiveImageSource {
                 if (response.statusCode() == 502 || response.statusCode() == 503 || response.statusCode() == 504) {
                     throw new SourceHttpStatusException("Nginx", response.statusCode());
                 }
-                if (response.statusCode() < 200 || response.statusCode() >= 300) return -1L;
-                return response.headers().firstValueAsLong("Content-Length").orElse(-1L);
+                return ImageReadStream.isFullHttpResponse(response)
+                        ? ImageReadStream.httpLength(response.headers()) : -1L;
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw new IOException("Nginx 图片大小查询被中断", exception);

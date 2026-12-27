@@ -29,7 +29,8 @@ SCOPES = {
     ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
-        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT",
+        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
+        "ScanImportProtectionPostgresqlIT,ScanImportCacheInvalidationPostgresqlIT",
     ),
     "migration-history": (
         "-Dtest=MigrationServiceImplTest,MigrationSummaryCacheTest,OssControllerTest,OssMigrationManagementControllerTest,"

@@ -1,12 +1,16 @@
 package com.zjcxph.imgapi.integration.service;
 
 import com.zjcxph.imgapi.common.AuthSession;
+import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.ClassificationMapper;
 import com.zjcxph.imgapi.security.MedicalAccess;
+import com.zjcxph.imgapi.service.ArchiveExportService;
 import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.service.ScanDataExchangeService;
+import com.zjcxph.imgapi.service.impl.ArchiveExportServiceImpl;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
+import com.zjcxph.imgapi.storage.ImageStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,8 +25,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -103,5 +110,58 @@ class ScanImportProtectionPostgresqlIT extends PostgresqlIntegrationTestSupport 
         assertRejected(image("5", "10"), "btype");
         classify(id);
         assertRejected(image("", "10", "732194,732194,,protected,page.jpg,0,10"), "folder/filename");
+    }
+
+    @Test
+    void missingSizeRemainsUnknownUntilVerifiedEvenWhenAnotherFieldChanges() throws Exception {
+        int id = seed();
+        db.update("update mr_scan set migration_status='migrated', file_size=null where id=?", id);
+        assertRejected(image("0", "10"), "filesize");
+        assertThat(scans.importScans(image("", ""), false).duplicateRows()).isOne();
+        db.update("update mr_scan set brxh='old', file_size=10 where id=?", id);
+        assertThat(scans.importScans(image("", ""), false).updatedRows()).isOne();
+        assertThat(db.queryForObject("select file_size from mr_scan where id=? and brxh is null",
+                Long.class, id)).isEqualTo(10L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"migration_status='migrating'", "migration_status='migrated'", "migration_status='verified'",
+            "migration_claim_id='synthetic-attempt'", "checksum_md5=md5('synthetic')", "oss_url='synthetic/key'", "migrated_at=now()"})
+    void migratedAndInFlightRowsKeepLengthIncludingBlankAndZero(String state) throws Exception {
+        int id = seed();
+        db.update("update mr_scan set " + state + " where id=?", id);
+        assertRejected(image("0", "11", "732195,732195,,protected,new.jpg,1,23"), "filesize");
+        assertRejected(image("0", "0"), "filesize");
+        assertThat(scans.importScans(image("0", ""), false).duplicateRows()).isOne();
+        assertThat(scans.importScans(image("0", "10"), false).duplicateRows()).isOne();
+        assertThat(db.queryForObject("select file_size from mr_scan where id=?", Long.class, id)).isEqualTo(10L);
+    }
+
+    @Test
+    void migrationAfterPreviewCannotBreakVerifiedZip() throws Exception {
+        int id = seed();
+        var file = image("0", "11");
+        assertThat(scans.importScans(file, true).updatedRows()).isOne();
+        db.update("""
+                update mr_scan set migration_status='migrated', migrated_at=now(), oss_url='fixture/page.jpg',
+                    checksum_md5=md5(decode(repeat('00',10),'hex')) where id=?
+                """, id);
+        assertThat(scans.importScans(file, false).canImport()).isFalse();
+        var item = new PathDO("protected", "page.jpg", null, "732194");
+        item.setScanId(id);
+        item.setFileSize(db.queryForObject("""
+                select file_size from mr_scan where id=? and migration_status='migrated'
+                and checksum_md5=md5(decode(repeat('00',10),'hex')) and oss_url='fixture/page.jpg'
+                """, Long.class, id));
+        assertThat(item.getFileSize()).isEqualTo(10L);
+        ImageStorage source = mock(ImageStorage.class);
+        when(source.open(any())).thenAnswer(call -> new ByteArrayInputStream(new byte[10]));
+        var bytes = new ByteArrayOutputStream();
+        new ArchiveExportServiceImpl(null, source)
+                .writeBatchZip(new ArchiveExportService.BatchZipExport(List.of(item)), bytes);
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertThat(zip.getNextEntry()).isNotNull();
+            assertThat(zip.readAllBytes()).containsExactly(new byte[10]);
+        }
     }
 }

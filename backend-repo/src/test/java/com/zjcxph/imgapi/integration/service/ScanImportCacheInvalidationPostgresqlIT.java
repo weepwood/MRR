@@ -366,6 +366,42 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
         assertThat(boxRecords.delete(id, edited.getEditVersion())).isFalse();
     }
 
+    @Test
+    void importWaitsForMigrationAndRejectsTheNewlyProtectedSize() throws Exception {
+        seedTwoLookups();
+        String csv = """
+                sjh,bah,brxh,folder,filename,btype,filesize
+                00000001,1,B1,F1,a.jpg,0,99
+                00000002,2,B2,F2,b.jpg,0,77
+                """;
+        assertThat(importScans(true, csv).updatedRows()).isEqualTo(2);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var pending = new TransactionTemplate(transactions).execute(status -> {
+                assertThat(jdbcTemplate.update("""
+                        update mr_scan set migration_status='migrated', file_size=11, migrated_at=now()
+                        where folder='F1' and filename='a.jpg'
+                        """)).isOne();
+                var submitted = worker.submit(() -> importScans(false, csv));
+                // 先确认第二个连接确实在等本事务，再放行迁移提交。
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (System.nanoTime() < deadline && !submitted.isDone()) {
+                    if (Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                            select exists(select from pg_locks where not granted
+                              and pg_backend_pid()=any(pg_blocking_pids(pid)))
+                            """, Boolean.class))) return submitted;
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                throw new AssertionError("导入没有等待迁移事务");
+            });
+            var result = pending.get(10, TimeUnit.SECONDS);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("field").containsExactly("filesize");
+        }
+        assertThat(jdbcTemplate.queryForList("select file_size from mr_scan order by filename", Long.class))
+                .containsExactly(11L, 20L);
+        assertThat(lookupCache().get("1:1")).isNotNull();
+    }
+
     private void seedTwoLookups() {
         assertThat(importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize

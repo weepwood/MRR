@@ -251,7 +251,7 @@ public class ScanDataExchangeService {
         int changed = jdbcTemplate.update("""
                 update mr_scan t
                 set brxh = s.brxh,
-                    file_size = s.file_size,
+                    file_size = coalesce(s.file_size, t.file_size),
                     archive_id = s.archive_id
                 from pg_temp.mrr_scan_import_stage s
                 where t.uploadflag <> 0
@@ -262,7 +262,7 @@ public class ScanDataExchangeService {
                   and (t.archive_id is null or t.archive_id = s.archive_id)
                   and (
                       t.brxh is distinct from s.brxh
-                      or t.file_size is distinct from s.file_size
+                      or (s.file_size is not null and t.file_size is distinct from s.file_size)
                       or t.archive_id is distinct from s.archive_id
                   )
                 """);
@@ -306,17 +306,24 @@ public class ScanDataExchangeService {
                     select s.source_row,
                            t.uploadflag is null or t.uploadflag = 0 as inactive,
                            s.btype is not null and t.btype is distinct from s.btype as type_conflict,
+                           s.file_size is not null and t.file_size is distinct from s.file_size
+                             and (coalesce(t.migration_status, 'not_migrated') not in
+                                     ('not_migrated', 'waiting_sjh', 'retry_wait', 'failed')
+                                  or t.migration_claim_id is not null or t.migrated_at is not null
+                                  or nullif(t.oss_url, '') is not null
+                                  or nullif(t.checksum_md5, '') is not null) as size_conflict,
                            t.sjh is not distinct from s.sjh
                              and t.bah is not distinct from s.bah
                              and t.brxh is not distinct from s.brxh
-                             and t.file_size is not distinct from s.file_size
+                             and (s.file_size is null or t.file_size is not distinct from s.file_size)
                              and t.archive_id = s.archive_id as unchanged
                     from pg_temp.mrr_scan_import_stage s
                     join mr_scan t on t.folder = s.folder and t.filename = s.filename
                     %s
                 )
                 select source_row, count(*) as matches, bool_or(inactive) as inactive,
-                       bool_or(type_conflict) as type_conflict, bool_and(unchanged) as unchanged
+                       bool_or(type_conflict) as type_conflict, bool_or(size_conflict) as size_conflict,
+                       bool_and(unchanged) as unchanged
                 from targets group by source_row order by source_row
                 """.formatted(lock), rs -> {
             int existing = 0;
@@ -331,6 +338,9 @@ public class ScanDataExchangeService {
                 } else {
                     if (rs.getBoolean("type_conflict")) {
                         errors.add(row, "btype", "已有影像类型不同，请留空保留原类型或通过正式分类流程更正", "");
+                    }
+                    if (rs.getBoolean("size_conflict")) {
+                        errors.add(row, "filesize", "迁移中或已有存储校验依据，文件大小不同，请核实来源后再导入", "");
                     }
                     if (rs.getBoolean("unchanged")) duplicates++;
                 }

@@ -152,8 +152,8 @@ const scanFields = [
   { name: 'brxh', description: '病人序号' },
   { name: 'folder', description: '原始图片目录，必填' },
   { name: 'filename', description: '图片文件名，必填' },
-  { name: 'btype', description: '图片类型 0～15，空值按 0 处理' },
-  { name: 'filesize', description: '文件字节数，不能为空单位文本' },
+  { name: 'btype', description: '图片类型 0～15。新增留空按 0 处理，已有记录留空保留原类型' },
+  { name: 'filesize', description: '文件字节数，已有记录留空保留原值。迁移中、已迁移或已有校验依据时不可改写' },
 ]
 
 watch(() => route.query.dataset, (value) => {
@@ -574,7 +574,7 @@ function today() {
             dataset="scan"
             :active="activeTab === 'scan'"
             title="扫描记录小批量导入"
-            description="系统按 folder 和 filename 定位文件，跳过完全重复的记录，按模板更新已有路径的字段，为新路径创建扫描记录并关联病案主档。浏览器仅支持小批量导入。全量迁移请使用分卷 CSV 和后端批量处理流程。"
+            description="系统按 folder 和 filename 定位文件，跳过完全重复的记录，已有路径的分类或受保护的文件大小冲突时整批退回。新路径创建扫描记录并关联病案主档。浏览器仅支持小批量导入。全量迁移请使用分卷 CSV 和后端批量处理流程。"
             :fields="scanFields"
             max-file-size="单文件不超过 50 MB"
           />

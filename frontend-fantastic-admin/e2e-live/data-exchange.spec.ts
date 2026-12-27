@@ -271,3 +271,33 @@ test('扫描批量下载验证真实 ZIP 内容、私有响应和只读拒绝', 
   }
   finally { await view.close() }
 })
+
+test('扫描导入保留已有分类并在类型冲突时退回整批', async ({ page, request }) => {
+  const token = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${token}` }
+  const url = `${apiPrefix}/api/v1/data-exchange/scan`
+  const file = (rows: string) => ({
+    name: 'synthetic-scan.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`sjh,bah,brxh,folder,filename,btype,filesize\n${rows}\n`),
+  })
+  const submit = async (rows: string) => {
+    const reply = await request.post(`${url}/import?dryRun=false`, { headers, multipart: { file: file(rows) } })
+    expect(reply.status()).toBe(200)
+    return (await reply.json()).data
+  }
+  const key = '732194,732194,,synthetic-protected,page.jpg'
+  expect(await submit(`${key},5,10`)).toMatchObject({ canImport: true, insertedRows: 1 })
+  expect(await submit(`${key},,`)).toMatchObject({ canImport: true, duplicateRows: 1, updatedRows: 0 })
+  const conflict = `${key},0,10\n732195,732195,,synthetic-protected,new.jpg,1,23`
+  await page.goto('/data-exchange?dataset=scan')
+  const panel = page.locator('#pane-scan .dataset-card').filter({ has: page.getByRole('heading', { name: '小批量导入', exact: true }) })
+  await panel.locator('input[type=file]').setInputFiles(file(conflict))
+  await panel.getByRole('button', { name: '校验文件', exact: true }).click()
+  await expect(panel.getByText(/已有影像类型不同/).first()).toBeVisible()
+  await expect(panel.getByRole('button', { name: '确认导入', exact: true })).toBeDisabled()
+  expect(await submit(conflict)).toMatchObject({ canImport: false, insertedRows: 0, updatedRows: 0, errorRows: 1 })
+  const exported = await request.get(`${url}/export/csv`, { headers, params: { folder: 'synthetic-protected' } })
+  expect(exported.status()).toBe(200)
+  expect((await exported.text()).trim().split(/\r?\n/).slice(1)).toEqual([`${key},5,10`])
+})

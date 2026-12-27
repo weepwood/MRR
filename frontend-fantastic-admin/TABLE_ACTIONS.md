@@ -11,7 +11,8 @@
 ```text
 src/components/MrrTableActions/
 ├── index.vue
-└── types.ts
+├── types.ts
+└── useTableDetailFocus.ts
 
 src/composables/useTableActionLayout.ts
 ```
@@ -107,6 +108,12 @@ interface MrrTableAction {
 - 省略号按钮只显示水平 `...` 图标，通过 `aria-label="更多操作"` 提供可访问名称，不额外常驻显示文字提示；
 - 不使用颜色作为唯一的状态表达；
 - 下拉菜单保持 teleport，避免被表格容器的 `overflow` 裁剪。
+
+## 键盘与详情焦点
+
+- 菜单项触发有效的 `select` 之前，组件先将焦点交还本行的“更多操作”，让 Element Plus 记录稳定的返回位置。加载中、禁用、已经移除或菜单退场时迟到的命令不触发选择。
+- 每行只有一个详情操作时，可按[日志管理](src/views/logs/index.vue)接入 [useTableDetailFocus](src/components/MrrTableActions/useTableDetailFocus.ts)。用稳定的记录键标记行操作组件，弹窗 `closed` 时调用 `restore`，会话失效时调用 `clear`。跨断点替换按钮后，仅当原行仍存在、仍可读取且用户未主动移到别处时才补充还焦。多操作行需要确定具体返回位置。
+- 详情展开在表格下方时，见[人工决策历史](src/views/data-relations/components/QualityCaseReview.vue)。直显操作在标题渲染后移交焦点，菜单操作等 `menu-closed` 及本次 DOM 更新完成。关闭菜单也可能源于取消，只有已选中的命令能触发页面操作。
 
 ## 推荐图标
 

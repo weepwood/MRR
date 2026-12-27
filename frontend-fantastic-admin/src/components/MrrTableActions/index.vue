@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MrrTableAction } from './types'
-import { computed, inject } from 'vue'
+import { computed, inject, useTemplateRef } from 'vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import { mrrDataTablePanelLoadingKey } from '../MrrDataTablePanel/context'
 import MrrTooltip from '../MrrTooltip/index.vue'
@@ -19,8 +19,10 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   select: [key: string]
+  menuClosed: []
 }>()
 
+const overflowTrigger = useTemplateRef<{ $el: HTMLButtonElement }>('overflowTrigger')
 const panelLoading = inject(mrrDataTablePanelLoadingKey, computed(() => false))
 
 const availableActions = computed(() => props.actions.filter((action) => {
@@ -50,17 +52,28 @@ function actionTooltip(action: MrrTableAction) {
   return action.disabled && action.disabledReason ? action.disabledReason : action.label
 }
 
-function handleAction(action: MrrTableAction) {
+function handleAction(action: MrrTableAction, trigger?: HTMLButtonElement) {
   if (panelLoading.value || action.disabled || action.loading) {
     return
   }
+  // 菜单项即将隐藏。让详情弹窗记录原行的按钮，关闭时由 Element Plus 还原焦点。
+  trigger?.focus({ preventScroll: true })
   emit('select', action.key)
 }
 
+// Element Plus 退场期间仍保留菜单节点。只接受本次展开期间发出的命令。
+let menuOpen = false
+function handleMenuChange(visible: boolean) {
+  if (menuOpen === visible) { return }
+  menuOpen = visible
+  if (!visible) { emit('menuClosed') }
+}
+
 function handleOverflowCommand(key: string) {
+  if (!menuOpen) { return }
   const action = overflowActions.value.find(item => item.key === key)
   if (action) {
-    handleAction(action)
+    handleAction(action, overflowTrigger.value?.$el)
   }
 }
 
@@ -117,8 +130,11 @@ defineExpose({ availableActions, inlineActions, overflowActions })
       :disabled="panelLoading"
       :hide-on-click="true"
       @command="handleOverflowCommand"
+      @visible-change="handleMenuChange"
+      @vue:unmounted="handleMenuChange(false)"
     >
       <el-button
+        ref="overflowTrigger"
         text
         circle
         :aria-label="moreLabel"
@@ -136,7 +152,7 @@ defineExpose({ availableActions, inlineActions, overflowActions })
             :key="action.key"
             :command="action.key"
             :disabled="panelLoading || action.disabled || action.loading"
-            :title="action.disabledReason || action.label"
+            :title="actionTooltip(action)"
             :data-menu-tone="action.tone || 'default'"
           >
             <FaIcon :name="action.icon" class="mrr-table-actions__menu-icon" />

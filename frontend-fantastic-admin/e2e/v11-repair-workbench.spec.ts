@@ -286,6 +286,85 @@ test('独立病案工作台可从菜单打开，且兼容旧数据治理入口',
   await expect(search).toBeVisible()
 })
 
+test('人工决策历史支持键盘查阅，窄屏菜单和行点击均只读取所选案件', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const base = '/api/v1/system/data-quality/case-reviews'
+  const reviews = ['102', '101'].map(id => ({
+    id,
+    entityType: 'mr_scan',
+    entityId: id,
+    checkCode: 'SCAN_ARCHIVE_LINK_MISSING_ESTIMATED',
+    issueId: id,
+    runId: '7',
+    status: 'CONFIRMED',
+    revision: 1,
+    actorId: '11',
+    updatedAt: '2026-12-01T00:00:00Z',
+  }))
+  const reads: string[] = []
+  await page.route(`**${base}**`, async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    expect(request.method()).toBe('GET')
+    const path = url.pathname.replace(/^\/proxy(?=\/api\/)/, '')
+    if (path === base) {
+      await route.fulfill({ json: { code: 200, data: { enabled: false, reviews } } })
+      return
+    }
+    const row = reviews.find(item => path === `${base}/${item.id}/events`)
+    if (!row) { throw new Error('查阅历史触发了意外请求') }
+    expect(url.searchParams.get('before')).toBe('0')
+    reads.push(row.id)
+    const event = { revision: 1, issueId: row.issueId, runId: '7', status: 'CONFIRMED', reason: 'CONFIRMED_EVIDENCE', actorId: '11', occurredAt: row.updatedAt }
+    await route.fulfill({ json: { code: 200, data: [event] } })
+  })
+
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '修复工单', exact: true }).click()
+  const panel = page.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '异常人工决策', exact: true }) })
+  const rows = panel.locator('.el-table__row')
+  const heading = panel.getByRole('heading', { name: /^案件 #/ })
+  await expect(rows).toHaveCount(2)
+  await rows.nth(1).getByRole('button', { name: '查看决策历史' }).press('Enter')
+  await expect(heading).toContainText('案件 #101')
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport()
+  await expect(panel.getByText(/样本 #101 · 操作者 #11/)).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(panel.getByRole('button', { name: '逐记录只读复验' })).toBeFocused()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const more = rows.first().getByRole('button', { name: '更多操作' })
+  const historyItem = page.getByRole('menuitem', { name: '查看决策历史' })
+  await more.press('Enter')
+  await expect(historyItem).toBeVisible()
+  await expect(historyItem).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(historyItem).toBeHidden()
+  await expect(more).toBeFocused()
+  await expect(heading).toContainText('案件 #101')
+  expect(reads).toEqual(['101'])
+
+  await page.keyboard.press('Enter')
+  // 不能用 locator.press 强制聚焦仍在退场的旧菜单项。
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await expect(historyItem).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(historyItem).toBeHidden()
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await expect(heading).toHaveText(/案件 #102/)
+  await expect(heading).toBeFocused()
+  await expect(panel.getByText(/样本 #102 · 操作者 #11/)).toBeVisible()
+  await expect(panel.getByText(/样本 #101 · 操作者 #11/)).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(panel.getByRole('button', { name: '逐记录只读复验' })).toBeFocused()
+
+  await rows.nth(1).getByText('101', { exact: true }).first().click()
+  await expect(panel.getByText(/样本 #101 · 操作者 #11/)).toBeVisible()
+  expect(reads).toEqual(['101', '102', '101'])
+})
+
 test('异常人工决策明确确认并保留独立历史，不改变修复工单', async ({ page }) => {
   const issue = { id: 2, check_code: 'SCAN_ARCHIVE_LINK_MISSING_ESTIMATED', check_name: '合成缺失关联', severity: 'WARNING', entity_type: 'mr_scan', entity_id: '3', detail: '合成样本' }
   let review: Record<string, unknown> | null = null

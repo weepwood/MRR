@@ -16,6 +16,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrWorkspaceSwitch from '@/components/MrrWorkspaceSwitch/index.vue'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
@@ -62,6 +63,7 @@ let disposed = false
 function sessionIsCurrent() {
   return !disposed && canRead.value
 }
+const detailFocus = useTableDetailFocus(detailVisible, sessionIsCurrent)
 function recordId(row: ScanRecord): string | number | undefined {
   const value: unknown = row.id
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) { return value }
@@ -259,6 +261,7 @@ function jumpToPage(target: number) {
 onMounted(() => loadData())
 onBeforeUnmount(() => { disposed = true; version++; pendingRead?.abort() })
 function clearProtectedResults() {
+  detailFocus.clear()
   clearSelectedRows()
   clearResults()
   currentRecord.value = null
@@ -522,6 +525,7 @@ function typeLabel(value?: number | string | null) {
         >
           <template #default="{ row }">
             <MrrTableActions
+              :key="row.id"
               :actions="recordActions"
               :max-inline="recordMaxInlineActions"
               @select="handleRecordAction($event, row)"
@@ -550,7 +554,7 @@ function typeLabel(value?: number | string | null) {
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="记录详情" width="720px" :footer="false" :destroy-on-close="false" :close-on-click-overlay="false">
+    <MrrDialog v-model="detailVisible" align-center title="记录详情" width="720px" :footer="false" :destroy-on-close="false" :close-on-click-overlay="false" @closed="detailFocus.restore">
       <el-descriptions v-if="currentRecord" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>
         <el-descriptions-item label="病案号">
           {{ currentRecord.bah || '-' }}

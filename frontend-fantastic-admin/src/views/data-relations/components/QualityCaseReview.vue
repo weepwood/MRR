@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { QualityRecheck, QualityReview, ReviewAction, ReviewContext, ReviewEvent } from '@/api/modules/quality-case-review'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type { MrrTableAction } from '@/components/MrrTableActions/types'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { decideQualityReview, getQualityReview, getQualityReviewEvents, listQualityReviews, recheckQualityReview } from '@/api/modules/quality-case-review'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
+import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { formatDateTime } from '@/utils/display-format'
 import { hasPermission } from '@/utils/session'
@@ -18,6 +21,16 @@ const rows = ref<QualityReview[]>([])
 const selected = ref<QualityReview>()
 const events = ref<ReviewEvent[]>([])
 const busy = ref(false)
+const historyHeading = useTemplateRef<HTMLElement>('historyHeading')
+const { maxInlineActions, actionColumnWidth } = useTableActionLayout(1, 1)
+const historyActions = computed<MrrTableAction[]>(() => [{
+  key: 'history',
+  label: '查看决策历史',
+  icon: 'i-lucide:history',
+  tone: 'primary',
+  disabled: busy.value,
+  disabledReason: '正在处理，请稍候',
+}])
 const observation = ref<QualityRecheck>()
 const failed = ref(false)
 const more = ref(false)
@@ -32,10 +45,12 @@ const recheckLabels: Record<string, string> = {
   EVIDENCE_UNAVAILABLE: '原样本证据不可用',
 }
 const actionLabels: Record<ReviewAction, string> = { CONFIRM: '确认异常', IGNORE: '暂缓处理', REOPEN: '重新打开' }
+let pendingFocus: string | undefined
 let generation = 0
 let controller: AbortController | undefined
 
 function reset() {
+  pendingFocus = undefined
   generation++
   controller?.abort()
   controller = undefined
@@ -103,6 +118,21 @@ async function history(row: QualityReview, append = false) {
     if (generation === current) { busy.value = false }
   }
 }
+function viewHistory(row: QualityReview) {
+  void history(row)
+  pendingFocus = row.id
+  if (maxInlineActions.value > 0) { focusHistory(row) }
+}
+
+// 窄屏等待菜单释放键盘焦点。取消菜单或另一行关闭时不移动焦点。
+function focusHistory(row: QualityReview) {
+  if (pendingFocus !== row.id) { return }
+  pendingFocus = undefined
+  void nextTick(() => {
+    if (selected.value?.id === row.id) { historyHeading.value?.focus() }
+  })
+}
+
 async function recheck() {
   const row = selected.value
   if (!row || busy.value || !allowed.value) { return }
@@ -191,6 +221,17 @@ onBeforeUnmount(reset)
           </template>
         </el-table-column>
         <el-table-column prop="issueId" label="样本 ID" min-width="110" />
+        <el-table-column label="操作" :width="actionColumnWidth" fixed="right" align="center">
+          <template #default="{ row }">
+            <MrrTableActions
+              :key="row.id"
+              :actions="historyActions"
+              :max-inline="maxInlineActions"
+              @select="viewHistory(row as QualityReview)"
+              @menu-closed="focusHistory(row as QualityReview)"
+            />
+          </template>
+        </el-table-column>
       </el-table>
       <AppEmpty v-else-if="!busy && !failed" description="暂无人工决策历史" />
       <el-button v-if="more" :disabled="busy" @click="load(true)">
@@ -198,7 +239,9 @@ onBeforeUnmount(reset)
       </el-button>
     </template>
     <section v-if="selected">
-      <h4>案件 #{{ selected.id }} · {{ labels[selected.status] ?? selected.status }} · 版本 {{ selected.revision }}</h4>
+      <h4 ref="historyHeading" tabindex="-1" class="mrr-focus-surface">
+        案件 #{{ selected.id }} · {{ labels[selected.status] ?? selected.status }} · 版本 {{ selected.revision }}
+      </h4>
       <el-button :disabled="busy" @click="recheck">
         逐记录只读复验
       </el-button>

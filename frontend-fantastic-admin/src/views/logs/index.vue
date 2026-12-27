@@ -19,6 +19,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useInitialTableLayout } from '@/composables/useInitialTableLayout'
@@ -93,6 +94,7 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const detailTarget = ref<LogRecord | null>(null)
 const canReadLogs = computed(() => userStore.isSessionVerified && checkSessionPermission(userStore.profile.roleCode, userStore.permissions, 'log:read'))
+const detailFocus = useTableDetailFocus(detailVisible, () => canReadLogs.value && route.path === '/logs')
 let detailGeneration = 0
 let detailController: AbortController | undefined
 const error = ref('')
@@ -259,6 +261,7 @@ function clearDetail() {
 }
 
 function closeDetail() {
+  detailFocus.clear()
   detailVisible.value = false
   clearDetail()
 }
@@ -448,6 +451,7 @@ function methodTagType(method: string) {
         >
           <template #default="{ row }">
             <MrrTableActions
+              :key="row.id"
               :actions="logActions"
               :max-inline="logMaxInlineActions"
               @select="handleLogAction($event, row)"
@@ -461,7 +465,7 @@ function methodTagType(method: string) {
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" sizing="detail" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false">
+    <MrrDialog v-model="detailVisible" align-center title="接口访问审计详情" sizing="detail" width="min(900px, 92vw)" class="log-detail" :destroy-on-close="false" :footer="false" @closed="detailFocus.restore">
       <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 10" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>

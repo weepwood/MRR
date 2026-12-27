@@ -23,8 +23,16 @@ const stubs = {
   },
   'el-dropdown': {
     props: ['disabled'],
-    emits: ['command'],
-    template: '<div class="dropdown-stub" :data-disabled="disabled"><slot /><slot name="dropdown" /><button class="simulate-command" @click="$emit(\'command\', \'reset\')" /></div>',
+    emits: ['command', 'visible-change'],
+    template: `
+      <div class="dropdown-stub" :data-disabled="disabled">
+        <slot />
+        <slot name="dropdown" />
+        <button class="simulate-open" @click="$emit('visible-change', true)" />
+        <button class="simulate-close" @click="$emit('visible-change', false)" />
+        <button class="simulate-command" @click="$emit('command', 'reset')" />
+      </div>
+    `,
   },
   'el-dropdown-menu': {
     template: '<div class="dropdown-menu-stub"><slot /></div>',
@@ -159,6 +167,16 @@ describe('mrrTableActions', () => {
     expect(wrapper.emitted('select')).toBeUndefined()
   })
 
+  it('更多操作只在禁用时显示原因，恢复后显示操作名', async () => {
+    const action = { ...actions[1], disabledReason: '正在处理，请稍候' }
+    const wrapper = mountActions({ maxInline: 0, actions: [{ ...action, disabled: true }] })
+    const item = () => wrapper.get('[data-command="reset"]')
+    expect(item().attributes('title')).toBe('正在处理，请稍候')
+    await wrapper.setProps({ actions: [{ ...action, disabled: false }] })
+    expect(item().attributes('disabled')).toBeUndefined()
+    expect(item().attributes('title')).toBe('重置密码')
+  })
+
   it('没有可用操作时不渲染空操作组', () => {
     const wrapper = mountActions({
       actions: [{ key: 'hidden', label: '隐藏', icon: 'i-lucide:eye-off', visible: false }],
@@ -166,9 +184,52 @@ describe('mrrTableActions', () => {
     expect(wrapper.find('.mrr-table-actions').exists()).toBe(false)
   })
 
+  it('菜单命令交给页面前先聚焦原行入口，禁用或已移除的命令不抢焦点', async () => {
+    const active: Array<Element | null> = []
+    const wrapper = mountActions({ onSelect: () => active.push(document.activeElement) })
+    const root = wrapper.element.parentElement!
+    document.body.appendChild(root)
+    try {
+      await wrapper.get('.simulate-open').trigger('click')
+      const command = wrapper.get('.simulate-command')
+      const more = wrapper.get('[aria-label="更多操作"]')
+      const invoke = async () => {
+        (command.element as HTMLButtonElement).focus()
+        await command.trigger('click')
+      }
+      await invoke()
+      expect(active).toHaveLength(1)
+      expect(active[0]).toBe(more.element)
+      await wrapper.setProps({ actions: actions.map(item => ({ ...item, disabled: true })) })
+      await invoke()
+      expect(document.activeElement).toBe(command.element)
+      await wrapper.setProps({ actions: actions.filter(item => item.key !== 'reset') })
+      await invoke()
+      expect(document.activeElement).toBe(command.element)
+      expect(wrapper.emitted('select')).toEqual([['reset']])
+    }
+    finally {
+      wrapper.unmount()
+      root.remove()
+    }
+  })
+
+  it('关闭动画中的旧菜单不能继续执行命令，重新打开后才允许选择', async () => {
+    const wrapper = mountActions()
+    await wrapper.get('.simulate-open').trigger('click')
+    await wrapper.get('.simulate-close').trigger('click')
+    expect(wrapper.emitted('menuClosed')).toHaveLength(1)
+    await wrapper.get('.simulate-command').trigger('click')
+    expect(wrapper.emitted('select')).toBeUndefined()
+    await wrapper.get('.simulate-open').trigger('click')
+    await wrapper.get('.simulate-command').trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['reset']])
+  })
+
   it('父面板刷新时禁用行内和传送菜单操作，并阻止菜单命令', async () => {
     const panelLoading = ref(false)
     const wrapper = mountActions({}, panelLoading)
+    await wrapper.get('.simulate-open').trigger('click')
     panelLoading.value = true
     await wrapper.vm.$nextTick()
 

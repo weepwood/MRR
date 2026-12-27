@@ -19,6 +19,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
+import { useTableDetailFocus } from '@/components/MrrTableActions/useTableDetailFocus'
 import MrrUserSearchSelect from '@/components/MrrUserSearchSelect/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
@@ -37,6 +38,7 @@ defineOptions({ name: 'ImageAuditPage' })
 const userStore = useUserStore()
 const canReadAudit = computed(() => userStore.isSessionVerified && checkSessionPermission(userStore.profile.roleCode, userStore.permissions, 'log:read'))
 const detailVisible = ref(false)
+const detailFocus = useTableDetailFocus(detailVisible, () => canReadAudit.value)
 const detailLoading = ref(false)
 const detailError = ref('')
 const detailTarget = ref<LogRecord | null>(null)
@@ -222,6 +224,7 @@ function cancelExport() {
 onDeactivated(cancelExport)
 
 function resetAuditSession() {
+  detailFocus.clear()
   submittedFilters.value = {}
   appliedAdvanced.value = null
   analyticsGeneration++
@@ -451,6 +454,7 @@ onMounted(loadData)
         <el-table-column label="操作" :width="detailActionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">
             <MrrTableActions
+              :key="row.id"
               :actions="detailActions"
               :max-inline="detailMaxInlineActions"
               @select="handleDetailAction($event, row)"
@@ -463,7 +467,7 @@ onMounted(loadData)
       </template>
     </MrrDataTablePanel>
 
-    <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false">
+    <MrrDialog v-model="detailVisible" align-center title="审计详情" sizing="detail" width="min(820px, 92vw)" class="audit-detail" :destroy-on-close="false" :footer="false" @closed="detailFocus.restore">
       <AppLoading v-if="detailLoading" :cols="isNarrowScreen ? 1 : 2" :rows="isNarrowScreen ? 6 : 8" />
       <AppError v-else-if="detailError" :message="detailError" @retry="retryDetail" />
       <el-descriptions v-else-if="currentLog" direction="vertical" class="mrr-detail-descriptions" :column="isNarrowScreen ? 1 : 2" border>

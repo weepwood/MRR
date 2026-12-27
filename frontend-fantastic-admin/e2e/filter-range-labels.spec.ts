@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { settleGeometry } from './helpers/settled-geometry'
 
 async function openFilters(page: Page, path: string) {
   await isolateLocalVisualSettings(page)
@@ -120,3 +121,36 @@ test('统计明细切换排序后保留字段名，窄屏完整显示较长选�
   await label.click()
   await expect(sort).toBeFocused()
 })
+
+for (const path of ['/statistics-archives', '/logs']) {
+  test(`${path} 小屏键盘经过日期两端时不被面板挡住，支持主动展开和取消`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await openFilters(page, path)
+    const input = page.locator('.el-date-editor .el-range-input')
+    const popup = page.locator('.el-picker__popper:visible')
+    // 等待路由和控件就绪，从实际上一字段按 Tab 进入日期范围。
+    const previous = page.locator(path === '/logs' ? '#logs-keyword' : '#statistics-list-type')
+    await expect(previous).toBeVisible()
+    await expect(input.first()).toBeVisible()
+    await settleGeometry(page.locator('body'))
+    await previous.press('Tab')
+    await expect(input.first()).toBeFocused()
+    await settleGeometry(page.locator('body'))
+    await expect(popup).toBeHidden({ timeout: 2000 })
+    await page.keyboard.press('Tab')
+    await expect(input.last()).toBeFocused()
+    await settleGeometry(page.locator('body'))
+    await expect(popup).toBeHidden({ timeout: 2000 })
+    await page.keyboard.press('Enter')
+    await expect(popup).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(popup).toBeHidden()
+    await expect(input.last()).toBeFocused()
+    await expect(input.first()).toHaveValue('')
+    await expect(input.last()).toHaveValue('')
+    await input.first().click()
+    await expect(popup).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(popup).toBeHidden()
+  })
+}

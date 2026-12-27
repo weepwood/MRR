@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMediaQuery } from '@vueuse/core'
 import { useId } from 'vue'
 import { rangePickerPopperOptions } from '@/ui/provider/picker-options'
 
@@ -8,6 +9,8 @@ defineProps<{
   hint?: string
 }>()
 const range = defineModel<string[] | null>({ required: true })
+// 面板在窄屏或横屏小窗口会覆盖输入框。Tab 只移动焦点，仍可用 Enter、方向键或点击打开。
+const compact = useMediaQuery('(max-width: 760px), (max-height: 480px)')
 const base = useId()
 const startId = `${base}-start`
 const endId = `${base}-end`
@@ -21,6 +24,7 @@ const dateTimeFormat = 'YYYY-MM-DD HH:mm:ss'
     :class="withTime ? { 'has-time-range': range?.length === 2 } : 'mrr-filter-field--range'"
     :type="withTime ? 'datetimerange' : 'daterange'"
     :popper-options="rangePickerPopperOptions"
+    :automatic-dropdown="!compact"
     :format="withTime ? dateTimeFormat : 'YYYY-MM-DD'"
     :value-format="withTime ? dateTimeFormat : 'YYYY-MM-DD'"
     :start-placeholder="withTime ? '开始时间' : '开始日期'"

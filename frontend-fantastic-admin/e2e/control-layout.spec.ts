@@ -147,7 +147,7 @@ for (const path of ['/logs', '/statistics-detail']) {
   })
 }
 
-for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }]) {
+for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }, { width: 844, height: 390 }]) {
   test(`${viewport.width}×${viewport.height} 日期时间嵌套面板可见且能确认`, async ({ page }) => {
     await prepare(page, viewport.width)
     await page.setViewportSize(viewport)
@@ -155,22 +155,29 @@ for (const viewport of [{ width: 375, height: 480 }, { width: 320, height: 550 }
     const editor = page.locator('.el-date-editor')
     await editor.click()
     const popup = page.locator('.el-picker__popper:visible')
+    await expect(popup).toBeInViewport({ ratio: 0.99, timeout: 3000 })
     await popup.locator('.is-left td.available:not(.prev-month):not(.next-month)').nth(3).click()
     await popup.locator('.is-right td.available:not(.prev-month):not(.next-month)').nth(7).click()
-    const endTime = popup.locator('.el-date-range-picker__editors-wrap.is-right input').nth(1)
-    await endTime.click()
-    const timePanel = popup.locator('.el-time-panel:visible')
-    await expect(timePanel).toBeVisible()
-    await expect.poll(() => timePanel.evaluate((element) => {
-      const rect = element.getBoundingClientRect()
-      const parent = element.closest('.el-date-range-picker')!.getBoundingClientRect()
-      return rect.left >= parent.left - 1 && rect.right <= parent.right + 1 && rect.top >= -1 && rect.bottom <= innerHeight + 1
-    })).toBe(true)
-    await endTime.fill('13:45:30')
-    await timePanel.getByRole('button', { name: '确定', exact: true }).click()
-    await expect(timePanel).toBeHidden()
+    for (const [index, time] of ['09:15:07', '13:45:30'].entries()) {
+      const field = popup.locator('.el-date-range-picker__editors-wrap').nth(index).locator('input').nth(1)
+      await field.click()
+      const timePanel = popup.locator('.el-time-panel:visible')
+      await expect(timePanel).toBeVisible()
+      await expect.poll(() => timePanel.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const parent = element.closest('.el-date-range-picker')!.getBoundingClientRect()
+        return rect.left >= parent.left - 1 && rect.right <= parent.right + 1
+          && rect.top >= Math.max(-1, parent.top - 1) && rect.bottom <= Math.min(innerHeight + 1, parent.bottom + 1)
+      }), { timeout: 3000, message: `${index ? '结束' : '开始'}时间选择器应在日期面板内` }).toBe(true)
+      const confirm = timePanel.getByRole('button', { name: '确定', exact: true })
+      await expect(confirm).toBeInViewport({ ratio: 0.99 })
+      await field.fill(time)
+      await confirm.click()
+      await expect(timePanel).toBeHidden()
+    }
     await popup.locator('.el-picker-panel__footer').getByRole('button', { name: '确定', exact: true }).click()
     await expect(popup).toBeHidden()
+    await expect(editor.locator('.el-range-input').first()).toHaveValue(/09:15:07/)
     await expect(editor.locator('.el-range-input').nth(1)).toHaveValue(/13:45:30/)
   })
 }

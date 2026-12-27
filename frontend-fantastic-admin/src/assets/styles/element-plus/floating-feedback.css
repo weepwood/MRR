@@ -81,11 +81,45 @@ body .el-notification {
   box-shadow: var(--mrr-shadow-lg);
 }
 
+/* 双月面板带年份快捷项时宽 756px，横屏小窗口还需为时间选择与确认留出滚动空间。 */
+body .el-date-range-picker {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+/* 时间面板宽于输入框，从右侧对齐，避免结束时间的确认按钮被截掉。 */
+body .el-date-range-picker .el-time-panel {
+  right: 0;
+  left: auto;
+}
+
 @media (max-width: 760px) {
-  body .el-date-range-picker {
-    max-width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
+  body .el-date-range-picker .el-picker-panel__sidebar {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+    width: auto;
+    padding: var(--mrr-space-1);
+    border-right: 0;
+    border-bottom: 1px solid var(--mrr-border);
+  }
+
+  body .el-date-range-picker .el-picker-panel__shortcut {
+    min-height: var(--mrr-control-height);
+    padding: 0;
+    text-align: center;
+    border-radius: var(--mrr-radius-sm);
+  }
+
+  body .el-date-range-picker .el-picker-panel__shortcut:hover,
+  body .el-date-range-picker .el-picker-panel__shortcut:focus-visible {
+    color: var(--mrr-tone-primary-ink);
+    background: var(--mrr-tone-primary-soft);
+  }
+
+  body .el-date-range-picker .el-picker-panel__sidebar + .el-picker-panel__body {
+    margin-left: 0;
   }
 
   body .el-date-range-picker .el-picker-panel__body {
@@ -118,11 +152,6 @@ body .el-notification {
     display: block;
     min-width: 0;
     padding: 0;
-  }
-
-  body .el-date-range-picker .el-time-panel {
-    right: 0;
-    left: auto;
   }
 }
 

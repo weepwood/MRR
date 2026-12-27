@@ -421,11 +421,27 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 三个长标签在窄屏需紧凑排布，避免页头右上角的视图切换挤出卡片。 */
+/* 首项保留一行，计数项至少留出七个汉字，避免明细合计变化时挤断名称。 */
 @media (max-width: 600px) {
   .detail-view-switch :deep(.el-segmented__item) {
-    padding-inline: 0.5em;
+    padding-inline: var(--mrr-space-1);
     font-size: var(--mrr-font-size-xs);
+  }
+
+  .detail-view-switch.el-segmented :deep(.el-segmented__item:first-of-type) {
+    flex-shrink: 0;
+  }
+
+  .detail-view-switch.el-segmented :deep(.el-segmented__item:not(:first-of-type)) {
+    min-width: calc(7em + 2 * var(--mrr-space-1));
+  }
+
+  .detail-view-switch :deep(.el-segmented__item-label) {
+    line-height: var(--mrr-line-height-label);
+    line-break: strict;
+    word-break: normal;
+    overflow-wrap: normal;
+    white-space: normal;
   }
 }
 

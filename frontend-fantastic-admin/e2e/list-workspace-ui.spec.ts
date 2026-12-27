@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { expectSegmentLabels, settleGeometry } from './helpers/settled-geometry'
 
 const patient = { id: 92001, editVersion: 'a'.repeat(64), bah: '00004217', name: '合成患者甲', department: '示例科室', bingqu: '示例病区', chuangwei: 'A-08', ruyuan: '2026-01-08', admissiontime: '2026-01-08 08:30:00' }
 const record = { id: 92002, bah: '00004217', sjh: '00000608', boxNo: 'BOX-DEMO-01', expectedBoxNo: 'BOX-DEMO-02', status: 'MISPLACED', remark: '合成记录：核对实际箱号', updatedAt: '2026-01-08T09:15:00' }
@@ -119,6 +120,57 @@ test('患者筛选只作用于患者列表，保留 Enter、重置和病案号',
   for (const item of await page.locator('.detail-view-switch .el-segmented__item').all()) {
     await expect(item).toBeInViewport({ ratio: 0.99 })
   }
+})
+
+test('患者分析切换保留完整名称和八位计数，键盘切换后显示当前明细合计', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { enableMotion: false },
+    layout: { enableMobileAdaptation: true },
+  })))
+  await page.route('**/api/v1/patients/analytics/summary**', route => route.fulfill({ json: {
+    code: 200,
+    data: { totalRecords: 90000000, totalArchives: 91000000, yearArchives: 5, missingIdCardRecords: 12345678, confirmedMultiRecordGroups: 12345678, suspectedMultiRecordGroups: 1 },
+  } }))
+  await page.goto('/patients')
+  const views = page.getByRole('radiogroup', { name: '患者分析视图' })
+  const captions = views.locator('.el-segmented__item-label')
+  const check = async (width: number, missing: number, multi: number) => {
+    await expectSegmentLabels(views, width, ['患者表格', `身份证为空记录（${missing}）`, `多病案号分组（${multi}）`])
+    await settleGeometry(views)
+    const lines = await captions.evaluateAll(labels => labels.map((label) => {
+      const words = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+      const line = document.createRange()
+      const rows = new Map<number, string>()
+      for (let node = words.nextNode(); node; node = words.nextNode()) {
+        const text = node.textContent ?? ''
+        for (let i = 0; i < text.length; i++) {
+          line.setStart(node, i)
+          line.setEnd(node, i + 1)
+          const top = line.getBoundingClientRect().top
+          rows.set(top, (rows.get(top) ?? '') + text[i])
+        }
+      }
+      return [...rows.values()]
+    }))
+    expect(lines[0]).toEqual(['患者表格'])
+    const layouts = (name: string, count: number) => [[name, `（${count}）`], [`${name}（${count}）`]]
+    expect(layouts('身份证为空记录', missing)).toContainEqual(lines[1])
+    expect(layouts('多病案号分组', multi)).toContainEqual(lines[2])
+    await expect(views).toBeInViewport({ ratio: 0.99 })
+  }
+  for (const width of [1440, 1024, 760, 600, 390, 375, 360, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.locator('body')).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
+    await check(width, 12345678, 12345679)
+  }
+  await views.getByRole('radio', { name: '患者表格' }).press('ArrowRight')
+  const missing = views.getByRole('radio', { name: /身份证为空记录/ })
+  await expect(missing).toBeChecked()
+  await check(320, 1, 12345679)
+  await missing.press('ArrowRight')
+  await expect(views.getByRole('radio', { name: /多病案号分组/ })).toBeChecked()
+  await check(320, 12345678, 2)
 })
 
 test('患者汇总失败时，列表可见且指标不显示假零', async ({ page }) => {

@@ -93,9 +93,9 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"issue", "check_result"})
-    void ignoredQualityWriteRollsBackTheEntireRuleAndAllowsRetry(String target) throws Exception {
-        String marker = "synthetic-ignored-" + target;
+    @org.junit.jupiter.params.provider.CsvSource({"issue,3", "check_result,3", "check_result,0"})
+    void ignoredQualityWriteRollsBackTheEntireRuleAndAllowsRetry(String target, long count) throws Exception {
+        String marker = "synthetic-ignored-" + target + "-" + count;
         String table = "app.mrr_data_quality_" + target;
         var metrics = new SimpleMeterRegistry();
         try (var connection = jdbc.getDataSource().getConnection()) {
@@ -104,7 +104,7 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
             ReflectionTestUtils.setField(service, "sampleLimit", 2);
             ReflectionTestUtils.setField(service, "retentionDays", 90);
             ReflectionTestUtils.setField(service, "checks", List.of(check(
-                    "SYNTHETIC_DROP", "synthetic", "WARNING", "SELECT 3::bigint",
+                    "SYNTHETIC_DROP", "synthetic", "WARNING", "SELECT " + count + "::bigint",
                     "SELECT 'mr_scan' AS entity_type, n::text AS entity_id, NULL::text AS bah, NULL::text AS sjh, "
                             + "'synthetic' AS detail FROM generate_series(1,3) n ORDER BY n")));
             isolated.execute("""
@@ -136,8 +136,8 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
             assertThat(isolated.queryForMap("""
                     SELECT r.status,c.issue_count,c.sampled_count FROM app.mrr_data_quality_run r
                     JOIN app.mrr_data_quality_check_result c ON c.run_id=r.id WHERE r.triggered_by=?
-                    """, marker)).containsEntry("status","SUCCESS").containsEntry("issue_count",3L)
-                    .containsEntry("sampled_count",2);
+                    """, marker)).containsEntry("status","SUCCESS").containsEntry("issue_count",count)
+                    .containsEntry("sampled_count",count == 0 ? 0 : 2);
             assertThat(connection.getAutoCommit()).isTrue();
         } finally {
             metrics.close();

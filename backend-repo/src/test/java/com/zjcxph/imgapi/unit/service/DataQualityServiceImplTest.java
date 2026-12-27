@@ -250,6 +250,23 @@ class DataQualityServiceImplTest {
     }
 
     @Test
+    void oversizedSampleResultIsRejectedBeforeBuildingTheWriteStatement() {
+        stubAdmission();
+        stubActive();
+        when(jdbcTemplate.query(anyString(), any(PreparedStatementSetter.class),
+                org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.ResultSetExtractor<Long>>any())).thenReturn(1001L);
+        // 模拟查询层没有遵守 LIMIT，持久化边界仍须独立拒绝。
+        when(jdbcTemplate.query(contains(" LIMIT ?"), any(PreparedStatementSetter.class),
+                org.mockito.ArgumentMatchers.<RowMapper<Map<String, Object>>>any()))
+                .thenReturn(java.util.Collections.nCopies(1001, Map.of("entity_id", "1")));
+
+        assertThatThrownBy(() -> service.runChecks("synthetic-over-limit"))
+                .hasRootCauseMessage("异常样本超过持久化上限");
+        verify(jdbcTemplate).update(contains("WHERE id = ? AND status IN"), any(PreparedStatementSetter.class));
+        assertThat(meterRegistry.get("mrr.data.quality.running").gauge().value()).isZero();
+    }
+
+    @Test
     void sampleUsesBoundedStatementAndLeavesSharedTemplateUnchanged() throws Exception {
         ReflectionTestUtils.setField(service, "sampleLimit", 5000);
         stubAdmission();

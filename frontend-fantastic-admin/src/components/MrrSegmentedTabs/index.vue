@@ -18,6 +18,7 @@ function selectedTab(track: HTMLElement) {
 }
 
 const { refresh } = useSlidingIndicator(() => tabList.value, selectedTab)
+let alignedLeft = 0
 
 // 分段样式使用原生横向滚动，不使用 Element Plus 的轨道位移。
 // 仅修正页签栏自身，不让粘性标题带着整页或抽屉上下跳动。
@@ -33,10 +34,22 @@ function revealSelection() {
   const end = item.right - bounds.right + inset
   if (start < 0) { wrap.scrollLeft += start }
   else if (end > 0) { wrap.scrollLeft += end }
+  alignedLeft = wrap.scrollLeft
   measure()
 }
 
-useResizeObserver([viewport, tabList], revealSelection)
+useResizeObserver([viewport, tabList], () => {
+  const wrap = viewport.value
+  if (!wrap?.clientWidth) { return }
+  // 窗口变宽会由浏览器收窄可滚范围。除此以外的位置变化来自手动浏览，
+  // 后续尺寸通知只更新边缘提示，等用户选中另一项再接管滚动。
+  const limit = Math.max(0, wrap.scrollWidth - wrap.clientWidth)
+  if (Math.abs(wrap.scrollLeft - Math.min(alignedLeft, limit)) > 1) {
+    measure()
+    return
+  }
+  revealSelection()
+})
 watch(model, () => {
   refresh(true)
   void nextTick(revealSelection)

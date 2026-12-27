@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { trackResizeErrors } from './helpers/resize-errors'
+import { settleGeometry } from './helpers/settled-geometry'
 
 for (const { path, selector } of [
   { path: '/auth-test', selector: '.test-tabs' },
@@ -118,6 +119,25 @@ for (const path of ['/operations-center', '/data-relations']) {
     await expect(strip).toHaveAttribute('data-mask-start', 'true')
     await expect(strip).toHaveAttribute('data-mask-end', 'true')
     await expect(first).toHaveAttribute('aria-selected', 'true')
+
+    // 稳定触发手势之后的宽度变化，模拟侧栏过渡的最后一帧。
+    await settleGeometry(page.locator('body'))
+    const before = await viewport.evaluate((el) => {
+      el.scrollLeft = Math.round((el.scrollWidth - el.clientWidth) / 3)
+      return { width: el.clientWidth, left: el.scrollLeft }
+    })
+    expect(before.left).toBeGreaterThan(0)
+    await page.setViewportSize({ width: 330, height: 780 })
+    await expect.poll(() => viewport.evaluate(el => el.clientWidth)).toBeLessThan(before.width)
+    await settleGeometry(page.locator('body'))
+    expect(await viewport.evaluate(el => el.scrollLeft)).toBe(before.left)
+    await expect(strip).toHaveAttribute('data-mask-start', 'true')
+    await expect(strip).toHaveAttribute('data-mask-end', 'true')
+    await first.press('End')
+    await expect(last).toBeFocused()
+    await expect(last).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(visible).toBe(true)
+    await expect(strip).toHaveAttribute('data-mask-end', 'false')
     expect(errors).toEqual([])
   })
 }

@@ -2,12 +2,15 @@
 import type { PatientRecord } from '@/api/modules/patients'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getPatients } from '@/api/modules/patients'
+import { requirePageResult } from '@/api/page-result'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { focusRetryResult } from '@/components/AppError/focus'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
@@ -17,7 +20,6 @@ import { useCrudList } from '@/composables/useCrudList'
 import { useListFilterCache } from '@/composables/useListFilterCache'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
-import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { loadEffectiveSystemSettings, readLocalSystemSettings, SYSTEM_SETTINGS_STORAGE_KEY, SYSTEM_SETTINGS_UPDATED_EVENT } from '@/utils/system-settings'
@@ -30,6 +32,11 @@ defineOptions({ name: 'PatientsPage' })
 type PatientDetailTab = 'patients' | 'missing' | 'multi'
 
 const error = ref('')
+const listPanel = ref<InstanceType<typeof MrrDataTablePanel>>()
+const listFailure = ref<InstanceType<typeof AppError>>()
+const keywordDraft = ref('')
+interface PatientsFilterSnapshot { query: { keyword: string }, draft: string, pageSize: number }
+const filterCache = useListFilterCache<PatientsFilterSnapshot>('patients')
 const revealedIdCards = ref(new Set<string>())
 const patientIdCardRevealEnabled = ref(false)
 const patientIdCardCopyEnabled = ref(false)
@@ -39,7 +46,7 @@ const editDialogVisible = ref(false)
 const editingPatient = ref<PatientRecord>()
 const analyticsRefreshKey = ref(0)
 const activeDetailTab = ref<PatientDetailTab>('patients')
-const detailTabLabels = ref({ missing: '身份证为空记录（0）', multi: '多病案号分组（0）' })
+const detailTabLabels = ref({ missing: '身份证为空记录（—）', multi: '多病案号分组（—）' })
 const detailViewOptions = computed(() => [
   { label: '患者表格', value: 'patients' },
   { label: detailTabLabels.value.missing, value: 'missing' },
@@ -59,8 +66,8 @@ const {
   loading,
   query: filters,
   loadData,
-  handleSearch,
-  resetFilters,
+  handleSearch: searchPatients,
+  resetFilters: resetPatients,
   handlePageChange,
   handleSizeChange,
 } = useCrudList<PatientRecord, { keyword: string }>({
@@ -70,6 +77,8 @@ const {
     key: () => String(userStore.sessionEpoch),
     allowed: () => canReadPatients.value,
     onReset: () => {
+      keywordDraft.value = ''
+      filterCache.clear()
       error.value = ''
       invalidateIdCardSettings()
       editDialogVisible.value = false
@@ -81,13 +90,7 @@ const {
     try {
       const res = await getPatients({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) }, signal)
       if (isCurrent()) { revealedIdCards.value.clear() }
-      const payload = res.data
-      return {
-        list: Array.isArray(payload?.list) ? payload.list : [],
-        total: Number(payload?.total || 0),
-        page: payload?.page ?? params.page,
-        size: payload?.size ?? params.size,
-      }
+      return requirePageResult(res.data, '患者列表')
     }
     catch (err: unknown) {
       if (isCurrent()) {
@@ -98,21 +101,20 @@ const {
     }
   },
 })
-// KeepAlive 瘦身：本页不再缓存组件实例（routes meta.cache: false），只保存筛选状态。
-// useCrudList 返回后、onMounted 首次加载前，在 setup 阶段把上次的 keyword / pageSize
-// 写回 filters / size，首次 loadData 即按恢复条件加载；之后筛选或每页条数变化时自动保存。
-interface PatientsFilterSnapshot { query: { keyword: string }, pageSize: number }
-const filterCache = useListFilterCache<PatientsFilterSnapshot>('patients')
-const cachedFilters = filterCache.restore()
+// 关键字只在提交时写入列表查询。草稿和查询一起保留在当前会话内存中。
+const cachedFilters = canReadPatients.value ? filterCache.restore() : undefined
 if (cachedFilters) {
   Object.assign(filters, cachedFilters.query)
+  keywordDraft.value = cachedFilters.draft ?? filters.keyword
   if (Number.isSafeInteger(cachedFilters.pageSize) && cachedFilters.pageSize > 0) {
     size.value = cachedFilters.pageSize
   }
 }
-watch([() => ({ ...filters }), size], () => {
-  filterCache.save({ query: { keyword: filters.keyword }, pageSize: size.value })
-}, { deep: true })
+const draftChanged = computed(() => keywordDraft.value.trim() !== filters.keyword)
+watch([() => filters.keyword, keywordDraft, size], () => {
+  if (!canReadPatients.value || disposed) { return }
+  filterCache.save({ query: { keyword: filters.keyword }, draft: keywordDraft.value, pageSize: size.value })
+})
 watch(canEditPatients, (allowed) => {
   if (!allowed) {
     editDialogVisible.value = false
@@ -136,6 +138,24 @@ const {
   maxInlineActions: patientMaxInlineActions,
   actionColumnWidth: patientActionColumnWidth,
 } = useTableActionLayout(patientActions.length, 1)
+
+function handleSearch() {
+  if (!canReadPatients.value) { return }
+  filters.keyword = keywordDraft.value.trim()
+  return searchPatients()
+}
+
+function resetFilters() {
+  keywordDraft.value = ''
+  return resetPatients()
+}
+
+async function retryList() {
+  await loadData({ reuseSubmitted: true })
+  await nextTick()
+  if (!canReadPatients.value || disposed || loading.value || activeDetailTab.value !== 'patients') { return }
+  focusRetryResult(listPanel.value?.$el, listFailure.value)
+}
 
 function refreshAll() {
   void loadData()
@@ -288,17 +308,22 @@ onBeforeUnmount(() => {
     >
       <template #patients>
         <MrrDataTablePanel
+          ref="listPanel"
+          class="mrr-focus-surface"
+          role="region"
+          tabindex="-1"
+          aria-label="患者列表"
           title="患者列表"
           :count="!loading && !error && !total ? 0 : undefined"
           :loading="loading"
           :result-key="tableData"
         >
           <template #filters>
-            <MrrFilterBar embedded :focus-ring="false">
+            <MrrFilterBar embedded :draft-changed="draftChanged" :focus-ring="false">
               <div class="mrr-filter-field patient-keyword mrr-filter-field--keyword">
                 <el-input
                   id="patients-keyword"
-                  v-model="filters.keyword"
+                  v-model="keywordDraft"
                   aria-label="关键词"
                   placeholder="病案号/姓名/证件号/科室/病区/床位"
                   clearable
@@ -321,8 +346,8 @@ onBeforeUnmount(() => {
           </template>
 
           <AppLoading v-if="loading && !tableData.length" type="table" :rows="8" />
-          <AppError v-else-if="error" :message="error" @retry="loadData" />
-          <AppEmpty v-else-if="!tableData.length" description="暂无患者记录" />
+          <AppError v-else-if="error" ref="listFailure" :message="error" @retry="retryList" />
+          <AppEmpty v-else-if="!tableData.length" :description="filters.keyword ? '没有符合查询条件的患者记录' : '暂无患者记录'" />
           <!-- 短字段使用稳定宽度，科室、病区弹性分配余量，窄屏保留原生横向滚动。 -->
           <el-table v-else :data="tableData" stripe class="patients-table">
             <el-table-column v-bind="tableSequenceColumn(loadedRowOffset, tableData.length)" />
@@ -395,16 +420,7 @@ onBeforeUnmount(() => {
           </el-table>
 
           <template v-if="total > 0 && !error" #pagination>
-            <el-pagination
-              v-model:current-page="page"
-              v-model:page-size="size"
-              v-page-size-label
-              :total="total"
-              :page-sizes="[10, 20, 50, 100]"
-              layout="total, prev, pager, next, jumper, sizes"
-              @current-change="handlePageChange"
-              @size-change="handleSizeChange"
-            />
+            <TablePagination :page="page" :size="size" :total="total" @page-change="handlePageChange" @size-change="handleSizeChange" />
           </template>
         </MrrDataTablePanel>
       </template>

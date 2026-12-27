@@ -3,6 +3,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 import { getPatients } from '@/api/modules/patients'
+import { clearListFilterCache, restoreListFilterCache } from '@/composables/useListFilterCache'
 import { loadEffectiveSystemSettings } from '@/utils/system-settings'
 import Page from './index.vue'
 
@@ -34,23 +35,80 @@ interface State {
   patientIdCardCopyEnabled: boolean
   loadIdCardSettings: () => Promise<void>
   loadData: () => Promise<void>
-  handlePageChange: (p: number) => void
+  keywordDraft: string
+  handleSearch: () => Promise<void>
+  retryList: () => Promise<void>
+  resetFilters: () => Promise<void>
+  handleSizeChange: (size: number) => Promise<void>
+  handlePageChange: (p: number) => Promise<void>
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 async function setup() {
-  const wrapper = shallowMount(Page, { global: { stubs: { 'el-button': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-input': true, 'FaIcon': true } } })
+  const wrapper = shallowMount(Page, { global: { stubs: { 'el-button': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-input': true, 'el-segmented': true, 'router-link': true, 'FaIcon': true } } })
   wrappers.push(wrapper)
   await flushPromises()
   return { wrapper, vm: wrapper.vm as unknown as State }
 }
 beforeEach(() => {
+  clearListFilterCache()
   store.current = reactive({ sessionEpoch: 1, isSessionVerified: true })
   vi.mocked(loadEffectiveSystemSettings).mockResolvedValue({ settings: { patientIdCardRevealEnabled: false, patientIdCardCopyEnabled: false } } as Awaited<ReturnType<typeof loadEffectiveSystemSettings>>)
   vi.mocked(getPatients).mockReset().mockResolvedValue(response(1))
 })
-afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
+afterEach(() => {
+  wrappers.splice(0).forEach(w => w.unmount())
+  clearListFilterCache()
+})
 
 describe('患者列表请求归属', () => {
+  it('翻页、调页长与失败重试保留上次查询，草稿只在主动提交后生效', async () => {
+    const { vm } = await setup()
+    vm.keywordDraft = '  SUBMITTED '
+    await vm.handleSearch()
+    expect(getPatients).toHaveBeenLastCalledWith({ page: 1, size: 20, keyword: 'SUBMITTED' }, expect.any(AbortSignal))
+    vm.keywordDraft = 'DRAFT'
+    await vm.handlePageChange(2)
+    expect(getPatients).toHaveBeenLastCalledWith({ page: 2, size: 20, keyword: 'SUBMITTED' }, expect.any(AbortSignal))
+    vi.mocked(getPatients).mockRejectedValueOnce(new Error('offline'))
+    await vm.handleSizeChange(10)
+    expect(vm.error).toContain('offline')
+    await vm.retryList()
+    expect(vm.error).toBe('')
+    expect(getPatients).toHaveBeenLastCalledWith({ page: 1, size: 10, keyword: 'SUBMITTED' }, expect.any(AbortSignal))
+    expect(vm.keywordDraft).toBe('DRAFT')
+    await vm.resetFilters()
+    expect(vm.keywordDraft).toBe('')
+    expect(getPatients).toHaveBeenLastCalledWith({ page: 1, size: 10 }, expect.any(AbortSignal))
+  })
+  it('同一会话恢复草稿但按已提交条件查询，读权限失效后两者一起清空', async () => {
+    const { vm, wrapper } = await setup()
+    vm.keywordDraft = 'SUBMITTED'
+    await vm.handleSearch()
+    vm.keywordDraft = 'DRAFT'
+    await flushPromises()
+    wrapper.unmount()
+    wrappers.splice(wrappers.indexOf(wrapper), 1)
+    vi.mocked(getPatients).mockClear()
+    const next = await setup()
+    expect(next.vm.keywordDraft).toBe('DRAFT')
+    expect(getPatients).toHaveBeenCalledExactlyOnceWith({ page: 1, size: 20, keyword: 'SUBMITTED' }, expect.any(AbortSignal))
+    store.current.isSessionVerified = false
+    await flushPromises()
+    expect(next.vm.keywordDraft).toBe('')
+    expect(restoreListFilterCache('patients')).toBeUndefined()
+    expect(getPatients).toHaveBeenCalledOnce()
+    store.current.isSessionVerified = true
+    await flushPromises()
+    expect(getPatients).toHaveBeenLastCalledWith({ page: 1, size: 20 }, expect.any(AbortSignal))
+  })
+  it('无有效分页结果时提供重试，不能用空态冒充查询成功', async () => {
+    vi.mocked(getPatients).mockResolvedValueOnce({ data: null } as unknown as Response)
+    const { vm } = await setup()
+    expect(vm.error).toContain('未取得有效患者列表')
+    await vm.retryList()
+    expect(vm.error).toBe('')
+    expect(vm.tableData).toEqual([{ id: 1 }])
+  })
   it('迟到旧页不会覆盖新页及行号', async () => {
     const { vm } = await setup()
     const old = deferred<Response>()

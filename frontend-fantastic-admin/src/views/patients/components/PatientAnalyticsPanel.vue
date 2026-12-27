@@ -4,22 +4,26 @@ import type {
   PatientMultiRecordGroup,
   PatientRecord,
 } from '@/api/modules/patients'
-import { computed, onMounted, ref, toRef, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRef, useId, watch } from 'vue'
 import {
   getMissingIdCardPatients,
   getPatientAnalyticsSummary,
   getPatientMultiRecordGroups,
 } from '@/api/modules/patients'
+import { requirePageResult } from '@/api/page-result'
+import AppEmpty from '@/components/AppEmpty/index.vue'
+import { focusRetryResult } from '@/components/AppError/focus'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
+import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 
 import { useCrudList } from '@/composables/useCrudList'
 import { useLatestQuery } from '@/composables/useLatestQuery'
 import { useUserStore } from '@/store/modules/user'
-import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import useAuth from '@/utils/composables/useAuth'
+import { isObservedCount } from '@/utils/display-format'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
@@ -37,6 +41,10 @@ const emit = defineEmits<{
 
 const currentYear = new Date().getFullYear()
 
+const summaryRegion = ref<HTMLElement>()
+const summaryFailure = ref<InstanceType<typeof AppError>>()
+const detailRegion = ref<HTMLElement>()
+const detailFailure = ref<InstanceType<typeof AppError>>()
 const summaryError = ref('')
 const summary = ref<PatientAnalyticsSummary>()
 
@@ -64,7 +72,10 @@ const {
   session: { ...session, onReset: () => { missingError.value = '' } },
   fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { missingError.value = '' }
-    try { return await getMissingIdCardPatients(params, signal) }
+    try {
+      const { data } = await getMissingIdCardPatients(params, signal)
+      return requirePageResult(data, '缺证记录')
+    }
     catch (error: unknown) {
       if (isCurrent()) { missingError.value = error instanceof Error ? error.message : '缺少身份证号病案加载失败' }
       return { list: [], total: 0, page: params.page, size: params.size }
@@ -91,7 +102,10 @@ const {
   session: { ...session, onReset: () => { multiError.value = '' } },
   fetchApi: async (params, { isCurrent, signal }) => {
     if (isCurrent()) { multiError.value = '' }
-    try { return await getPatientMultiRecordGroups(params, signal) }
+    try {
+      const { data } = await getPatientMultiRecordGroups(params, signal)
+      return requirePageResult(data, '多病案分组')
+    }
     catch (error: unknown) {
       if (isCurrent()) { multiError.value = error instanceof Error ? error.message : '多病案分组加载失败' }
       return { list: [], total: 0, page: params.page, size: params.size }
@@ -99,6 +113,12 @@ const {
   },
 })
 const includeSuspected = toRef(multiQuery, 'includeSuspected')
+// 等 useCrudList 接受当前请求、真正写入列表后再切换口径，避免短暂露出旧分组。
+const loadedIncludeSuspected = ref<boolean>()
+watch(multiGroups, (rows) => {
+  loadedIncludeSuspected.value = rows.length ? includeSuspected.value : undefined
+}, { flush: 'sync' })
+const replacingGroups = computed(() => multiLoading.value && (!multiGroups.value.length || loadedIncludeSuspected.value !== includeSuspected.value))
 const multiExplanationId = useId()
 // 视图切换位于页头右上角，计数标签随统计与列表结果同步给父级页签。
 const missingTabLabel = computed(() => {
@@ -138,7 +158,12 @@ function loadSummary() {
       summaryError.value = ''
       return getPatientAnalyticsSummary(currentYear, signal)
     },
-    (response) => { summary.value = response.data },
+    ({ data }) => {
+      if (!data || ![data.totalRecords, data.totalArchives, data.yearArchives, data.missingIdCardRecords, data.confirmedMultiRecordGroups, data.suspectedMultiRecordGroups].every(isObservedCount)) {
+        throw new TypeError('未取得有效患者概况')
+      }
+      summary.value = data
+    },
     {
       onError(error) {
         summary.value = undefined
@@ -146,6 +171,22 @@ function loadSummary() {
       },
     },
   )
+}
+
+async function retrySummary() {
+  await loadSummary()
+  await nextTick()
+  if (!allowed() || summaryLoading.value) { return }
+  focusRetryResult(summaryRegion.value, summaryFailure.value)
+}
+
+async function retryDetail() {
+  const tab = props.activeTab
+  if (tab === 'patients') { return }
+  await (tab === 'missing' ? loadMissingRecords() : loadMultiGroups())
+  await nextTick()
+  if (!allowed() || props.activeTab !== tab || (tab === 'missing' ? missingLoading.value : multiLoading.value)) { return }
+  focusRetryResult(detailRegion.value, detailFailure.value)
 }
 
 // 概览已包含两组总数，只有可见页签需要分页明细。
@@ -165,9 +206,9 @@ onMounted(() => {
 
 <template>
   <section class="analytics-panel">
-    <AppError v-if="summaryError" size="compact" :message="summaryError" retry-text="重试加载患者概况" @retry="loadSummary" />
+    <AppError v-if="summaryError" ref="summaryFailure" size="compact" :message="summaryError" retry-text="重试加载患者概况" @retry="retrySummary" />
     <AppLoading v-else-if="summaryLoading && !summary" type="stats" />
-    <section v-if="summary" v-loading="summaryLoading" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--dense mrr-metric-grid--mobile-compact" aria-label="患者数据概况">
+    <section v-if="summary" ref="summaryRegion" v-loading="summaryLoading" tabindex="-1" class="mrr-focus-surface mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--dense mrr-metric-grid--mobile-compact" aria-label="患者数据概况">
       <MrrMetricCard
         icon="i-lucide:users-round"
         label="患者数据行"
@@ -176,9 +217,9 @@ onMounted(() => {
       />
       <MrrMetricCard
         icon="i-lucide:calendar-days"
-        :label="`${summary.year} 年不同病案号`"
+        :label="`${summary.year ?? currentYear} 年不同病案号`"
         :value="summary.yearArchives"
-        note="按入院日期统计 BAH，非住院份数"
+        note="按入院日期统计不同病案号，非住院份数"
       />
       <MrrMetricCard
         icon="i-lucide:id-card"
@@ -190,9 +231,9 @@ onMounted(() => {
       />
       <MrrMetricCard
         icon="i-lucide:files"
-        label="证件号多BAH分组"
+        label="同证件多病案号组"
         :value="summary.confirmedMultiRecordGroups"
-        :note="`另有疑似 ${summary.suspectedMultiRecordGroups} 组`"
+        :note="`同一身份证号对应多个病案号。另有仅姓名相同的疑似分组 ${summary.suspectedMultiRecordGroups} 组。`"
       />
     </section>
 
@@ -206,14 +247,18 @@ onMounted(() => {
     </div>
 
     <div
-      v-show="props.activeTab === 'missing'"
-      class="detail-pane"
+      v-if="props.activeTab === 'missing'"
+      ref="detailRegion"
+      tabindex="-1"
+      class="detail-pane mrr-focus-surface"
       role="region"
       :aria-label="missingTabLabel"
     >
-      <MrrDataTablePanel title="缺少身份证号的患者记录">
-        <AppError v-if="missingError" :message="missingError" @retry="loadMissingRecords" />
-        <el-table v-else v-loading="missingLoading" :data="missingRecords" stripe>
+      <MrrDataTablePanel title="缺少身份证号的患者记录" :loading="missingLoading" :result-key="missingRecords">
+        <AppLoading v-if="missingLoading && !missingRecords.length" type="table" :rows="5" />
+        <AppError v-else-if="missingError" ref="detailFailure" :message="missingError" @retry="retryDetail" />
+        <AppEmpty v-else-if="!missingRecords.length" description="暂无缺少身份证号的患者记录" />
+        <el-table v-else :data="missingRecords" stripe>
           <el-table-column v-bind="tableSequenceColumn(missingRowOffset, missingRecords.length)" />
           <el-table-column prop="bah" label="病案号" min-width="140">
             <template #default="{ row }">
@@ -235,36 +280,34 @@ onMounted(() => {
           <el-table-column prop="bingqu" label="病区" min-width="130" show-overflow-tooltip />
           <el-table-column prop="chuangwei" label="床位" min-width="100" />
         </el-table>
-        <template v-if="!missingError" #pagination>
-          <el-pagination
-            v-model:current-page="missingPage"
-            v-model:page-size="missingSize"
-            v-page-size-label="'缺少身份证号的患者记录'"
-            :total="missingTotal"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, prev, pager, next, jumper, sizes"
-            @current-change="handleMissingPageChange"
-            @size-change="handleMissingSizeChange"
+        <template v-if="!missingError && missingTotal > 0" #pagination>
+          <TablePagination
+            label="缺少身份证号的患者记录" :page="missingPage" :size="missingSize" :total="missingTotal"
+            @page-change="handleMissingPageChange" @size-change="handleMissingSizeChange"
           />
         </template>
       </MrrDataTablePanel>
     </div>
 
     <div
-      v-show="props.activeTab === 'multi'"
-      class="detail-pane"
+      v-else-if="props.activeTab === 'multi'"
+      ref="detailRegion"
+      tabindex="-1"
+      class="detail-pane mrr-focus-surface"
       role="region"
       :aria-label="multiTabLabel"
     >
-      <MrrDataTablePanel title="多病案号分组">
+      <MrrDataTablePanel title="多病案号分组" :loading="multiLoading" :result-key="multiGroups">
         <template #filters>
           <MrrFilterBar embedded :focus-ring="false" class="multi-filter" role="group" aria-label="多病案识别依据" :aria-describedby="multiExplanationId">
             <el-switch v-model="includeSuspected" class="mrr-filter-field--option" aria-label="包含仅姓名相同的疑似分组" active-text="包含仅姓名相同的疑似分组" />
-            <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">按不同 BAH 字符串分组，不代表住院次数；同证件号仍需核实，姓名相同可能是同名患者，需要人工核对。</span>
+            <span :id="multiExplanationId" class="mrr-filter-field--option multi-filter__hint">按病案号原文区分，数量不代表住院次数。身份证号相同仍需核实，仅姓名相同可能是同名患者，需要人工核对。</span>
           </MrrFilterBar>
         </template>
-        <AppError v-if="multiError" :message="multiError" @retry="loadMultiGroups" />
-        <el-table v-else v-loading="multiLoading" :data="multiGroups" stripe>
+        <AppLoading v-if="replacingGroups" type="table" :rows="5" />
+        <AppError v-else-if="multiError" ref="detailFailure" :message="multiError" @retry="retryDetail" />
+        <AppEmpty v-else-if="!multiGroups.length" :description="includeSuspected ? '暂无多病案号分组' : '暂无身份证号一致的多病案号分组'" />
+        <el-table v-else :data="multiGroups" stripe>
           <el-table-column v-bind="tableSequenceColumn(multiRowOffset, multiGroups.length)" />
           <el-table-column label="识别依据" width="130" class-name="mrr-table-status-column">
             <template #default="{ row }">
@@ -279,7 +322,7 @@ onMounted(() => {
               {{ row.maskedIdCard || '—' }}
             </template>
           </el-table-column>
-          <el-table-column prop="archiveCount" label="不同BAH数" width="110" />
+          <el-table-column prop="archiveCount" label="不同病案号数" width="126" />
           <el-table-column label="病案号" min-width="280">
             <template #default="{ row }">
               <div class="archive-tags">
@@ -303,16 +346,10 @@ onMounted(() => {
             </template>
           </el-table-column>
         </el-table>
-        <template v-if="!multiError" #pagination>
-          <el-pagination
-            v-model:current-page="multiPage"
-            v-model:page-size="multiSize"
-            v-page-size-label="'多病案号分组'"
-            :total="multiTotal"
-            :page-sizes="[10, 20, 50, 100]"
-            layout="total, prev, pager, next, jumper, sizes"
-            @current-change="handleMultiPageChange"
-            @size-change="handleMultiSizeChange"
+        <template v-if="!multiError && multiTotal > 0 && !replacingGroups" #pagination>
+          <TablePagination
+            label="多病案号分组" :page="multiPage" :size="multiSize" :total="multiTotal"
+            @page-change="handleMultiPageChange" @size-change="handleMultiSizeChange"
           />
         </template>
       </MrrDataTablePanel>

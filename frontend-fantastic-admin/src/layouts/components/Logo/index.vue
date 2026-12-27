@@ -84,6 +84,7 @@ onBeforeUnmount(() => {
 <template>
   <component
     :is="canToggleSidebar ? 'div' : RouterLink" :to="canToggleSidebar ? undefined : to" :title="canToggleSidebar ? undefined : title"
+    :tabindex="canToggleSidebar ? undefined : 0"
     class="h-[var(--g-sidebar-logo-height)] w-inherit flex-center gap-1 px-3 text-inherit no-underline" :class="{
       'logo-container--collapsible': canToggleSidebar,
       'cursor-default': !canToggleSidebar && !settingsStore.settings.home.enable,
@@ -101,6 +102,7 @@ onBeforeUnmount(() => {
     <component
       :is="canToggleSidebar ? RouterLink : 'span'" v-if="!sidebarCollapsed" :to="canToggleSidebar ? to : undefined"
       class="min-h-[var(--mrr-control-height)] min-w-0 flex-center gap-1 text-inherit no-underline"
+      :tabindex="canToggleSidebar ? 0 : undefined"
       :class="{ 'cursor-default': !settingsStore.settings.home.enable }" :title="title"
     >
       <img v-if="showLogo && !canToggleSidebar" :src="logo" :alt="`${title} logo`" class="logo size-[22px] shrink-0 object-contain">

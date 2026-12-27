@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElFocusTrap } from 'element-plus/es/components/focus-trap/index'
 import { useSlots } from '@/slots'
 import eventBus from '@/utils/eventBus'
 
@@ -57,10 +58,15 @@ const mainContent = useTemplateRef('mainContent')
 const sidebar = useTemplateRef('sidebar')
 const isMobileSidebarOpen = computed(() => settingsStore.mode === 'mobile' && !settingsStore.settings.menu.subMenuCollapse)
 
-function closeMobileSidebar(event: KeyboardEvent) {
+function restoreSidebarFocus() {
+  document.getElementById('mrr-mobile-sidebar-toggle')?.focus({ preventScroll: true })
+}
+
+function closeMobileSidebar(event: Event) {
   if (isMobileSidebarOpen.value) {
     event.stopPropagation()
     settingsStore.toggleSidebarCollapse()
+    restoreSidebarFocus()
   }
 }
 
@@ -70,10 +76,40 @@ watch(isMobileSidebarOpen, (open, _, onCleanup) => {
     document.body.classList.add('overflow-hidden')
     onCleanup(() => document.body.classList.remove('overflow-hidden'))
   }
-  if (!open && sidebar.value?.contains(document.activeElement)) {
-    document.getElementById('mrr-mobile-sidebar-toggle')?.focus()
+  if (open) {
+    // 统一处理指针和键盘打开。等侧栏可见再移动焦点，避免快速关闭后抢回焦点。
+    void nextTick(() => {
+      const drawer = sidebar.value
+      if (!drawer || !isMobileSidebarOpen.value) { return }
+      drawer.querySelector<HTMLElement>('.mrr-navigation-control')?.focus()
+      if (!drawer.contains(document.activeElement)) { drawer.focus() }
+    })
+  }
+  else if (settingsStore.mode === 'mobile' && sidebar.value?.contains(document.activeElement)) {
+    restoreSidebarFocus()
   }
 }, { immediate: true })
+
+// 断点切换会卸载顶部导航或收起侧栏。只有原来在导航内的焦点需要交接。
+watch(() => settingsStore.mode, async (mode) => {
+  const active = document.activeElement
+  if (!active?.closest('#mrr-sidebar, #mrr-mobile-sidebar-toggle, #app-main .header-container')) { return }
+  await nextTick()
+  if (mode !== settingsStore.mode || (active !== document.activeElement && document.activeElement !== document.body)) { return }
+
+  if (mode === 'mobile') {
+    restoreSidebarFocus()
+    return
+  }
+  const target = settingsStore.settings.menu.mode === 'head'
+    ? document.querySelector('#app-main .header-container')
+    : sidebar.value
+  if (target && !target.contains(active)) {
+    const control = target.querySelector<HTMLElement>('.mrr-navigation-control[aria-pressed="true"]')
+      ?? target.querySelector<HTMLElement>('.mrr-navigation-control')
+    control?.focus({ preventScroll: true })
+  }
+})
 
 const isLink = computed(() => !!routeInfo.meta.link)
 
@@ -111,18 +147,22 @@ onBeforeUnmount(() => {
       '--g-toolbar-actual-height': isToolbarHide ? '0px' : 'var(--g-toolbar-height)',
     }"
   >
-    <a class="skip-to-content" href="#mrr-main-content" @click.prevent="mainContent?.focus()">
+    <!-- macOS 的 WebKit 可跳过默认链接，显式保留键盘入口的文档顺序。 -->
+    <a class="skip-to-content" tabindex="0" href="#mrr-main-content" @click.prevent="mainContent?.focus()">
       跳至主内容
     </a>
     <div id="app-main">
       <Header />
       <div class="wrapper">
-        <div id="mrr-sidebar" ref="sidebar" class="sidebar-container" :class="{ show: isMobileSidebarOpen }" @keydown.esc="closeMobileSidebar">
-          <MainSidebar />
-          <SubSidebar />
-        </div>
+        <!-- 只在移动抽屉展开时循环 Tab，桌面导航仍按文档顺序离开。 -->
+        <ElFocusTrap :loop="isMobileSidebarOpen" :focus-trap-el="sidebar ?? undefined">
+          <div id="mrr-sidebar" ref="sidebar" class="sidebar-container" :class="{ show: isMobileSidebarOpen }" :tabindex="isMobileSidebarOpen ? -1 : undefined" @keydown.esc="closeMobileSidebar">
+            <MainSidebar />
+            <SubSidebar />
+          </div>
+        </ElFocusTrap>
         <!-- 遮罩与抽屉同节奏进出：visibility 延迟到淡出结束再隐藏，关闭时不再「啪」地消失。 -->
-        <button type="button" aria-label="关闭侧栏导航" tabindex="-1" class="mobile-sidebar-mask" :class="{ 'is-visible': isMobileSidebarOpen }" @click="settingsStore.toggleSidebarCollapse()" />
+        <button type="button" aria-label="关闭侧栏导航" tabindex="-1" class="mobile-sidebar-mask" :class="{ 'is-visible': isMobileSidebarOpen }" @click="closeMobileSidebar" />
         <div class="main-container pb-[var(--g-main-container-padding-bottom)]">
           <Topbar />
           <main id="mrr-main-content" ref="mainContent" class="main mrr-focus-surface" tabindex="-1">

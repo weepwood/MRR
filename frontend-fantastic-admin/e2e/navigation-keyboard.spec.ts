@@ -184,3 +184,83 @@ test('展开移动侧栏时切回桌面，页面恢复滚动', async ({ page }) 
   await expect(page.locator('body')).toHaveClass(/\boverflow-hidden\b/)
   await page.locator('body').evaluate(body => body.classList.remove('overflow-hidden'))
 })
+
+for (const mode of ['single', 'side', 'head'] as const) {
+  test.describe(`${mode} 移动侧栏`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.addInitScript((mode) => {
+        localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+          layout: { enableMobileAdaptation: true },
+          menu: { mode },
+        }))
+      }, mode)
+      await page.goto('/users')
+    })
+
+    test('点击后键盘接管，Escape 和遮罩都能关闭并还回焦点', async ({ page }) => {
+      const toggle = page.getByRole('button', { name: '切换侧栏导航' })
+      const sidebar = page.locator('#mrr-sidebar')
+      await toggle.click()
+      await expect(sidebar).toBeVisible()
+      await expect(sidebar.locator('.mrr-navigation-control:focus')).toHaveCount(1)
+      await page.keyboard.press('Escape')
+      await expect(sidebar).toBeHidden()
+      await expect(toggle).toBeFocused()
+      await toggle.click()
+      await page.getByRole('button', { name: '关闭侧栏导航' }).click({ position: { x: 375, y: 200 } })
+      await expect(sidebar).toBeHidden()
+      await expect(toggle).toBeFocused()
+      await expect(page.locator('body')).not.toHaveClass(/\boverflow-hidden\b/)
+    })
+
+    test('窄屏和桌面切换时保留导航焦点，不抢筛选输入框', async ({ page }) => {
+      const toggle = page.getByRole('button', { name: '切换侧栏导航' })
+      const drawer = page.locator('#mrr-sidebar')
+      const desktop = mode === 'head' ? page.locator('.header-container') : drawer
+      const keyword = page.locator('.users-filter-bar').getByRole('textbox', { name: '关键词', exact: true })
+      await toggle.press('Enter')
+      await expect(drawer.locator('.mrr-navigation-control:focus')).toBeVisible()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await expect(toggle).toBeHidden()
+      await expect(desktop.locator('.mrr-navigation-control:focus')).toBeVisible()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(toggle).toBeFocused()
+      await expect(drawer).toBeHidden()
+      await keyword.fill('sample')
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        await expect(page.locator('body')).toHaveAttribute('data-mode', width === 390 ? 'mobile' : 'pc')
+        await expect(keyword).toBeFocused()
+        await expect(keyword).toHaveValue('sample')
+      }
+    })
+
+    test('双向 Tab 留在可见菜单，切回桌面后解除循环', async ({ page }) => {
+      const toggle = page.getByRole('button', { name: '切换侧栏导航' })
+      const sidebar = page.locator('#mrr-sidebar')
+      await toggle.press('Enter')
+      const first = sidebar.getByRole('link').first()
+      await first.focus()
+      // 使用原生 Tab 验证起点本身不会被浏览器跳过。
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      await expect(first).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(first).not.toBeFocused()
+      expect(await sidebar.evaluate(el => el.contains(document.activeElement))).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(first).toBeFocused()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await expect(toggle).toBeHidden()
+      // 桌面单侧栏的折叠按钮排在首页链接之前，从真实 Tab 顺序确认首尾边界。
+      const skip = page.getByRole('link', { name: '跳至主内容' })
+      await skip.focus()
+      await page.keyboard.press('Tab')
+      const desktopMenu = mode === 'head' ? page.locator('.header-container') : sidebar
+      expect(await desktopMenu.evaluate(el => el.contains(document.activeElement))).toBe(true)
+      await page.keyboard.press('Shift+Tab')
+      await expect(skip).toBeFocused()
+    })
+  })
+}

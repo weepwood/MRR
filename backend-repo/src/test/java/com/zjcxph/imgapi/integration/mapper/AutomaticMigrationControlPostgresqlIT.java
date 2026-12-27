@@ -50,8 +50,12 @@ class AutomaticMigrationControlPostgresqlIT extends PostgresqlIntegrationTestSup
     }
 
     private void execute(long id, MigrationJobMapper workerJobs, ScanMapper workerScans) {
+        execute(id, workerJobs, workerScans, mock(MigrationExecutionFence.Lease.class));
+    }
+
+    private void execute(long id, MigrationJobMapper workerJobs, ScanMapper workerScans,
+                         MigrationExecutionFence.Lease lease) {
         var fence = mock(MigrationExecutionFence.class);
-        var lease = mock(MigrationExecutionFence.Lease.class);
         when(fence.acquire("job")).thenReturn(lease);
         var service = new MigrationServiceImpl(oss, workerScans, logs, workerJobs, source, Runnable::run,
                 mock(CacheManager.class), fence, transactionManager);
@@ -201,6 +205,127 @@ class AutomaticMigrationControlPostgresqlIT extends PostgresqlIntegrationTestSup
         assertThat(done.getFailedCount()).isOne();
         assertThat(jobs.latestBook(id).getId()).isEqualTo(record);
         assertThat(jobs.latestBook(id).getStatus()).isEqualTo("failed");
+        verifyNoInteractions(source, oss);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"before", "after", "pause", "cancel", "interrupted"})
+    void uncertainCompletionIsNotReplayedAndOnlyActiveWorkIsPaused(String outcome) {
+        long id = pendingJob(0, 1, 0);
+        var workerJobs = mock(MigrationJobMapper.class, delegatesTo(jobs));
+        doAnswer(call -> {
+            switch (outcome) {
+                case "after" -> delegatesTo(jobs).answer(call);
+                case "pause" -> assertThat(jobs.requestPause(id)).isOne();
+                case "cancel" -> jobs.requestAutoStop(id);
+                case "interrupted" -> {
+                    jdbc.update("UPDATE app.migration_job SET status='interrupted', completed_at=now() WHERE id=?", id);
+                    return 0;
+                }
+                case "before" -> { }
+                default -> throw new AssertionError(outcome);
+            }
+            throw new org.springframework.dao.DataAccessResourceFailureException("synthetic receipt loss");
+        }).when(workerJobs).complete(eq(id), anyString(), anyLong(), anyLong(), anyLong(), any(), any(), any());
+        execute(id, workerJobs);
+        var current = jobs.findById(id);
+        assertThat(current.getProcessedCount()).isOne();
+        assertThat(current.getFailedCount()).isZero();
+        switch (outcome) {
+            case "after" -> assertThat(current.getStatus()).isEqualTo("completed");
+            case "cancel" -> assertThat(current.getStatus()).isEqualTo("cancelled");
+            case "interrupted" -> assertThat(current.getStatus()).isEqualTo("interrupted");
+            default -> {
+                assertThat(current.getStatus()).isEqualTo("paused");
+                assertThat(current.getPauseReason()).isEqualTo(outcome.equals("pause") ? "USER" : "UNCERTAIN_WRITE");
+                assertThat(current.getCompletedAt()).isNull();
+            }
+        }
+        verify(workerJobs).complete(eq(id), anyString(), anyLong(), anyLong(), anyLong(), any(), any(), any());
+        if (outcome.equals("after") || outcome.equals("interrupted")) {
+            verify(workerJobs, never()).pauseAuto(anyLong(), anyString());
+        }
+        verifyNoInteractions(source, oss);
+    }
+
+    @Test
+    void manualArchiveQueryFailureCannotSettleAnUnvisitedBook() {
+        long id = pendingJob(0, 0, 0);
+        jdbc.update("UPDATE app.migration_job SET mode='pilot', total_count=1, archive_plan='8:880003' WHERE id=?", id);
+        var reads = mock(ScanMapper.class, delegatesTo(scans));
+        doThrow(new IllegalStateException("synthetic query failure")).when(reads).countArchiveMigrationImages(8L, 0);
+        execute(id, jobs, reads);
+        var current = jobs.findById(id);
+        assertThat(current.getStatus()).isEqualTo("failed");
+        assertThat(current.getCompletedAt()).isNotNull();
+        assertThat(current.getProcessedCount()).isZero();
+        assertThat(current.getErrorMessage()).isEqualTo("逐本迁移执行失败，请核对任务状态");
+        verifyNoInteractions(source, oss);
+    }
+
+    @Test
+    void cancellationDuringBatchReadWinsEvenWhenClosingProgressIsRejected() {
+        int page = insertPage("880010");
+        long id = pendingJob(page, 0, 0);
+        var workerJobs = mock(MigrationJobMapper.class, delegatesTo(jobs));
+        var reads = mock(ScanMapper.class, delegatesTo(scans));
+        doAnswer(call -> {
+            var pending = delegatesTo(scans).answer(call);
+            jobs.requestAutoStop(id);
+            return pending;
+        }).when(reads).findPendingMigrationInArchive(anyLong(), eq("880010"), eq(0), eq(page), anyInt());
+        doAnswer(call -> Boolean.TRUE.equals(jobs.isCancelRequested(id)) ? 0 : delegatesTo(jobs).answer(call))
+                .when(workerJobs).updateAutoBook(any());
+        execute(id, workerJobs, reads);
+        verify(workerJobs, times(2)).updateAutoBook(any());
+        assertThat(jobs.findById(id).getStatus()).isEqualTo("cancelled");
+        assertThat(jobs.findById(id).getProcessedImages()).isZero();
+        assertThat(jobs.latestBook(id).getStatus()).isEqualTo("cancelled");
+        verifyNoInteractions(source, oss);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void retryBeyondWaitBudgetNeedsAConfirmedCheckpoint(boolean accepted) {
+        long id = pendingJob(0, 0, 0);
+        var retry = new java.util.Date(System.currentTimeMillis() + 3_600_000L);
+        var workerJobs = mock(MigrationJobMapper.class, delegatesTo(jobs));
+        var reads = mock(ScanMapper.class, delegatesTo(scans));
+        doReturn(retry).when(reads).findNextAutomaticRetry(0);
+        if (!accepted) doReturn(0).when(workerJobs).waitForRetry(id, retry);
+        execute(id, workerJobs, reads);
+        var result = jobs.findById(id);
+        assertThat(result.getRetryRound()).isZero();
+        assertThat(result.getProcessedCount()).isZero();
+        assertThat(result.getFailedCount()).isZero();
+        if (accepted) {
+            assertThat(result.getStatus()).isEqualTo("completed_with_errors");
+            assertThat(result.getNextRetryAt()).isEqualTo(retry);
+        } else {
+            assertThat(result.getStatus()).isEqualTo("paused");
+            assertThat(result.getPauseReason()).isEqualTo("UNCERTAIN_WRITE");
+            assertThat(result.getNextRetryAt()).isNull();
+        }
+        verify(workerJobs).waitForRetry(id, retry);
+        verifyNoInteractions(source, oss);
+    }
+
+    @Test
+    void losingExecutionOwnershipAfterRejectedCompletionRequiresOfflineReconciliation() {
+        long id = pendingJob(0, 0, 0);
+        var workerJobs = mock(MigrationJobMapper.class, delegatesTo(jobs));
+        var lease = mock(MigrationExecutionFence.Lease.class);
+        doAnswer(call -> {
+            doThrow(MigrationExecutionFence.Unavailable.class).when(lease).check();
+            return 0;
+        }).when(workerJobs).complete(eq(id), anyString(), anyLong(), anyLong(), anyLong(), any(), any(), any());
+        execute(id, workerJobs, scans, lease);
+        verify(workerJobs).complete(eq(id), anyString(), anyLong(), anyLong(), anyLong(), any(), any(), any());
+        verify(workerJobs, never()).pauseAuto(anyLong(), anyString());
+        verify(workerJobs, never()).failAutomaticJob(anyLong());
+        var current = jobs.findById(id);
+        assertThat(current.getStatus()).isEqualTo("running");
+        assertThat(current.getCompletedAt()).isNull();
         verifyNoInteractions(source, oss);
     }
 

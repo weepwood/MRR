@@ -866,7 +866,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission","lost"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"pause","stop","permission","lost","interrupt-reject"})
     @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void parallelWaveDrainsBeforeTerminalControlAndNeverCrossesArchive(String action)throws Exception{
         long high=archiveFixture("940001","777001"),low=archiveFixture("940000","777000");
@@ -931,7 +931,22 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             return com.zjcxph.imgapi.service.OssService.PutOutcome.WRITTEN;
         });
         var fence=new com.zjcxph.imgapi.service.impl.MigrationExecutionFence(jdbcTemplate.getDataSource());
-        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,migrationJobs,source,Runnable::run,
+        boolean interruptAndReject = "interrupt-reject".equals(action);
+        var coordinator = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var interruptRestored = new java.util.concurrent.atomic.AtomicBoolean();
+        var workerJobs = migrationJobs;
+        if (interruptAndReject) {
+            workerJobs = org.mockito.Mockito.mock(com.zjcxph.imgapi.mapper.MigrationJobMapper.class,
+                    org.mockito.AdditionalAnswers.delegatesTo(migrationJobs));
+            org.mockito.Mockito.doReturn(0).when(workerJobs).updateAutoBook(
+                    org.mockito.ArgumentMatchers.argThat(progress -> progress.jobImages() > 0));
+        }
+        java.util.concurrent.Executor dispatcher = interruptAndReject ? task -> {
+            coordinator.set(Thread.currentThread());
+            try { task.run(); }
+            finally { interruptRestored.set(Thread.interrupted()); }
+        } : Runnable::run;
+        var service=new com.zjcxph.imgapi.service.impl.MigrationServiceImpl(oss,scanMapper,migrationLogs,workerJobs,source,dispatcher,
             org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class), fence, transactionManager);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"capabilityProbe",probe);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"automaticImageConcurrency",2);
@@ -979,6 +994,15 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
                 assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
                 return;
             }
+            if (interruptAndReject) {
+                // 第二张仍在等待放行。让协调线程收到中断并重新等待排空，再释放工作线程。
+                Thread thread = coordinator.get();
+                org.awaitility.Awaitility.await().atMost(3, java.util.concurrent.TimeUnit.SECONDS)
+                        .until(() -> thread.getState() == Thread.State.WAITING);
+                thread.interrupt();
+                org.awaitility.Awaitility.await().atMost(3, java.util.concurrent.TimeUnit.SECONDS)
+                        .until(() -> !thread.isInterrupted() && thread.getState() == Thread.State.WAITING);
+            }
             if("pause".equals(action))service.pauseMigrationJob(jobId);
             if("stop".equals(action)){
                 assertThat(putEntered.await(5,java.util.concurrent.TimeUnit.SECONDS)).isTrue();
@@ -997,6 +1021,19 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
             assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app.migration_execution_fence",Long.class)).isZero();
             var settled=migrationJobs.findById(jobId);
             assertThat(settled.getStatus()).isEqualTo("stop".equals(action)?"cancelled":"paused");
+            if (interruptAndReject) {
+                assertThat(settled.getPauseReason()).isEqualTo("UNCERTAIN_WRITE");
+                assertThat(settled.getProcessedImages()).isZero();
+                assertThat(migrationJobs.latestBook(jobId).getProcessedImages()).isZero();
+                assertThat(scanMapper.findById(first).getOssUrl()).isNotBlank();
+                assertThat(scanMapper.findById(second).getOssUrl()).isNotBlank();
+                assertThat(scanMapper.findById(third).getOssUrl()).isNull();
+                assertThat(scanMapper.findById(lower).getOssUrl()).isNull();
+                org.mockito.Mockito.verify(workerJobs).updateAutoBook(
+                        org.mockito.ArgumentMatchers.argThat(progress -> progress.jobImages() == 2));
+                assertThat(interruptRestored.get()).isTrue();
+                return;
+            }
             assertThat(settled.getProcessedImages()).isEqualTo(2L);
             assertThat(settled.getObservedAttempts()).isEqualTo(2L);
             assertThat(settled.getSourceBytes()).isEqualTo(6L);

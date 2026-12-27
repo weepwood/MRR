@@ -383,6 +383,8 @@ final class MigrationBatchExecutor {
                         }catch(Exception error){dispatchFailure=error;}
                         // Never publish paused/failed/completed or return while a submitted image can still write.
                         var drained=drainImages(pending);
+                        // 先记住中断，即使围栏检查或进度写入提前退出，仍在排空和清理后恢复。
+                        coordinatorInterrupted |= drained.interrupted() || dispatchFailure instanceof InterruptedException;
                         lease.check();
                         activeMillis+=pending.isEmpty()?0:Math.max(1,(System.nanoTime()-waveStart)/1_000_000L);
                         if(executionLost)return;
@@ -427,10 +429,6 @@ final class MigrationBatchExecutor {
                             dirty=0;lastUpdate=System.nanoTime();
                         }
                         if(pauseReason!=null)stopped=true;
-                        if(drained.interrupted()||dispatchFailure instanceof InterruptedException){
-                            // Restore the flag only after durable safe pause below, not before JDBC calls.
-                            coordinatorInterrupted=true;
-                        }
                     }
                     var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
                     total=number(counts,"total");migrated=number(counts,"migrated");
@@ -647,7 +645,11 @@ final class MigrationBatchExecutor {
                         jobId, current.getStatus(), current.getProcessedCount(), current.getFailedCount());
             } else {
                 logger.warn("Migration terminal outcome not confirmed: jobId={}", jobId);
+                // 回执丢失时不重放完成写入。仅在仍持有执行权且复读确认任务活动时暂停。
+                if ("auto".equals(job.getMode())) pauseAfterRejectedWrite(jobId, lease);
             }
+        } catch (MigrationExecutionFence.Unavailable lost) {
+            throw lost;
         } catch (RuntimeException unavailable) {
             logger.warn("Migration terminal outcome unavailable: jobId={}, type={}", jobId, unavailable.getClass().getSimpleName());
         } finally {

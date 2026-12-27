@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ResponseMetricAnalysis } from '@/api/types'
 import { RefreshCw as Refresh } from 'lucide-vue-next'
-import { computed, defineAsyncComponent, onActivated, onDeactivated, onMounted, onScopeDispose, ref } from 'vue'
+import { computed, defineAsyncComponent, h, onActivated, onDeactivated, onMounted, onScopeDispose, ref } from 'vue'
 import { getResponseMetricAnalysis } from '@/api/modules/response-metrics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -12,7 +12,19 @@ import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 defineOptions({ name: 'ResponseAnalysisSection' })
 
-const ResponseTrendChart = defineAsyncComponent(() => import('./components/ResponseTrendChart.vue'))
+// 图表依赖按需下载，加载与重试均保留已读取的年度数据。
+const chartRevision = ref(0)
+const ResponseTrendChart = defineAsyncComponent({
+  loader: () => import('./components/ResponseTrendChart.vue'),
+  delay: 0,
+  loadingComponent: () => h(AppLoading, { 'type': 'stats', 'cols': 4, 'aria-label': '响应趋势图加载中' }),
+  errorComponent: () => h(AppError, {
+    size: 'compact',
+    message: '趋势图加载失败，仍可查看摘要和慢接口排行。若重试失败，请刷新页面。',
+    retryText: '重新加载趋势图',
+    onRetry: () => { chartRevision.value++ },
+  }),
+})
 const ANALYSIS_DAYS = 365
 
 const loading = ref(false)
@@ -153,7 +165,7 @@ onActivated(() => {
           <h3 class="trend-title">
             近一年响应趋势
           </h3>
-          <ResponseTrendChart v-if="analysis?.trend.length" :data="analysis.trend" :client-samples="analysis.overview.frontendSampleCount" />
+          <ResponseTrendChart v-if="analysis?.trend.length" :key="chartRevision" :data="analysis.trend" :client-samples="analysis.overview.frontendSampleCount" />
           <AppEmpty v-else icon="i-lucide:chart-line" description="近一年暂无趋势数据" />
         </template>
       </template>

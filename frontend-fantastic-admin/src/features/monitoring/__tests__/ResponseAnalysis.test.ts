@@ -35,23 +35,25 @@ const analysisData = {
   ],
 }
 
-function mountPage() {
+function mountPage(chartErrorHandler?: (error: unknown) => void) {
   return mount(ResponseAnalysisSection, {
     global: {
+      config: chartErrorHandler ? { errorHandler: chartErrorHandler } : {},
       directives: {
         loading: {},
       },
       stubs: {
         'FaIcon': true,
+        'MrrTooltip': true,
         'el-alert': true,
-        'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        'el-button': { emits: ['click'], template: '<button @click="$emit(\'click\')"><slot /></button>' },
         'el-card': { template: '<section class="el-card"><slot name="header" /><slot /></section>' },
         'el-empty': { props: ['description'], template: '<div class="el-empty">{{ description }}</div>' },
         'el-icon': { template: '<i><slot /></i>' },
         'el-option': true,
         'el-table': { props: ['data'], template: '<div class="el-table"><div v-for="row in data" :key="row.routePattern" class="slow-row">{{ row.method }} {{ row.routePattern }}</div><slot /></div>' },
         'el-table-column': true,
-        'ResponseTrendChart': { props: ['data'], template: '<div class="response-trend-chart">{{ data.length }}</div>' },
+        'ResponseTrendChart': chartErrorHandler ? false : { props: ['data'], template: '<div class="response-trend-chart">{{ data.length }}</div>' },
       },
     },
   })
@@ -74,6 +76,45 @@ describe('responseAnalysisSection', () => {
     expect(wrapper.text()).toContain('88.2 ms')
     expect(wrapper.find('.response-trend-chart').text()).toBe('2')
     expect(wrapper.text()).toContain('GET /api/v1/statistics/summary')
+  })
+
+  it('趋势组件慢加载或失败时保留摘要和排名，重试只加载图表', async () => {
+    const pending = Promise.withResolvers<void>()
+    const error = vi.fn()
+    getResponseMetricAnalysis.mockResolvedValue({ data: analysisData })
+    vi.doMock('../components/ResponseTrendChart.vue', async () => {
+      await pending.promise
+      throw new Error('synthetic chunk failure')
+    })
+    const wrapper = mountPage(error)
+    try {
+      await flushPromises()
+      expect(wrapper.findAll('.response-summary dd')).toHaveLength(4)
+      expect(wrapper.get('[role="status"][aria-label="响应趋势图加载中"]').attributes('aria-busy')).toBe('true')
+      expect(wrapper.get('.slow-row').text()).toContain('GET /api/v1/statistics/summary')
+      pending.resolve()
+      await vi.dynamicImportSettled()
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('[role="alert"]').text()).toContain('趋势图加载失败')
+      expect(wrapper.text()).not.toContain('synthetic chunk failure')
+      expect(wrapper.get('.slow-row').text()).toContain('GET /api/v1/statistics/summary')
+      vi.doMock('../components/ResponseTrendChart.vue', () => ({
+        __esModule: true,
+        default: { props: ['data'], template: '<p class="loaded-chart">{{ data[0].bucket }}</p>' },
+      }))
+      await wrapper.get('[role="alert"] button').trigger('click')
+      await vi.dynamicImportSettled()
+      expect(error).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('.loaded-chart').text()).toBe('2026-07-12')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.find('[aria-label="响应趋势图加载中"]').exists()).toBe(false)
+      expect(getResponseMetricAnalysis).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      pending.resolve()
+      wrapper.unmount()
+      vi.doUnmock('../components/ResponseTrendChart.vue')
+    }
   })
 
   it('does not start a second annual request while the first is pending', async () => {

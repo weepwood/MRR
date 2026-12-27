@@ -1,7 +1,8 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
-import { settleGeometry } from './helpers/settled-geometry'
+import { trackResizeErrors, waitForSelectExit } from './helpers/resize-errors'
+import { expectSegmentLabels, settleGeometry } from './helpers/settled-geometry'
 
 test.beforeEach(async ({ page }) => {
   await isolateLocalVisualSettings(page)
@@ -26,6 +27,8 @@ async function checkCaption(page: Page, name: string, text = name, role: 'textbo
 }
 
 async function checkWidths(page: Page, anchor: Locator) {
+  // 缩放退出中的下拉层仍有活动观察器，先等控件关闭，再切换视口测量静态布局。
+  await waitForSelectExit(page)
   const bar = page.locator('.mrr-filter-bar').filter({ has: anchor })
   for (const width of [1440, 768, 375, 320]) {
     await page.setViewportSize({ width, height: 900 })
@@ -39,7 +42,29 @@ async function checkWidths(page: Page, anchor: Locator) {
   }
 }
 
+test('普查类型名称完整，极窄屏可以用键盘来回切换普查范围', async ({ page }) => {
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const kinds = page.getByRole('radiogroup', { name: '普查类型' })
+  const shelf = kinds.getByRole('radio', { name: '上架号普查' })
+  const scan = kinds.getByRole('radio', { name: '影像普查' })
+  await expect(shelf).toBeChecked()
+  for (const width of [1440, 1100, 760, 390, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.locator('body')).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
+    await settleGeometry(kinds)
+    await expectSegmentLabels(kinds, width, ['上架号普查', '影像普查'])
+  }
+  await shelf.press('ArrowRight')
+  await expect(scan).toBeChecked()
+  await expect(page.getByRole('combobox', { name: '影像候选状态' })).toBeEnabled()
+  await scan.press('ArrowLeft')
+  await expect(shelf).toBeChecked()
+  await expect(page.getByRole('combobox', { name: '矩阵状态筛选' })).toBeEnabled()
+})
+
 test('历史普查的矩阵状态、关联状态和候选状态可区分并定位', async ({ page }) => {
+  const resizeErrors = await trackResizeErrors(page)
   await page.goto('/data-relations')
   await page.getByRole('tab', { name: '历史普查', exact: true }).click()
   // 同一 Mock 服务可能已有别的用例创建的新任务。明确选取这组六个合成观测。
@@ -72,6 +97,7 @@ test('历史普查的矩阵状态、关联状态和候选状态可区分并定�
   await page.getByRole('option', { name: '未发现主档候选', exact: true }).click()
   await expect(page.getByText('本页 0 条观测', { exact: true })).toBeVisible()
   await checkWidths(page, link)
+  expect(resizeErrors).toEqual([])
 })
 
 test('异常样本填值后仍有三个可点击的字段标签', async ({ page }) => {

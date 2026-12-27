@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import type { ReviewPage } from './ui-page-catalog'
 import { expect } from '@playwright/test'
 import { isolateLocalVisualSettings } from './local-visual-settings'
-import { settleGeometry } from './settled-geometry'
+import { expectSegmentLabels, settleGeometry } from './settled-geometry'
 
 export async function prepareVisualPage(page: Page, theme: string, palette = 'mrr', style = 'card') {
   const errors: string[] = []
@@ -80,5 +80,6 @@ export async function checkLayout(page: Page, width: number, theme: string, pale
     result = await measure()
     return result
   }).toMatchObject({ dark: theme === 'dark', actualPalette: palette, titleStyle: style, overflow: [] })
+  await expectSegmentLabels(page, width)
   return result!
 }

@@ -300,7 +300,7 @@ async function command(action: CensusAction | 'ADVANCE') {
         </el-button>
       </template>
       <MrrFilterBar embedded>
-        <el-segmented v-model="kind" :disabled="commandBusy" aria-label="普查类型" :options="[{ label: '上架号普查', value: 'SHELF' }, { label: '影像普查', value: 'SCAN' }]" />
+        <el-segmented v-model="kind" class="mrr-filter-field--option" :disabled="commandBusy" aria-label="普查类型" :options="[{ label: '上架号普查', value: 'SHELF' }, { label: '影像普查', value: 'SCAN' }]" />
       </MrrFilterBar>
       <el-alert title="执行功能由服务端开关控制；自动执行需明确选择。影像普查不提供未经验证的总数或百分比。" type="info" :closable="false" />
       <section v-if="!denied && !listError && jobs.length" class="census-pending" aria-label="本页待处理任务">

@@ -173,15 +173,11 @@ final class MigrationBatchExecutor {
                     }
                 }
 
-                lease.check();
-                if(migrationJobMapper.updateProgress(
-                        jobId,
-                        processed,
-                        failed,
-                        calculateRate(processed, plannedTotal)
-                )!=1){
-                    logger.warn("Migration job no longer active: jobId={}",jobId);
-                    invalidate.run();return;
+                long attempts = processed, errors = failed;
+                if (!checkpointManualJob(jobId, lease, () -> migrationJobMapper.updateProgress(
+                        jobId, attempts, errors, calculateRate(attempts, plannedTotal)))) {
+                    invalidate.run();
+                    return;
                 }
                 if (cancelled) {
                     break;
@@ -539,6 +535,39 @@ final class MigrationBatchExecutor {
         return existing;
     }
 
+    private boolean checkpointManualArchive(MigrationExecutionFence.Lease lease, long id, long processed,
+            long failed, long total, String sjh, long imageTotal, long migrated, long attempts, long errors) {
+        return checkpointManualJob(id, lease, () -> migrationJobMapper.updateArchiveProgress(
+                id, processed, failed, calculateRate(processed, total), sjh, imageTotal, migrated, attempts, errors));
+    }
+
+    private boolean checkpointManualJob(long id, MigrationExecutionFence.Lease lease, IntSupplier write) {
+        lease.check();
+        try {
+            if (write.getAsInt() == 1) return true;
+        } catch (RuntimeException uncertain) {
+            logger.warn("Migration progress acknowledgement unknown: jobId={}, type={}", id, uncertain.getClass().getSimpleName());
+        }
+        stopUnconfirmedManualJob(id, lease);
+        return false;
+    }
+
+    // 手工任务没有自动续跑游标。只终止本次仍持有的活动任务，不把内存计数重写到数据库。
+    private void stopUnconfirmedManualJob(long id, MigrationExecutionFence.Lease lease) {
+        try {
+            lease.check();
+            if (!isExecutingJob(migrationJobMapper.findExecutionState(id))) return;
+            lease.check();
+            if (migrationJobMapper.failManualJob(id) != 1) {
+                logger.warn("Manual migration stop not confirmed: jobId={}", id);
+            }
+        } catch (MigrationExecutionFence.Unavailable lost) {
+            throw lost;
+        } catch (RuntimeException unavailable) {
+            logger.warn("Manual migration requires offline reconciliation: jobId={}, type={}", id, unavailable.getClass().getSimpleName());
+        }
+    }
+
     /** Each planned archive is visited once; only individual image writes are committed.
      * The complete count is based on actual durable image references, not attempts. */
     private void runClaimedArchiveJob(MigrationJob job,MigrationExecutionFence.Lease lease) {
@@ -560,8 +589,8 @@ final class MigrationBatchExecutor {
                 currentSjh = planned[1];
                 Map<String,Object> counts = scanMapper.countArchiveMigrationImages(archiveId, job.getMaxScanId());
                 imageTotal = number(counts, "total"); imageMigrated = number(counts, "migrated");
-                if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
-                        currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
+                if (!checkpointManualArchive(lease, id, processed, failed, total, currentSjh,
+                        imageTotal, imageMigrated, processedImages, failedImages)) return;
                 int cursor = 0;
                 if (currentSjh.trim().matches("[0-9]{4,64}") && Objects.equals(currentSjh, scanMapper.findMigrationArchiveSjh(archiveId))) {
                     while (true) {
@@ -588,8 +617,8 @@ final class MigrationBatchExecutor {
                         lease.check();
                         counts = scanMapper.countArchiveMigrationImages(archiveId, job.getMaxScanId());
                         imageTotal = number(counts,"total"); imageMigrated = number(counts,"migrated");
-                        if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
-                                currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
+                        if (!checkpointManualArchive(lease, id, processed, failed, total, currentSjh,
+                                imageTotal, imageMigrated, processedImages, failedImages)) return;
                         if (cancelled) break;
                     }
                 }
@@ -600,8 +629,8 @@ final class MigrationBatchExecutor {
                 processed++;
                 if (imageTotal == 0 || imageMigrated != imageTotal
                         || !Objects.equals(currentSjh, scanMapper.findMigrationArchiveSjh(archiveId))) failed++;
-                if (migrationJobMapper.updateArchiveProgress(id, processed, failed, calculateRate(processed,total),
-                        currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
+                if (!checkpointManualArchive(lease, id, processed, failed, total, currentSjh,
+                        imageTotal, imageMigrated, processedImages, failedImages)) return;
             }
             cancelled |= Boolean.TRUE.equals(migrationJobMapper.isCancelRequested(id));
             settleClaimedJob(job, lease, cancelled ? "cancelled" : failed > 0 ? "completed_with_errors" : "completed",
@@ -632,7 +661,7 @@ final class MigrationBatchExecutor {
             }
             if (rejected) {
                 if ("auto".equals(job.getMode())) pauseAfterRejectedWrite(jobId, lease);
-                else logger.warn("Migration terminal update rejected: jobId={}", jobId);
+                else stopUnconfirmedManualJob(jobId, lease);
                 return;
             }
             MigrationJob current = migrationJobMapper.findById(jobId);
@@ -645,8 +674,9 @@ final class MigrationBatchExecutor {
                         jobId, current.getStatus(), current.getProcessedCount(), current.getFailedCount());
             } else {
                 logger.warn("Migration terminal outcome not confirmed: jobId={}", jobId);
-                // 回执丢失时不重放完成写入。仅在仍持有执行权且复读确认任务活动时暂停。
+                // 只处理仍由本执行器持有的活动任务。回执丢失时不重放完成写入。
                 if ("auto".equals(job.getMode())) pauseAfterRejectedWrite(jobId, lease);
+                else stopUnconfirmedManualJob(jobId, lease);
             }
         } catch (MigrationExecutionFence.Unavailable lost) {
             throw lost;

@@ -227,6 +227,16 @@ public interface MigrationJobMapper {
         """)
     int pauseAuto(@Param("id") long id,@Param("reason") String reason);
 
+    // 取消和异常收口竞争同一行。保留数据库已经确认的计数、图片领取和逐本进度。
+    @Update("""
+        UPDATE app.migration_job SET status=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
+            error_message='迁移已停止，进度未确认，请核对在途记录', completed_at=statement_timestamp(),
+            updated_at=statement_timestamp()
+        WHERE id=#{id} AND mode<>'auto' AND status IN ('running','cancelling')
+          AND started_at IS NOT NULL AND completed_at IS NULL
+        """)
+    int failManualJob(@Param("id") long id);
+
     // Preserve the last confirmed counters when a database acknowledgement is uncertain.
     @Update("""
         WITH stopped AS (

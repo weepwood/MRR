@@ -256,6 +256,15 @@ class MigrationServiceImplTest {
         when(migrationJobMapper.isCancelRequested(7L)).thenReturn(false);
         when(migrationJobMapper.markRunning(eq(7L), any(Date.class))).thenAnswer(call->{persisted.get().setStatus("running");return 1;});
         when(migrationJobMapper.updateProgress(eq(7L),anyLong(),anyLong(),any(BigDecimal.class))).thenReturn(1);
+        when(migrationJobMapper.complete(eq(7L), eq("completed"), eq(1L), eq(1L), eq(0L),
+                any(BigDecimal.class), isNull(), any(Date.class))).thenAnswer(call -> {
+            var job = persisted.get();
+            job.setStatus(call.getArgument(1));
+            job.setProcessedCount(call.getArgument(3));
+            job.setFailedCount(call.getArgument(4));
+            job.setCompletedAt(call.getArgument(7));
+            return 1;
+        });
         when(scanMapper.findPendingMigrationAfterId(0, 10, null, 1)).thenReturn(List.of(pending));
         when(sourceResolver.resolve(pending)).thenReturn(resolved(file));
         when(ossService.calculateMd5(file.toString())).thenReturn("0123456789abcdef0123456789abcdef");
@@ -287,6 +296,7 @@ class MigrationServiceImplTest {
         verify(ossService, times(1)).generatePresignedUrl(anyString());
         // Check again between fetching the batch and uploading its first image.
         verify(migrationJobMapper, times(2)).findExecutionState(7L);
+        verify(migrationJobMapper, never()).failManualJob(anyLong());
         verify(migrationJobMapper,times(2)).isCancelRequested(7L);
     }
 

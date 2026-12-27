@@ -250,6 +250,73 @@ class ClassificationCatalogPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(service.get(actor, version)).isEqualTo(previous);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "unpaired"})
+    void ruleTestKeepsTheSameVersionErrorsAsTheEditor(String state) {
+        var access = mock(MedicalAccess.class);
+        when(access.require(actor.getId(), "ocr:config")).thenReturn(actor);
+        var facts = mock(OcrMapper.class);
+        var fact = new com.zjcxph.imgapi.ocr.OcrModels.Fact();
+        fact.setArchiveId(42L);
+        fact.setLinesJson("[]");
+        when(facts.fact(9)).thenReturn(fact);
+        when(facts.belongs(9,42L)).thenReturn(true);
+        var nested = new TransactionTemplate(manager);
+        nested.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+        var test = new ClassificationCatalogService(catalog, mapper, facts, access, nested);
+        if ("missing".equals(state)) {
+            rejected(404, () -> test.test(actor, "missing", 9));
+        } else {
+            String version = service.create(actor, bundle("未发布"));
+            jdbc.update("DELETE FROM app.mr_ocr_lexicon_set WHERE version=?", version);
+            rejected(409, () -> test.test(actor, version, 9));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"name", "keyword", "term", "alias", "error"})
+    void invalidDatabaseTextCannotReplaceAnExistingDraft(String field) {
+        var valid = bundle("扩展字𠮷");
+        String version = service.create(actor, valid);
+        var existing = service.get(actor, version);
+        String malformed = "合成" + (char) 0 + "文本";
+        String unpaired = "残缺" + (char) 0xd800;
+        var invalid = new Bundle("name".equals(field) ? malformed : "改版",
+                "keyword".equals(field) ? bundle(malformed).rules() : valid.rules(),
+                List.of(new Lexicon("term".equals(field) ? unpaired : "词条",
+                        List.of("alias".equals(field) ? malformed : "别名"),
+                        List.of("error".equals(field) ? unpaired : "误字"))));
+        rejected(400, () -> service.update(actor, version, invalid));
+        assertThat(service.get(actor, version)).isEqualTo(existing);
+    }
+
+    @Test
+    void lexiconTextLimitsApplyToIndividualAliasesAndOcrCorrections() {
+        String longest = "测".repeat(256);
+        var word = new Lexicon("词", List.of(longest), List.of(longest));
+        var draft = new Bundle("边界", List.of(), List.of(word));
+        String version = service.create(actor, draft);
+        for (var invalid : List.of(new Lexicon("词", java.util.Collections.singletonList(null), List.of()),
+                new Lexicon("词", List.of(), List.of(longest + "试")))) {
+            rejected(400, () -> service.update(actor, version, new Bundle("修改", List.of(), List.of(invalid))));
+            assertThat(service.get(actor, version)).isEqualTo(draft);
+        }
+    }
+
+    @Test
+    void serializationFailureRollsBackAllEarlierChangesToTheDraft() {
+        class BrokenAliases extends java.util.ArrayList<String> {
+            @com.fasterxml.jackson.annotation.JsonValue
+            public String brokenValue() { throw new IllegalStateException("synthetic conversion failure"); }
+        }
+        String version = service.create(actor, bundle("保存前"));
+        var before = service.get(actor, version);
+        var invalid = new Bundle("编辑后", bundle("新关键词").rules(),
+                List.of(new Lexicon("新词条", new BrokenAliases(), List.of())));
+        rejected(400, () -> service.update(actor, version, invalid));
+        assertThat(service.get(actor, version)).isEqualTo(before);
+    }
+
     @Test
     void testReadsOnlyTheSelectedRuleVersionAndDoesNotPublishIt() {
         String version = service.create(actor, bundle("标题"));

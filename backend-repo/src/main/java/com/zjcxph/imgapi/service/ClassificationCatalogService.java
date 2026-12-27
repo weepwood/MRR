@@ -85,8 +85,9 @@ public class ClassificationCatalogService {
         AuthSession actor=authorize(session);access.require(actor.getId(),"record:read","ocr:text-read");
         var fact=ocr.fact(scan);
         if(fact==null || !ocr.belongs(scan,fact.getArchiveId())) throw new BusinessException(404,"没有有效 OCR 结果");
+        // 版本不存在或两侧不一致时保留读取草稿的业务状态。
+        Bundle bundle = get(session, version);
         try {
-            Bundle bundle=get(session,version);
             var page=new OcrProtocol.Result("test",fact.getImageWidth(),fact.getImageHeight(),
                     OcrProtocol.JSON.readValue(fact.getLinesJson(),new TypeReference<>(){}),fact.getEngineVersion());
             return engine.classify(bundle.rules(),bundle.lexicon(),page);
@@ -97,11 +98,13 @@ public class ClassificationCatalogService {
         if(bundle==null || bundle.name()==null || bundle.name().isBlank() || bundle.name().length()>128 || bundle.rules()==null
                 || bundle.rules().size()>1000 || bundle.lexicon()==null || bundle.lexicon().size()>1000) throw new BusinessException(400,"规则集参数无效");
         try {
+            requireStorableText(bundle.name());
             // 与两张条目表的唯一键一致，在改动草稿前报告重复输入。
             record RuleKey(int type, String keyword, String scope, String mode, boolean negative) {}
             Set<RuleKey> keys = new HashSet<>();
             for (Rule rule : bundle.rules()) {
                 engine.validate(rule);
+                requireStorableText(rule.keyword());
                 // 规则表 NUMERIC(8,3)，与配置页最小权重对齐，避免正权重落库变成零。
                 if (rule.weight() < 0.001) throw new IllegalArgumentException();
                 if (!keys.add(new RuleKey(rule.targetType(), rule.keyword(), rule.matchScope(), rule.matchMode(), rule.negative()))) {
@@ -113,11 +116,22 @@ public class ClassificationCatalogService {
                 if (!terms.add(entry.term())) throw new IllegalArgumentException();
                 if(entry.term()==null || entry.term().isBlank() || entry.term().length()>256 || entry.aliases()==null || entry.commonOcrErrors()==null
                         || entry.aliases().size()>30 || entry.commonOcrErrors().size()>30) throw new IllegalArgumentException();
-                for(String value:java.util.stream.Stream.concat(entry.aliases().stream(),entry.commonOcrErrors().stream()).toList())
-                    if(value==null || value.isBlank() || value.length()>256) throw new IllegalArgumentException();
+                requireStorableText(entry.term());
+                for (String value : java.util.stream.Stream.concat(entry.aliases().stream(), entry.commonOcrErrors().stream()).toList()) {
+                    if (value == null || value.isBlank() || value.length() > 256) throw new IllegalArgumentException();
+                    requireStorableText(value);
+                }
             }
         } catch(Exception e) {throw new BusinessException(400,"分类规则或词库无效");}
     }
+
+    // PostgreSQL 文本和 JSONB 不可存储 NUL，未配对的代理字符在编码时也无法原样保留。
+    private static void requireStorableText(String value) {
+        if (value.codePoints().anyMatch(code -> code == 0 || Character.getType(code) == Character.SURROGATE)) {
+            throw new IllegalArgumentException();
+        }
+    }
+
     private void save(long ruleSet, long lexiconSet, Bundle bundle) {
         try {
             for (var rule : bundle.rules()) {

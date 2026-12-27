@@ -28,19 +28,14 @@ import static org.mockito.Mockito.when;
 class DeploymentReadinessServiceTest {
 
     private static DeploymentReadinessService readiness(OssService oss) {
-        return readiness(oss, "oss");
-    }
-
-    private static DeploymentReadinessService readiness(OssService oss, String preferred) {
         var source = mock(ImageUrlService.class);
-        when(source.getEffectiveImageSource()).thenReturn(preferred);
         return new DeploymentReadinessService(mock(JdbcTemplate.class), mock(Flyway.class), new ImageProperties(),
                 new ArchiveExportProperties(), source, oss, mock(SystemSettingService.class), 0, 48, 1, 1000000);
     }
 
     @Test
     void localDirectoryOnlySupportsGatewayDelivery(@org.junit.jupiter.api.io.TempDir Path root) throws Exception {
-        var service = readiness(mock(OssService.class), "local");
+        var service = readiness(mock(OssService.class));
         try {
             var properties = (ImageProperties) ReflectionTestUtils.getField(service, "imageProperties");
             var source = (ImageUrlService) ReflectionTestUtils.getField(service, "imageUrlService");
@@ -62,14 +57,14 @@ class DeploymentReadinessServiceTest {
     }
 
     private static Map<?, ?> imageCheck(DeploymentReadinessService service) {
-        return ReflectionTestUtils.invokeMethod(service, "checkNginxSources");
+        return ReflectionTestUtils.invokeMethod(service, "checkNginxSources", "local");
     }
 
     @Test
     void saturatedProbeKeepsSourceSeverityAndSkipsStorage() {
         for (String preferred : new String[]{"oss", "nas"}) {
             var oss = mock(OssService.class);
-            var service = readiness(oss, preferred);
+            var service = readiness(oss);
             var gate = new CountDownLatch(1);
             try {
                 var pool = (ThreadPoolExecutor) ReflectionTestUtils.getField(service, "ossHealthExecutor");
@@ -78,7 +73,7 @@ class DeploymentReadinessServiceTest {
                     return true;
                 });
                 pool.submit(() -> true);
-                var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+                var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss", preferred);
                 assertEquals(false, result.get("passed"));
                 assertEquals("oss".equals(preferred) ? "CRITICAL" : "WARNING", result.get("severity"));
                 assertEquals("检查失败（RejectedExecutionException）", result.get("message"));
@@ -107,16 +102,16 @@ class DeploymentReadinessServiceTest {
         });
         var service = readiness(oss);
         try {
-            var first = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+            var first = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss", "oss");
             assertTrue(entered.await(1, TimeUnit.SECONDS));
             assertEquals(false, first.get("passed"));
             assertEquals("CRITICAL", first.get("severity"));
-            var retry = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+            var retry = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss", "oss");
             assertEquals(false, retry.get("passed"));
             var pool = (ThreadPoolExecutor) ReflectionTestUtils.getField(service, "ossHealthExecutor");
             assertTrue(pool.getQueue().isEmpty());
             release.countDown();
-            assertEquals(true, ((Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss")).get("passed"));
+            assertEquals(true, ((Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss", "oss")).get("passed"));
         } finally {
             release.countDown();
             service.shutdown();
@@ -131,7 +126,7 @@ class DeploymentReadinessServiceTest {
         when(oss.browseObjects("medical-records/", null, 1)).thenAnswer(call -> { release.await(); return null; });
         try {
             Thread.currentThread().interrupt();
-            var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss");
+            var result = (Map<?, ?>) ReflectionTestUtils.invokeMethod(service, "checkOss", "oss");
             assertTrue(Thread.interrupted());
             assertEquals(false, result.get("passed"));
         } finally {

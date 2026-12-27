@@ -84,6 +84,19 @@ class ArchiveManifestServiceTest {
         when(repo.next(bounded)).thenReturn(Optional.of(candidate));
         service(true).tick();
         verify(repo).finish(bounded, "PARTIAL");
+        verify(repo).retry(bounded, true);
+        verifyNoInteractions(mapper, storage);
+    }
+
+    @Test
+    void acknowledgedLegacyTruncationNeverConsumesARetry() {
+        var bounded = new ArchiveManifestRepository.Lease(1L, 9L, 50, 1, 9, ArchiveManifestRepository.MAX_FILES, UUID.randomUUID());
+        when(repo.claim(any())).thenReturn(Optional.of(bounded));
+        when(repo.next(bounded)).thenReturn(Optional.of(candidate));
+        when(repo.finish(bounded, "PARTIAL")).thenReturn(true);
+        service(true).tick();
+        verify(repo).finish(bounded, "PARTIAL");
+        verify(repo, never()).retry(any(), anyBoolean());
         verifyNoInteractions(mapper, storage);
     }
 

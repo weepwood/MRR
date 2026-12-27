@@ -205,7 +205,7 @@ class ArchiveManifestPostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"jump", "ahead", "invalid-anomaly"})
+    @ValueSource(strings = {"jump", "ahead", "invalid-anomaly", "unknown-anomaly"})
     void recoveryNeedsContinuousAuditAndRecognizedAnomalies(String damage) {
         long archive = archive();
         scan(archive, 1, 1);
@@ -221,11 +221,12 @@ class ArchiveManifestPostgresqlIT extends PostgresqlIntegrationTestSupport {
             case "jump" -> jdbc.update("UPDATE app.mrr_archive_manifest_recovery SET attempt=3 WHERE manifest_id=?", id);
             case "ahead" -> jdbc.update("UPDATE app.mrr_archive_manifest_recovery SET processed=2 WHERE manifest_id=?", id);
             case "invalid-anomaly" -> jdbc.update("UPDATE app.mrr_archive_manifest_anomaly SET status='VERIFIED' WHERE manifest_id=?", id);
+            case "unknown-anomaly" -> jdbc.update("UPDATE app.mrr_archive_manifest_anomaly SET status='UNDEFINED' WHERE manifest_id=?", id);
         }
         assertThat(repo.resume(archive, id, 9)).isFalse();
         assertThat(repo.get(id).orElseThrow().recoveryCount()).isOne();
         assertThat(repo.report(archive, id)).isEmpty();
-        if ("invalid-anomaly".equals(damage)) {
+        if (damage.endsWith("-anomaly")) {
             assertThatThrownBy(() -> service(repo).issues(id, 0)).isInstanceOf(BusinessException.class);
         }
     }

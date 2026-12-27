@@ -3,6 +3,7 @@ import type { PrintPreparation } from '../../composables/useArchivePrint'
 import type { GalleryImage } from '../../types'
 import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
+import { useIntersectionObserver } from '@vueuse/core'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch } from 'vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
@@ -22,6 +23,7 @@ import PrintToneLevels from './PrintToneLevels.vue'
 
 const props = defineProps<{
   images: GalleryImage[]
+  loadedIndices: () => number[]
   retainedSelection: number | null
   filename: string
   securityMark: string
@@ -49,6 +51,25 @@ function sourcePage(image: GalleryImage) {
 }
 const removed: { image: GalleryImage, position: number }[] = reactive([])
 const thumbnails = ref<HTMLElement>()
+// 原图响应可能禁止缓存。仅延迟清单中较远的副本，纸张预览和输出仍逐张加载、核对。
+const thumbnailSlots = ref<HTMLImageElement[]>([])
+const initialThumbnailCount = 8
+const deferThumbnails = originalItems.length > initialThumbnailCount && typeof IntersectionObserver === 'function'
+const startedThumbnails = reactive(new Set(deferThumbnails ? props.loadedIndices() : []))
+if (deferThumbnails) {
+  useIntersectionObserver(thumbnailSlots, (entries, observer) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !open.value || !thumbnails.value?.contains(target)) { continue }
+      startedThumbnails.add(Number((target as HTMLImageElement).dataset.thumbnailIndex))
+      observer.unobserve(target)
+    }
+  }, { root: thumbnails, rootMargin: '80px' })
+}
+function thumbnailSource(image: GalleryImage) {
+  const original = originalIndex(image)
+  return !deferThumbnails || original < initialThumbnailCount || startedThumbnails.has(original) ? image.imageUrl : undefined
+}
+
 const settingsScroll = ref<HTMLElement>()
 const settings = reactive<PrintSettings>(defaultPrintSettings())
 const defaultSettings = defaultPrintSettings()
@@ -490,7 +511,7 @@ function confirm() {
               <GripVertical :size="14" />
             </button>
             <button type="button" class="print-thumbnail" :aria-current="i === index ? 'true' : undefined" :aria-label="`预览原始影像 ${sourcePage(image)}`" @click="index = i">
-              <img :src="image.imageUrl" alt="" loading="lazy" draggable="false">
+              <img ref="thumbnailSlots" :data-thumbnail-index="originalIndex(image)" :src="thumbnailSource(image)" alt="" loading="lazy" draggable="false">
               <span><b>{{ sourcePage(image) }}</b><small :title="getTypeLabel(image.btype)">{{ getTypeLabel(image.btype) }}</small><small v-if="settings.perPage > 1">打印页 {{ Math.floor(i / settings.perPage) + 1 }}</small></span>
             </button>
             <el-button text size="small" :icon="X" :aria-label="`移除原始影像 ${sourcePage(image)}`" @click="remove(i)" />

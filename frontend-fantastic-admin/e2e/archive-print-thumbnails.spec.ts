@@ -23,6 +23,26 @@ async function openPrintList(page: Page) {
 }
 
 for (const width of [1366, 390]) {
+  test(`${width}px 打印清单只补邻近缩略图，滑到末尾能看原图，回到开头不撤下已读图`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 768 })
+    const { dialog, slots } = await openPrintList(page)
+    const loaded = await page.locator('.thumb-media img').evaluateAll(images =>
+      images.filter(el => (el as HTMLImageElement).naturalWidth > 0).map(el => el.getAttribute('src')),
+    )
+    const bound = await slots.evaluateAll(images => images.map(el => el.getAttribute('src')).filter(Boolean))
+    await expect(slots.first()).toHaveAttribute('src', /-0\.svg$/)
+    expect(bound.filter(src => !loaded.includes(src)).length).toBeLessThanOrEqual(8)
+    expect(bound.length).toBeLessThan(25)
+    await expect(slots.last()).not.toHaveAttribute('src', /.+/)
+    await slots.last().scrollIntoViewIfNeeded()
+    await expect(slots.last()).toHaveAttribute('src', /-49\.svg$/)
+    await expect.poll(() => slots.last().evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
+    await slots.first().scrollIntoViewIfNeeded()
+    await expect(slots.first()).toHaveAttribute('src', /-0\.svg$/)
+    await expect(slots.last()).toHaveAttribute('src', /-49\.svg$/)
+    await expect(dialog.getByRole('button', { name: '确认打印' })).toBeEnabled()
+  })
+
   test(`${width}px 收起清单时跳页，再展开可见并加载当前印张对应的原图`, async ({ page }) => {
     await page.setViewportSize({ width, height: 768 })
     const { dialog, slots } = await openPrintList(page)
@@ -48,6 +68,7 @@ test('反向排序、移除和撤销后，首次出现在清单的缩略图按�
   const { dialog, slots, papers } = await openPrintList(page)
   await slots.nth(15).scrollIntoViewIfNeeded()
   await expect(slots.first()).not.toBeInViewport()
+  await expect(slots.last()).not.toHaveAttribute('src', /.+/)
   await dialog.getByRole('button', { name: '排序', exact: true }).click()
   await page.getByText('反向顺序', { exact: true }).click()
   await expect(slots.first()).toBeInViewport({ ratio: 0.95 })
@@ -69,5 +90,31 @@ test('反向排序、移除和撤销后，首次出现在清单的缩略图按�
   await page.getByRole('button', { name: '打印选中页面（50）' }).click()
   await expect(dialog.getByRole('button', { name: '确认打印' })).toBeEnabled()
   await expect(slots.first()).toHaveAttribute('src', /-0\.svg$/)
+  await expect(slots.last()).not.toHaveAttribute('src', /.+/)
   await expect(papers.last()).toHaveAttribute('src', /-49\.svg$/)
+})
+
+test('打开打印清单即沿用已读的远处影像，按选图对应来源，不按同名页值', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await prepareReader(page, { count: 50 })
+  await page.goto(`/archive?bah=${firstBah}`)
+  const cards = page.locator('.thumb-item')
+  const read = cards.nth(16).locator('.thumb-media img')
+  await cards.nth(16).scrollIntoViewIfNeeded()
+  await expect(read).toHaveClass(/is-loaded/)
+  await expect(read).toHaveAttribute('src', /-16\.svg$/)
+  await page.locator('.type-tabs .el-checkbox').first().click()
+  await page.getByRole('button', { name: '打印选中页面（50）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  await expect(dialog.getByRole('button', { name: '确认打印' })).toBeEnabled()
+  const copy = dialog.locator('.print-thumbnail img').nth(16)
+  await expect(copy).not.toBeInViewport()
+  await expect(copy).toHaveAttribute('src', /-16\.svg$/)
+  await expect(dialog.locator('.print-thumbnail img').last()).not.toHaveAttribute('src', /.+/)
+})
+
+test('浏览器不支持交叉观察时保留原生缩略图加载，仍可确认整组打印', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'IntersectionObserver'))
+  const { slots } = await openPrintList(page)
+  await expect(slots.last()).toHaveAttribute('src', /-49\.svg$/)
 })

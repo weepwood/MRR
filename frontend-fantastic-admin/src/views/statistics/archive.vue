@@ -143,6 +143,7 @@ const typeDisplayMode = ref<ArchiveTypeDisplayMode>(archiveLocalPreferences.valu
 const searchBarRef = ref<InstanceType<typeof ArchiveSearchBar>>()
 const nextLookupOpen = ref(false)
 const archiveHeaderRef = ref<InstanceType<typeof ArchiveHeader> | null>(null)
+const archivePage = ref<HTMLElement>()
 const thumbStripRef = ref<InstanceType<typeof ThumbStrip> | null>(null)
 const previewPanelRef = ref<InstanceType<typeof PreviewPanel> | null>(null)
 const viewportNavigation = ref<ViewportNavigation | null>(null)
@@ -773,6 +774,16 @@ function handleSaveType(image: GalleryImage, type: number) {
 
 const printOpen = ref(false)
 const printSnapshot = shallowRef<GalleryImage[]>([])
+// 打印清单打开时只读当前档案已经加载的图片。只传选图序号，不保存原图或链接。
+function loadedPrintIndices() {
+  const loaded = new Set<string>()
+  for (const img of archivePage.value?.querySelectorAll('img') ?? []) {
+    const src = img.getAttribute('src')
+    if (src && img.complete && img.naturalWidth > 0) { loaded.add(src) }
+  }
+  return printSnapshot.value.flatMap((image, i) => image.imageUrl && loaded.has(image.imageUrl) ? [i] : [])
+}
+
 const retainedSelection = ref<number | null>(null)
 const pagePrint = computed(() => {
   if (!showSelectionStatus.value || !userStore.isSessionVerified || !auth('record:read')) { return undefined }
@@ -1106,7 +1117,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+  <div ref="archivePage" class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <!-- 页面没有可见标题栏，这里提供主标题供读屏与路由定位；独立页与嵌入页共用。 -->
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
@@ -1144,6 +1155,7 @@ onUnmounted(() => {
       v-model="printOpen"
       v-model:preparation="printPreparation"
       :images="printSnapshot"
+      :loaded-indices="loadedPrintIndices"
       :retained-selection="retainedSelection"
       :filename="printFilename"
       :security-mark="printSecurityMark"

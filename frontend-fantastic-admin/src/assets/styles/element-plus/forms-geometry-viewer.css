@@ -102,6 +102,11 @@ body .el-switch .el-switch__core .el-switch__inner {
   transition: none;
 }
 
+/* 关闭态是中灰轨道，主色按钮的白字在这里对比不足。禁用态沿用下方独立表面。 */
+body .el-switch:not(.is-checked) .el-switch__inner-wrapper {
+  color: var(--mrr-switch-off-foreground);
+}
+
 body .el-switch.is-checked .el-switch__core .el-switch__inner {
   padding-inline: 5px calc(var(--mrr-switch-thumb) + 5px);
 }

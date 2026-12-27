@@ -1,8 +1,23 @@
 <script setup lang="ts">
+import { useEventListener } from '@vueuse/core'
 import zhCN from 'element-plus/es/locale/lang/zh-cn'
 
 // All native paginators share the same localized page-size label.
 const locale = { ...zhCN, el: { ...zhCN.el, pagination: { ...zhCN.el.pagination, pagesize: ' 条/页' } } }
+
+// 空格会触发原生复选框的 click。ElSwitch 阻止默认动作后，Chromium 和 WebKit
+// 可能在 Vue 更新后才回滚 checked。下一帧只校正原生读数，不发事件、不写模型。
+useEventListener(document, 'click', (event) => {
+  const input = event.target
+  if (!(input instanceof HTMLInputElement) || !input.matches('.el-switch__input[type="checkbox"][role="switch"]')) { return }
+  requestAnimationFrame(() => {
+    if (!event.defaultPrevented || !input.isConnected) { return }
+    const state = input.getAttribute('aria-checked')
+    if ((state === 'true' || state === 'false') && String(input.checked) !== state) {
+      input.checked = state === 'true'
+    }
+  })
+}, { capture: true })
 
 const settingsStore = useSettingsStore()
 let darkThemePromise: Promise<unknown> | undefined

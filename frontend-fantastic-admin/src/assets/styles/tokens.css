@@ -189,6 +189,7 @@
   --mrr-segmented-track: #edf0f4;
   --mrr-segmented-selection: var(--mrr-card);
   --mrr-switch-track: #8795a9;
+  --mrr-switch-off-foreground: #101010;
   --mrr-scroll-thumb: #b4bfcd;
   --mrr-scroll-thumb-hover: #8795a9;
   --mrr-muted-foreground: hsl(var(--muted-foreground));

@@ -117,6 +117,31 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       await expectReadable(page.getByTestId('role-link').locator('span'))
     })
 
+    test(`${palette}/${scheme} 开关在开启和关闭时都能读出状态`, async ({ page }) => {
+      const errors = await prepareVisualPage(page, scheme, palette)
+      // 开发者设置只核对默认外观，不改变业务配置。
+      await page.goto('/settings?section=developer')
+      const legacy = page.getByRole('switch', { name: '兼容旧版影像档案袋调用' })
+      await expect(legacy).toBeEnabled()
+      await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
+      await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(scheme === 'dark')
+      await expect(legacy).not.toBeChecked()
+      const caption = (field: Locator) => page.locator('.el-switch').filter({ has: field }).locator('.el-switch__inner-wrapper span')
+      await expect(caption(legacy)).toHaveText('关闭')
+      await expectReadable(caption(legacy))
+
+      await page.goto('/oss-migration')
+      const refresh = page.getByRole('switch', { name: '自动刷新迁移状态' })
+      await expect(refresh).toBeChecked()
+      await expect(caption(refresh)).toHaveText('自动')
+      await expectReadable(caption(refresh))
+      await refresh.press('Space')
+      await expect(refresh).not.toBeChecked()
+      await expect(caption(refresh)).toHaveText('手动')
+      await expectReadable(caption(refresh))
+      expect(errors).toEqual([])
+    })
+
     test.describe(`${palette}/${scheme} 独立登录页`, () => {
       test.use({ storageState: 'e2e/.auth/anonymous.json' })
       test('环境说明和版本不因父级透明度丢失对比度', async ({ page }) => {

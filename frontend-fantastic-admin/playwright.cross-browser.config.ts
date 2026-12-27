@@ -31,6 +31,7 @@ const workflowChecks = [
   'shared-ui-layout',
   'statistics-query-results',
   'statistics-year-shortcut',
+  'switch-unification',
   'v11-entry-quality',
   'v11-loaded-states',
   'v11-repair-workbench',

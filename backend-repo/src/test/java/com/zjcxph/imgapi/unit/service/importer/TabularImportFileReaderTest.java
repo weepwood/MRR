@@ -224,6 +224,79 @@ class TabularImportFileReaderTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"xls", "xlsx"})
+    void unsupportedFormulaCannotReuseCachedDataOrEchoTheExpression(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellValue("name");
+            var cell = sheet.createRow(1).createCell(0);
+            cell.setCellFormula("SYNTHETIC_MISSING(123456)");
+            cell.setCellValue("synthetic-cache");
+            assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 2 行第 1 列").hasMessageContaining("公式无法计算")
+                    .hasMessageNotContaining("SYNTHETIC_MISSING").hasMessageNotContaining("123456")
+                    .hasMessageNotContaining("synthetic-cache");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void rejectsLossyNumericCodeFormatsAndKeepsExactMasks(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellValue(" patientID ");
+            var code = sheet.createRow(1).createCell(0);
+            var style = workbook.createCellStyle();
+            code.setCellStyle(style);
+            code.setCellValue(123);
+            style.setDataFormat(workbook.createDataFormat().getFormat("\"P-\"0000"));
+            assertThat(reader.read(excel(workbook, extension), 1_000_000, 10).rows().getFirst().values())
+                    .containsExactly("P-0123");
+            style.setDataFormat(workbook.createDataFormat().getFormat("000-000"));
+            assertThat(reader.read(excel(workbook, extension), 1_000_000, 10).rows().getFirst().values())
+                    .containsExactly("000-123");
+            code.setCellValue(123.125);
+            style.setDataFormat(workbook.createDataFormat().getFormat("0.0000"));
+            assertThat(reader.read(excel(workbook, extension), 1_000_000, 10).rows().getFirst().values())
+                    .containsExactly("123.1250");
+
+            code.setCellValue(12345.6);
+            for (String format : new String[]{"00000000", "#,##0", "[>0]\"\";General", "yyyy-mm-dd",
+                    "\"P-\"0000", "0%"}) {
+                style.setDataFormat(workbook.createDataFormat().getFormat(format));
+                assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                        .as("format %s", format)
+                        .isInstanceOf(IllegalArgumentException.class)
+                        .hasMessageContaining("第 2 行第 1 列").hasMessageContaining("文本")
+                        .hasMessageNotContaining("12345");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
+    void generalFormatCannotCollapseTwoDistinctIdentifiers(String extension) throws Exception {
+        try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellValue("cid");
+            sheet.createRow(1).createCell(0).setCellValue(123_456_789_012_345d);
+            sheet.createRow(2).createCell(0).setCellValue(123_456_789_012_346d);
+            assertThatThrownBy(() -> reader.read(excel(workbook, extension), 1_000_000, 10))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 2 行第 1 列").hasMessageContaining("文本")
+                    .hasMessageNotContaining("123456").hasMessageNotContaining("1.23457");
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("0"));
+            sheet.getRow(1).getCell(0).setCellStyle(style);
+            sheet.getRow(2).getCell(0).setCellStyle(style);
+            assertThat(reader.read(excel(workbook, extension), 1_000_000, 10).rows())
+                    .extracting(row -> row.values().getFirst())
+                    .containsExactly("123456789012345", "123456789012346");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xls", "xlsx"})
     void keepsRawValuesForIntegerChecksIncludingFormulaResults(String extension) throws Exception {
         try (Workbook workbook = extension.equals("xls") ? new HSSFWorkbook() : new XSSFWorkbook()) {
             var sheet = workbook.createSheet();

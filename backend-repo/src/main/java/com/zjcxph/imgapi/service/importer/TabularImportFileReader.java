@@ -26,12 +26,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Component
 public class TabularImportFileReader {
 
     private static final DateTimeFormatter NORMALIZED_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    private static final Pattern NON_DIGIT = Pattern.compile("[^0-9]");
     private static final Set<String> INTEGER_COLUMNS = Set.of("pages", "btype", "filesize");
     private static final Set<String> CODE_COLUMNS = Set.of(
             "bah", "sjh", "brxh", "idcard", "patientid", "cid", "openerno", "box_no", "expected_box_no");
@@ -151,15 +153,22 @@ public class TabularImportFileReader {
             String field = DataExchangeImportSupport.normalizeHeader(header);
             double value = cell.getNumericCellValue();
             // 与导出端 16 位起按文本保护的规则一致，显示格式无法恢复已丢失的精度。
-            if (Math.abs(value) >= 1e15 && (CODE_COLUMNS.contains(field) || "filesize".equals(field))) {
+            boolean identifier = CODE_COLUMNS.contains(field);
+            if (Math.abs(value) >= 1e15 && (identifier || "filesize".equals(field))) {
                 throw cellError(cell, "长数字可能已丢失精度，请核对原始资料并重新录为文本");
             }
             if (DateUtil.isCellDateFormatted(cell)) {
+                if (identifier) {
+                    throw cellError(cell, "编号被识别为日期，请核对原始资料并重新录为文本");
+                }
                 LocalDateTime dateTime = cell.getLocalDateTimeCellValue();
                 if (!"admissiontime".equals(field) && LocalTime.MIDNIGHT.equals(dateTime.toLocalTime())) {
                     return dateTime.toLocalDate().toString();
                 }
                 return dateTime.format(NORMALIZED_DATE_TIME);
+            }
+            if (identifier) {
+                return checkedIdentifier(cell, value, formatter.formatCellValue(cell));
             }
             if (INTEGER_COLUMNS.contains(field)) {
                 // 按原值执行非负整数和范围校验，保留被显示格式舍去的小数。
@@ -167,6 +176,26 @@ public class TabularImportFileReader {
             }
         }
         return formatter.formatCellValue(cell);
+    }
+
+    private String checkedIdentifier(Cell cell, double value, String display) {
+        // 编号可保留补零、分组或文字前缀。数字显示若发生取整或缩写，不能据此关联病案。
+        if (!display.isBlank()) {
+            var original = BigDecimal.valueOf(value);
+            try {
+                var shown = new BigDecimal(display.strip().replace(",", ""));
+                if (shown.compareTo(original) == 0) {
+                    return display;
+                }
+            } catch (NumberFormatException customCode) {
+                // 例如 P-0123 和 000-123，保留显示形式，仍须能从数字部分核对原值。
+                String digits = NON_DIGIT.matcher(display).replaceAll("");
+                if (!digits.isEmpty() && new BigDecimal(digits).compareTo(original) == 0) {
+                    return display;
+                }
+            }
+        }
+        throw cellError(cell, "编号显示与原始数值不一致，请核对原始资料并重新录为文本");
     }
 
     private IllegalArgumentException cellError(Cell cell, String problem) {

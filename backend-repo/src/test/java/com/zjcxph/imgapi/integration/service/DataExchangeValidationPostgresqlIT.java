@@ -82,6 +82,27 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void roundedFormulaCannotCreateADifferentPatientCode(boolean dryRun) throws Exception {
+        try (var workbook = new XSSFWorkbook()) {
+            var sheet = sheetWithHeaders(workbook, PATIENT_HEADERS);
+            sheet.createRow(1).createCell(0).setCellValue("00000123");
+            var code = sheet.createRow(2).createCell(0);
+            code.setCellFormula("1236/10");
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("00000000"));
+            code.setCellStyle(style);
+            var file = xlsx(workbook);
+
+            assertThatThrownBy(() -> patients.importPatients(file, dryRun))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("第 3 行第 1 列").hasMessageContaining("文本")
+                    .hasMessageNotContaining("1236").hasMessageNotContaining("00000124");
+            assertThat(count("mr_patient")).isZero();
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void patientFormulasUseTheWorkbookCalendarAndReplayOnlyOnce(boolean date1904) throws Exception {
         try (var workbook = new XSSFWorkbook()) {

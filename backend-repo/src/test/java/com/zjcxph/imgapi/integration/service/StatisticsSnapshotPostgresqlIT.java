@@ -25,6 +25,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
@@ -55,7 +57,40 @@ class StatisticsSnapshotPostgresqlIT extends PostgresqlIntegrationTestSupport {
                         marker, marker, LocalDate.now().toString()));
                 return totals;
             }).when(observed).getTotalStatistics();
+            doAnswer(call -> {
+                var rows = delegatesTo(mapper).answer(call);
+                int offset = call.getArgument(0);
+                // 满页读完后删除唯一记录，越界空页读完后补一条。写事务须真正提交。
+                writer.executeWithoutResult(tx -> {
+                    if (offset == 0) {
+                        jdbc.update("DELETE FROM app.mr_statistics WHERE type=?", marker);
+                    } else {
+                        jdbc.update("INSERT INTO app.mr_statistics(bah,type,pages,date) VALUES (?,?,8,'2026-01-02')",
+                                UUID.randomUUID().toString(), marker);
+                    }
+                });
+                return rows;
+            }).when(observed).findWithConditionAndPagination(anyInt(), anyInt(), any(), any(), any(), any(),
+                    any(), any(), any(), any());
             return new StatisticsServiceImpl(observed);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void pageAndTotalReflectTheSameSnapshotDuringConcurrentChanges(int page) {
+        try {
+            jdbc.update("INSERT INTO app.mr_statistics(bah,type,pages,date) VALUES (?,?,7,'2026-01-01')",
+                    wiring.marker, wiring.marker);
+            var result = new StatisticsController(service).getAllStatistics(page, 1, null, null, null,
+                    wiring.marker, null, null, null, null).getData();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_statistics WHERE type=?",
+                    Long.class, wiring.marker)).isEqualTo(page == 1 ? 0L : 2L);
+            assertThat(result.getList()).hasSize(page == 1 ? 1 : 0);
+            assertThat(result.getTotal()).isOne();
+            assertThat(result.getTotalPages()).isOne();
+        } finally {
+            jdbc.update("DELETE FROM app.mr_statistics WHERE type=?", wiring.marker);
         }
     }
 

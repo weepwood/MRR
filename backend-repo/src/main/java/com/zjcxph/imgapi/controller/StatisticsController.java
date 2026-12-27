@@ -78,39 +78,9 @@ public class StatisticsController {
 
         PaginationUtils.validatePageParams(page, size);
 
-        String normalizedKeyword = normalize(keyword);
-        String normalizedBah = normalize(bah);
-        String normalizedSjh = normalize(sjh);
-        String normalizedType = normalize(type);
-        String normalizedStartDate = normalize(startDate);
-        String normalizedEndDate = normalize(endDate);
-        String normalizedSortBy = normalizeSortBy(sortBy);
-        String normalizedSortOrder = normalizeSortOrder(sortOrder);
-
-        List<Statistics> statistics = statisticsService.findWithConditionAndPagination(
-                page,
-                size,
-                normalizedKeyword,
-                normalizedBah,
-                normalizedSjh,
-                normalizedType,
-                normalizedStartDate,
-                normalizedEndDate,
-                normalizedSortBy,
-                normalizedSortOrder
-        );
-        // 非首页空页可能越界，只有非空尾页或不足一页的首页能确定精确总数。
-        long totalCount;
-        if (statistics.size() < size && (page == 1 || !statistics.isEmpty())) {
-            totalCount = (page - 1L) * size + statistics.size();
-        } else {
-            totalCount = statisticsService.getTotalCountByCondition(
-                    normalizedKeyword, normalizedBah, normalizedSjh, normalizedType,
-                    normalizedStartDate, normalizedEndDate);
-        }
-
-        PageResult<Statistics> pageResult = PageResult.of(statistics, totalCount, page, size);
-        return Result.success(pageResult);
+        return Result.success(statisticsService.getPageSnapshot(page, size, normalize(keyword), normalize(bah),
+                normalize(sjh), normalize(type), normalize(startDate), normalize(endDate),
+                normalizeSortBy(sortBy), normalizeSortOrder(sortOrder)));
     }
 
     @Operation(summary = "根据病案号查询统计数据")

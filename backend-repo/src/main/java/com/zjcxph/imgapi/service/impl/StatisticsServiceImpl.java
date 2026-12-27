@@ -3,6 +3,7 @@ package com.zjcxph.imgapi.service.impl;
 import com.zjcxph.imgapi.mapper.StatisticsMapper;
 import com.zjcxph.imgapi.dto.resp.BAHStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.DateStatisticsDTO;
+import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.Statistics;
 import com.zjcxph.imgapi.service.StatisticsService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
@@ -25,6 +26,19 @@ public class StatisticsServiceImpl implements StatisticsService {
 
     public StatisticsServiceImpl(StatisticsMapper statisticsMapper) {
         this.statisticsMapper = statisticsMapper;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Statistics> getPageSnapshot(int page, int size, String keyword, String bah, String sjh,
+                                                  String type, String startDate, String endDate, String sortBy, String sortOrder) {
+        List<Statistics> rows = findWithConditionAndPagination(
+                page, size, keyword, bah, sjh, type, startDate, endDate, sortBy, sortOrder);
+        // 不足一页的首页或非空尾页可直接推导总数，越界空页仍需精确计数。
+        long total = rows.size() < size && (page == 1 || !rows.isEmpty())
+                ? (page - 1L) * size + rows.size()
+                : getTotalCountByCondition(keyword, bah, sjh, type, startDate, endDate);
+        return PageResult.of(rows, total, page, size);
     }
 
     @Override

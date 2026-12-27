@@ -1,6 +1,27 @@
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
+test('窄屏翻到页尾时回到顶部按钮不遮挡跳页输入', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/database-browse')
+  await page.getByRole('button', { name: '浏览影像记录（合成）' }).press('Enter')
+  const jump = page.getByRole('spinbutton', { name: '页', exact: true })
+  await expect(jump).toHaveValue('1')
+  const back = page.getByRole('button', { name: '回到顶部' })
+  for (const width of [390, 320, 760]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await back.focus()
+    await expect(back).toBeInViewport({ ratio: 0.99 })
+    await expect.poll(() => jump.evaluate((input) => {
+      const box = input.getBoundingClientRect()
+      return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === input
+    })).toBe(true)
+    await expect(back).toBeFocused()
+  }
+})
+
 test('真实可用宽度驱动筛选栏，保留表格布局及查询按钮', async ({ page }) => {
   await isolateLocalVisualSettings(page)
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { enableMotion: false, pageTitleStyle: 'card' }, layout: { enableMobileAdaptation: true } })))

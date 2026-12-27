@@ -185,7 +185,7 @@ public class ScanDataExchangeService {
         if (errors.size() > before) {
             return null;
         }
-        return new ScanData(sjh, bah, brxh, folder, filename, btype == null ? 0 : btype, fileSize);
+        return new ScanData(sjh, bah, brxh, folder, filename, btype, fileSize);
     }
 
     private ImportOutcome stageAndImport(
@@ -208,7 +208,7 @@ public class ScanDataExchangeService {
                     brxh text,
                     folder text not null,
                     filename text not null,
-                    btype integer not null,
+                    btype integer,
                     file_size bigint,
                     archive_id bigint
                 ) on commit drop
@@ -227,22 +227,6 @@ public class ScanDataExchangeService {
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN, dryRun, errors);
 
         jdbcTemplate.query("""
-                select s.source_row, count(*) as matches
-                from pg_temp.mrr_scan_import_stage s
-                join mr_scan t on t.folder = s.folder and t.filename = s.filename
-                group by s.seq, s.source_row
-                having count(*) > 1 or bool_or(t.uploadflag is null or t.uploadflag = 0)
-                order by s.seq
-                """, (RowCallbackHandler) resultSet -> errors.add(
-                resultSet.getInt("source_row"),
-                "folder/filename",
-                resultSet.getLong("matches") > 1
-                        ? "数据库中同一目录和文件名存在多条扫描记录，请先处理历史冲突"
-                        : "目标扫描已停用或状态未知，请先核实来源",
-                ""
-        ));
-
-        jdbcTemplate.query("""
                 select source_row, bah
                 from pg_temp.mrr_scan_import_stage
                 where sjh is null and archive_id is null
@@ -257,89 +241,102 @@ public class ScanDataExchangeService {
             return new ImportOutcome(0, 0, 0);
         }
 
-        int databaseDuplicates = queryCount("""
-                select count(*)
+        // 与人工分类保持相同锁序。文件解析及暂存均在写入授权锁外完成。
+        if (!dryRun) medicalAccess.requireCurrentWrite("record:edit");
+        ImportOutcome outcome = inspectTargets(rows.size(), dryRun, errors);
+        if (dryRun || errors.hasErrors()) return outcome;
+
+        ArchiveImportMasterWriter.bind(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN);
+
+        int changed = jdbcTemplate.update("""
+                update mr_scan t
+                set brxh = s.brxh,
+                    file_size = s.file_size,
+                    archive_id = s.archive_id
                 from pg_temp.mrr_scan_import_stage s
-                where exists (
+                where t.uploadflag <> 0
+                  and t.folder = s.folder
+                  and t.filename = s.filename
+                  and t.sjh is not distinct from s.sjh
+                  and t.bah is not distinct from s.bah
+                  and (t.archive_id is null or t.archive_id = s.archive_id)
+                  and (
+                      t.brxh is distinct from s.brxh
+                      or t.file_size is distinct from s.file_size
+                      or t.archive_id is distinct from s.archive_id
+                  )
+                """);
+
+        ArchiveImportClaimCheck.requireExpectedWrites(outcome.updatedRows(), changed);
+        int inserted = jdbcTemplate.update("""
+                insert into mr_scan
+                (sjh, bah, brxh, folder, filename, btype, file_size,
+                 uploadflag, migration_status, archive_id)
+                select s.sjh,
+                       s.bah,
+                       s.brxh,
+                       s.folder,
+                       s.filename,
+                       coalesce(s.btype, 0),
+                       s.file_size,
+                       1,
+                       'not_migrated',
+                       s.archive_id
+                from pg_temp.mrr_scan_import_stage s
+                where not exists (
                     select 1
                     from mr_scan t
                     where t.folder = s.folder
                       and t.filename = s.filename
-                      and t.sjh is not distinct from s.sjh
-                      and t.bah is not distinct from s.bah
-                      and t.brxh is not distinct from s.brxh
-                      and t.btype is not distinct from s.btype
-                      and t.file_size is not distinct from s.file_size
-                      and t.archive_id = s.archive_id
                 )
+                order by s.seq
                 """);
-        int existingPaths = queryCount("""
-                select count(*)
-                from pg_temp.mrr_scan_import_stage s
-                where exists (
-                    select 1
-                    from mr_scan t
-                    where t.folder = s.folder
-                      and t.filename = s.filename
+        ArchiveImportClaimCheck.requireExpectedWrites(outcome.insertedRows(), inserted);
+        return outcome;
+    }
+
+    /**
+     * 只按暂存路径寻找目标。正式提交按 ID 锁定命中的行，直到完成主档绑定与写入。
+     * 同一次读取计算冲突和去重数，预检不锁业务行。已有影像永远不经此入口改类。
+     */
+    private ImportOutcome inspectTargets(int total, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
+        String lock = dryRun ? "" : "order by t.id for no key update of t";
+        return jdbcTemplate.query("""
+                with targets as materialized (
+                    select s.source_row,
+                           t.uploadflag is null or t.uploadflag = 0 as inactive,
+                           s.btype is not null and t.btype is distinct from s.btype as type_conflict,
+                           t.sjh is not distinct from s.sjh
+                             and t.bah is not distinct from s.bah
+                             and t.brxh is not distinct from s.brxh
+                             and t.file_size is not distinct from s.file_size
+                             and t.archive_id = s.archive_id as unchanged
+                    from pg_temp.mrr_scan_import_stage s
+                    join mr_scan t on t.folder = s.folder and t.filename = s.filename
+                    %s
                 )
-                """);
-        int updatedRows = existingPaths - databaseDuplicates;
-        int insertedRows = rows.size() - existingPaths;
-
-        if (!dryRun) {
-            // Parsing and temporary staging stay outside the authorization fence.
-            medicalAccess.requireCurrentWrite("record:edit");
-            ArchiveImportMasterWriter.bind(jdbcTemplate, ArchiveImportClaimCheck.Stage.SCAN);
-
-            int changed = jdbcTemplate.update("""
-                    update mr_scan t
-                    set brxh = s.brxh,
-                        btype = s.btype,
-                        file_size = s.file_size,
-                        archive_id = s.archive_id
-                    from pg_temp.mrr_scan_import_stage s
-                    where t.uploadflag <> 0
-                      and t.folder = s.folder
-                      and t.filename = s.filename
-                      and t.sjh is not distinct from s.sjh
-                      and t.bah is not distinct from s.bah
-                      and (t.archive_id is null or t.archive_id = s.archive_id)
-                      and (
-                          t.brxh is distinct from s.brxh
-                          or t.btype is distinct from s.btype
-                          or t.file_size is distinct from s.file_size
-                          or t.archive_id is distinct from s.archive_id
-                      )
-                    """);
-
-            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows, changed);
-            int inserted = jdbcTemplate.update("""
-                    insert into mr_scan
-                    (sjh, bah, brxh, folder, filename, btype, file_size,
-                     uploadflag, migration_status, archive_id)
-                    select s.sjh,
-                           s.bah,
-                           s.brxh,
-                           s.folder,
-                           s.filename,
-                           s.btype,
-                           s.file_size,
-                           1,
-                           'not_migrated',
-                           s.archive_id
-                    from pg_temp.mrr_scan_import_stage s
-                    where not exists (
-                        select 1
-                        from mr_scan t
-                        where t.folder = s.folder
-                          and t.filename = s.filename
-                    )
-                    order by s.seq
-                    """);
-            ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
-        }
-
-        return new ImportOutcome(insertedRows, updatedRows, databaseDuplicates);
+                select source_row, count(*) as matches, bool_or(inactive) as inactive,
+                       bool_or(type_conflict) as type_conflict, bool_and(unchanged) as unchanged
+                from targets group by source_row order by source_row
+                """.formatted(lock), rs -> {
+            int existing = 0;
+            int duplicates = 0;
+            while (rs.next()) {
+                int row = rs.getInt("source_row");
+                existing++;
+                if (rs.getLong("matches") > 1) {
+                    errors.add(row, "folder/filename", "数据库中同一目录和文件名存在多条扫描记录，请先处理历史冲突", "");
+                } else if (rs.getBoolean("inactive")) {
+                    errors.add(row, "folder/filename", "目标扫描已停用或状态未知，请先核实来源", "");
+                } else {
+                    if (rs.getBoolean("type_conflict")) {
+                        errors.add(row, "btype", "已有影像类型不同，请留空保留原类型或通过正式分类流程更正", "");
+                    }
+                    if (rs.getBoolean("unchanged")) duplicates++;
+                }
+            }
+            return new ImportOutcome(total - existing, existing - duplicates, duplicates);
+        });
     }
 
     private void bindRow(PreparedStatement statement, ScanImportRow row) throws SQLException {
@@ -351,13 +348,8 @@ public class ScanDataExchangeService {
         statement.setString(5, data.brxh());
         statement.setString(6, data.folder());
         statement.setString(7, data.filename());
-        statement.setInt(8, data.btype());
+        statement.setObject(8, data.btype());
         statement.setObject(9, data.fileSize());
-    }
-
-    private int queryCount(String sql) {
-        Integer value = jdbcTemplate.queryForObject(sql, Integer.class);
-        return value == null ? 0 : value;
     }
 
     private record ImportOutcome(int insertedRows, int updatedRows, int databaseDuplicateRows) {
@@ -368,5 +360,5 @@ public class ScanDataExchangeService {
     private record ScanPath(String folder, String filename) {}
 
     private record ScanData(String sjh, String bah, String brxh, String folder, String filename,
-                            int btype, Long fileSize) {}
+                            Integer btype, Long fileSize) {}
 }

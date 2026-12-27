@@ -142,7 +142,7 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
 
         DataExchangeImportResult result = importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                00000001,1,B1,F1,a.jpg,5,99
+                00000001,1,B1,F1,a.jpg,,99
                 00000001,1,B1,F1,b.jpg,0,20
                 """);
         assertThat(result.canImport()).isTrue();
@@ -157,7 +157,7 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
                 .filteredOn(scan -> "a.jpg".equals(scan.getFilename()))
                 .first()
                 .satisfies(scan -> {
-                    assertThat(scan.getBtype()).isEqualTo(5);
+                    assertThat(scan.getBtype()).isZero();
                     assertThat(scan.getFileSize()).isEqualTo(99L);
                 });
     }
@@ -172,11 +172,11 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
         var workers = java.util.concurrent.Executors.newFixedThreadPool(16);
         try {
             for (int round = 0; round < 2; round++) {
-                int expectedType = round == 0 ? 0 : 5;
+                long expectedSize = round == 0 ? 10L : 99L;
                 if (round == 1) {
                     var imported = importScans(false, """
                             sjh,bah,brxh,folder,filename,btype,filesize
-                            00000001,1,B1,F1,a.jpg,5,99
+                            00000001,1,B1,F1,a.jpg,,99
                             """);
                     assertThat(imported.updatedRows()).isEqualTo(1);
                 }
@@ -192,11 +192,12 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
                 start.countDown();
                 for (int i = 0; i < tasks.size(); i++) {
                     var result = tasks.get(i).get(10, java.util.concurrent.TimeUnit.SECONDS);
-                    int type = i % 2 == 0 ? expectedType : 0;
+                    long size = i % 2 == 0 ? expectedSize : 20L;
                     String filename = i % 2 == 0 ? "a.jpg" : "b.jpg";
                     assertThat(result.scans()).singleElement().satisfies(scan -> {
                         assertThat(scan.getFilename()).isEqualTo(filename);
-                        assertThat(scan.getBtype()).isEqualTo(type);
+                        assertThat(scan.getBtype()).isZero();
+                        assertThat(scan.getFileSize()).isEqualTo(size);
                     });
                 }
             }

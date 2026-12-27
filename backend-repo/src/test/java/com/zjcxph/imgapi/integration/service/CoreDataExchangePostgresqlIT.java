@@ -242,21 +242,21 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         DataExchangeImportResult updated = scanDataExchangeService.importScans(csv("scan-update.csv", """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,100,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456
+                100,100,BR001,24.04/24.04.07/100-1,0001.jpg,3,3456
                 """), false);
 
         assertThat(updated.updatedRows()).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject(
                 "select btype from app.mr_scan where sjh = '100'",
                 Integer.class
-        )).isEqualTo(5);
+        )).isEqualTo(3);
 
         StringWriter scanWriter = new StringWriter();
         exportService.exportScan(null, "100", null, null, null, null, null, scanWriter);
         assertThat(scanWriter.toString()).startsWith(
                 "\uFEFFsjh,bah,brxh,folder,filename,btype,filesize\n"
         );
-        assertThat(scanWriter.toString()).contains("100,100,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456");
+        assertThat(scanWriter.toString()).contains("100,100,BR001,24.04/24.04.07/100-1,0001.jpg,3,3456");
     }
 
     @Test

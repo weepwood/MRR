@@ -4,7 +4,7 @@ import type { GalleryImage } from '../../types'
 import type { PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
-import { computed, onMounted, onUnmounted, reactive, ref, toRaw, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch } from 'vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
@@ -321,10 +321,14 @@ const sheetSources = computed(() => {
   const start = sheet.value * settings.perPage
   return items.value.slice(start, start + settings.perPage).map(sourcePage).join(' · ')
 })
-watch([index, showList, () => items.value.length], () => {
+// 反向排序可能保持下标为 0，但当前影像已改变。
+watch([index, showList, () => items.value.length, () => items.value[index.value]], async () => {
+  // 弹窗插槽内的 v-show 要等本轮更新完成，隐藏时滚动不会生效。
+  await nextTick()
+  if (!open.value || !showList.value) { return }
   const active = thumbnails.value?.querySelector<HTMLElement>('.print-thumbnail-row.active')
-  if (showList.value && active) { active.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
-}, { flush: 'post' })
+  active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
 watch(settingsTab, () => {
   if (settingsScroll.value) { settingsScroll.value.scrollTop = 0 }
 }, { flush: 'post' })

@@ -3,7 +3,7 @@ import type { OcrBatch, OcrBatchPreview, OcrBatchRequest, OcrRevert } from '@/ap
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useDocumentVisibility, useIntervalFn } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import { actOnOcrBatch, createOcrBatch, listOcrBatches, listOcrBatchJobs, previewOcrBatch, previewOcrRollback, rollbackOcrBatchPage } from '@/api/modules/ocr-batches'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppError from '@/components/AppError/index.vue'
@@ -23,6 +23,7 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission as auth } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import BatchPaging from './BatchPaging.vue'
 
 defineOptions({ name: 'OcrBatchesPage' })
 
@@ -71,7 +72,16 @@ const previewScope = ref('')
 const busy = ref(false)
 const loadError = ref('')
 const denied = ref(false)
-const after = ref('')
+// 接口只返回本页数组。每个成功前进的游标对应一整页，不推算总页数。
+const batchSize = 20
+const jobSize = 50
+const batchCursors = ref<string[]>([])
+const batchEnd = ref(false)
+const paging = ref(false)
+const jobCursors = ref<string[]>([])
+const jobEnd = ref(false)
+const jobPanel = ref<InstanceType<typeof MrrSectionCard>>()
+const batchPanel = ref<InstanceType<typeof MrrDataTablePanel>>()
 const childBatch = ref('')
 const childJobs = ref<string[]>([])
 const selectedJob = ref('')
@@ -92,19 +102,28 @@ const canRollback = computed(() => available.value && auth('classification:revie
 let generation = 0
 let context = 0
 
-async function loadPage(cursor: string) {
+async function loadPage(cursors: string[] = [], refresh = false) {
   if (!available.value || visibility.value === 'hidden') { return }
   const requestContext = context
   const version = ++generation
   loading.value = true
+  paging.value = !refresh
   try {
-    const result = await listOcrBatches(cursor)
+    const result = await listOcrBatches(cursors.at(-1) ?? '')
     if (version !== generation) { return }
     if (!Array.isArray(result.data)) { throw new Error('批次响应无效') }
     denied.value = false
-    after.value = cursor
-    batches.value = result.data
     loadError.value = ''
+    if (cursors.length > batchCursors.value.length && !result.data.length) {
+      batchEnd.value = true
+      return
+    }
+    // 轮询只刷新本页。同一条末记录已经探到底时，保持末页提示。
+    batchEnd.value = result.data.length < batchSize
+      || (refresh && batchEnd.value && result.data.at(-1)?.id === batches.value.at(-1)?.id)
+    batchCursors.value = cursors
+    batches.value = result.data
+    if (childBatch.value && !result.data.some(row => row.id === childBatch.value)) { clearJobs() }
   }
   catch (error) {
     if (requestContext !== context) { return }
@@ -113,10 +132,20 @@ async function loadPage(cursor: string) {
     else if (version === generation) { loadError.value = '批次读取失败，请稍后刷新' }
   }
   finally {
-    if (version === generation) { loading.value = false }
+    if (version === generation) {
+      loading.value = false
+      paging.value = false
+    }
   }
 }
-function reload() { return loadPage(after.value) }
+function reload() { return loadPage(batchCursors.value, true) }
+function nextPage() {
+  const cursor = batches.value.at(-1)?.id
+  if (cursor && !paging.value) { return loadPage([...batchCursors.value, cursor]) }
+}
+function previousPage() {
+  if (batchCursors.value.length && !paging.value) { return loadPage(batchCursors.value.slice(0, -1)) }
+}
 const polling = useIntervalFn(() => {
   if (!loading.value) { void reload() }
 }, 3000, { immediate: false })
@@ -133,15 +162,15 @@ function resetContext(accessDenied = false) {
   polling.pause()
   loading.value = false
   batches.value = []
-  after.value = ''
+  batchCursors.value = []
+  batchEnd.value = false
+  paging.value = false
   loadError.value = ''
   preview.value = null
   form.idempotencyKey = ''
   form.autoApply = false
   autoAvailable.value = false
-  childBatch.value = ''
-  childJobs.value = []
-  selectedJob.value = ''
+  clearJobs()
   rollbackOpen.value = false
   rollbackRows.value = []
   rollbackMessage.value = ''
@@ -221,7 +250,7 @@ async function create() {
     preview.value = null
     autoAvailable.value = false
     form.idempotencyKey = ''
-    await loadPage('')
+    await loadPage()
   })
 }
 async function action(id: string, value: 'pause' | 'resume' | 'cancel') {
@@ -244,16 +273,55 @@ async function action(id: string, value: 'pause' | 'resume' | 'cancel') {
     if (current()) { await reload() }
   })
 }
-async function children(id: string, next = false) {
-  if (!auth('classification:read')) { return }
+function clearJobs() {
+  childBatch.value = ''
+  childJobs.value = []
+  selectedJob.value = ''
+  jobCursors.value = []
+  jobEnd.value = false
+}
+async function children(id: string, move?: 'next' | 'previous') {
+  if (!auth('classification:read') || paging.value || (move && id !== childBatch.value)) { return }
+  const trigger = document.activeElement
   await attempt(async (current) => {
-    const cursor = next && childBatch.value === id ? childJobs.value[childJobs.value.length - 1] || '' : ''
-    const jobs = (await listOcrBatchJobs(id, cursor)).data || []
-    if (!current()) { return }
+    let cursors: string[] = []
+    if (move === 'next') {
+      const cursor = childJobs.value.at(-1)
+      if (!cursor || jobEnd.value) { return }
+      cursors = [...jobCursors.value, cursor]
+    }
+    if (move === 'previous') {
+      if (!jobCursors.value.length) { return }
+      cursors = jobCursors.value.slice(0, -1)
+    }
+    const { data } = await listOcrBatchJobs(id, cursors.at(-1) ?? '')
+    if (!current() || !batches.value.some(row => row.id === id)) { return }
+    if (!Array.isArray(data)) { throw new Error('病案任务响应无效') }
+    if (move === 'next' && !data.length) {
+      jobEnd.value = true
+      return
+    }
     childBatch.value = id
-    childJobs.value = jobs
-    selectedJob.value = childJobs.value[0] || ''
+    jobCursors.value = cursors
+    jobEnd.value = data.length < jobSize
+    childJobs.value = data
+    selectedJob.value = data[0] ?? ''
+    await nextTick()
+    if (!move && current() && document.activeElement === trigger) {
+      const panel: HTMLElement | undefined = jobPanel.value?.$el
+      panel?.focus({ preventScroll: true })
+      panel?.scrollIntoView({ block: 'start' })
+    }
   })
+}
+async function returnToBatches() {
+  const panel: HTMLElement | undefined = batchPanel.value?.$el
+  const row = panel?.querySelector('.ocr-batches__current-actions')
+  const trigger = row?.querySelector<HTMLButtonElement>('button[aria-label="查看明细与审核"]')
+    ?? row?.querySelector<HTMLButtonElement>('.mrr-table-actions__button--more')
+  clearJobs()
+  await nextTick()
+  if (trigger?.isConnected) { trigger.focus() }
 }
 const { maxInlineActions, actionColumnWidth } = useTableActionLayout(4, 2)
 function batchActions(row: OcrBatch): MrrTableAction[] {
@@ -271,7 +339,6 @@ function selectBatchAction(key: string, row: OcrBatch) {
   else if (key === 'rollback') { void inspectRollback(row.id) }
   else if (key === 'pause' || key === 'resume' || key === 'cancel') { void action(row.id, key) }
 }
-function nextPage() { return loadPage(batches.value.at(-1)?.id || '') }
 onMounted(() => void reload())
 function validPreviewRows(rows: OcrRevert[] | undefined, after: number) {
   if (!Array.isArray(rows) || rows.length > 50 || !rows.every((row, index) =>
@@ -338,14 +405,13 @@ async function skipRollbackPage() {
       description="仅识别有效、已核验病案关联且未分类的影像。主要运行时段为北京时间 22:00–06:00。"
     >
       <template #actions>
-        <el-button @click="loadPage('')">
+        <el-button :disabled="paging" @click="loadPage()">
           <FaIcon name="i-lucide:refresh-cw" />
           刷新首批
         </el-button>
       </template>
     </MrrPageHeader>
 
-    <el-alert v-if="loadError && batches.length" :title="`${loadError}，当前显示上次读取结果`" type="error" :closable="false" />
     <MrrSectionCard
       v-if="available && !denied"
       title="批次范围"
@@ -402,18 +468,29 @@ async function skipRollbackPage() {
       </div>
     </MrrSectionCard>
 
-    <MrrDataTablePanel title="识别批次" :count="batches.length" count-label="当前页">
+    <MrrDataTablePanel ref="batchPanel" title="识别批次" :loading="paging && !!batches.length" :result-key="batchCursors.length">
       <template #actions>
-        <el-button :disabled="batches.length < 20" @click="nextPage">
-          更多批次
-        </el-button>
+        <BatchPaging
+          v-if="batches.length"
+          label="批次"
+          :page="batchCursors.length + 1"
+          :count="batches.length"
+          :size="batchSize"
+          :end="batchEnd"
+          :busy="busy || paging"
+          @previous="previousPage"
+          @next="nextPage"
+        />
+      </template>
+      <template v-if="loadError && batches.length" #toolbar>
+        <el-alert :title="`${loadError}，当前显示上次读取结果`" type="error" :closable="false" />
       </template>
 
       <AppLoading v-if="loading && !batches.length" type="table" :rows="5" />
       <AppError v-else-if="loadError && !batches.length" :message="loadError" @retry="reload" />
       <AppEmpty v-else-if="!batches.length" size="compact" description="暂无批次记录，可在上方创建" />
-      <el-table v-else :data="batches" stripe>
-        <el-table-column v-bind="tableSequenceColumn(0, batches.length)" />
+      <el-table v-else :data="batches" stripe row-key="id">
+        <el-table-column v-bind="tableSequenceColumn(batchCursors.length * batchSize, batches.length)" />
         <el-table-column prop="id" label="批次" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="ocr-batches__mono">{{ row.id }}</span>
@@ -452,7 +529,7 @@ async function skipRollbackPage() {
         </el-table-column>
         <el-table-column label="操作" :width="actionColumnWidth" fixed="right" align="center">
           <template #default="{ row }">
-            <MrrTableActions :actions="batchActions(row as OcrBatch)" :max-inline="maxInlineActions" @select="selectBatchAction($event, row as OcrBatch)" />
+            <MrrTableActions :class="{ 'ocr-batches__current-actions': row.id === childBatch }" :actions="batchActions(row as OcrBatch)" :max-inline="maxInlineActions" @select="selectBatchAction($event, row as OcrBatch)" />
           </template>
         </el-table-column>
       </el-table>
@@ -460,16 +537,37 @@ async function skipRollbackPage() {
 
     <MrrSectionCard
       v-if="childBatch && auth('classification:read')"
+      ref="jobPanel"
+      class="ocr-batches__jobs mrr-focus-surface"
+      role="region"
+      aria-label="批次任务与人工审核"
+      tabindex="-1"
       title="批次任务与人工审核"
       body-padding="compact"
     >
-      <div class="ocr-batches__job-toolbar">
+      <template #actions>
+        <el-button :disabled="busy || paging" @click="returnToBatches">
+          返回批次列表
+        </el-button>
+      </template>
+      <p class="ocr-batches__source">
+        批次 <span class="ocr-batches__mono">{{ childBatch }}</span>
+      </p>
+      <AppEmpty v-if="!childJobs.length" size="compact" description="此批次暂无病案任务" />
+      <div v-else class="ocr-batches__job-toolbar">
         <el-select v-model="selectedJob" class="ocr-batches__job-select" aria-label="病案任务" placeholder="选择病案任务">
           <el-option v-for="id in childJobs" :key="id" :value="id" :label="id" />
         </el-select>
-        <el-button :disabled="childJobs.length < 50" @click="children(childBatch, true)">
-          更多病案任务
-        </el-button>
+        <BatchPaging
+          label="病案任务"
+          :page="jobCursors.length + 1"
+          :count="childJobs.length"
+          :size="jobSize"
+          :end="jobEnd"
+          :busy="busy || paging"
+          @previous="children(childBatch, 'previous')"
+          @next="children(childBatch, 'next')"
+        />
       </div>
       <ClassificationReview v-if="selectedJob" :job-id="selectedJob" />
     </MrrSectionCard>
@@ -611,6 +709,17 @@ async function skipRollbackPage() {
 .ocr-batches__failed {
   font-weight: 600;
   color: var(--mrr-tone-danger);
+}
+
+.ocr-batches__jobs {
+  scroll-margin-top: var(--mrr-space-4);
+}
+
+.ocr-batches__source {
+  margin: 0 0 var(--mrr-space-2);
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
+  overflow-wrap: anywhere;
 }
 
 .ocr-batches__job-toolbar {

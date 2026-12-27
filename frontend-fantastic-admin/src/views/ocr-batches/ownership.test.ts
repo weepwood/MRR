@@ -22,7 +22,12 @@ vi.mock('@/composables/useTableActionLayout', () => ({ useTableActionLayout: () 
 vi.mock('element-plus', async original => ({ ...await original<typeof import('element-plus')>(), ElMessage: { error: vi.fn() } }))
 const wrappers: ReturnType<typeof shallowMount>[] = []
 interface State {
-  children: (id: string) => Promise<void>
+  children: (id: string, move?: 'next' | 'previous') => Promise<void>
+  selectedJob: string
+  batchEnd: boolean
+  batchCursors: string[]
+  jobEnd: boolean
+  previousPage: () => Promise<void>
   batchActions: (row: typeof running) => { key: string, visible?: boolean }[]
   childJobs: string[]
   inspect: () => Promise<void>
@@ -91,6 +96,83 @@ it.each(['unmount', 'session', 'permission', 'state'])('取消前重新验证 %s
   await task
   expect(act).not.toHaveBeenCalled()
 })
+it('整页后的空响应保留批次和审核选择，轮询仍以原页游标刷新', async () => {
+  const page = Array.from({ length: 20 }, (_, i) => ({ id: `batch-${i + 1}`, status: 'SUCCESS' }))
+  list.mockResolvedValueOnce({ data: page })
+  const { vm } = await setup()
+  listJobs.mockResolvedValueOnce({ data: ['job-1', 'job-2'] })
+  await vm.children('batch-1')
+  vm.selectedJob = 'job-2'
+  list.mockResolvedValueOnce({ data: [] })
+  await vm.nextPage()
+  expect(list).toHaveBeenLastCalledWith('batch-20')
+  expect(vm.batches).toEqual(page)
+  expect(vm.batchEnd).toBe(true)
+  expect(vm.selectedJob).toBe('job-2')
+  list.mockResolvedValueOnce({ data: page })
+  await vm.reload()
+  expect(list).toHaveBeenLastCalledWith('')
+  expect(vm.batchEnd).toBe(true)
+  store.current.sessionEpoch++
+  await flushPromises()
+  expect(vm.selectedJob).toBe('')
+  expect(vm.batchCursors).toEqual([])
+})
+
+it('翻页失败保留原页，成功后收起旧批次的明细，上一页按历史游标返回', async () => {
+  const { vm } = await setup()
+  listJobs.mockResolvedValueOnce({ data: ['job-a'] })
+  await vm.children('a')
+  list.mockRejectedValueOnce(new Error('offline'))
+  await vm.nextPage()
+  expect(vm.loadError).toContain('批次读取失败')
+  expect(vm.selectedJob).toBe('job-a')
+  expect(vm.batches[0].id).toBe('a')
+  list.mockResolvedValueOnce({ data: [{ id: 'b', status: 'SUCCESS' }] })
+  await vm.nextPage()
+  expect(list).toHaveBeenLastCalledWith('a')
+  expect(vm.selectedJob).toBe('')
+  expect(vm.childJobs).toEqual([])
+  expect(vm.batchCursors).toEqual(['a'])
+  await vm.previousPage()
+  expect(list).toHaveBeenLastCalledWith('')
+  expect(vm.batches[0].id).toBe('a')
+  expect(vm.batchCursors).toEqual([])
+})
+
+it('病案任务的空尾页保留所选项，切换批次时重新判断末页', async () => {
+  list.mockResolvedValueOnce({ data: [running, { ...running, id: 'b' }] })
+  const { vm } = await setup()
+  const jobs = Array.from({ length: 50 }, (_, i) => `job-${i + 1}`)
+  listJobs.mockResolvedValueOnce({ data: jobs }).mockResolvedValueOnce({ data: [] })
+  await vm.children('a')
+  vm.selectedJob = 'job-16'
+  await vm.children('a', 'next')
+  expect(listJobs).toHaveBeenLastCalledWith('a', 'job-50')
+  expect(vm.selectedJob).toBe('job-16')
+  expect(vm.childJobs).toEqual(jobs)
+  expect(vm.jobEnd).toBe(true)
+  listJobs.mockResolvedValueOnce({ data: [] })
+  await vm.children('b')
+  expect(listJobs).toHaveBeenLastCalledWith('b', '')
+  expect(vm.selectedJob).toBe('')
+  expect(vm.childJobs).toEqual([])
+})
+
+it('子任务下一页失败不推进游标，返回上一页后按原批次加载', async () => {
+  const { vm } = await setup()
+  const jobs = Array.from({ length: 50 }, (_, i) => `job-${i + 1}`)
+  listJobs.mockResolvedValueOnce({ data: jobs }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: ['job-51'] }).mockResolvedValueOnce({ data: jobs })
+  await vm.children('a')
+  await vm.children('a', 'next')
+  expect(vm.selectedJob).toBe('job-1')
+  await vm.children('a', 'next')
+  expect(vm.selectedJob).toBe('job-51')
+  await vm.children('a', 'previous')
+  expect(listJobs.mock.calls).toEqual([['a', ''], ['a', 'job-50'], ['a', 'job-50'], ['a', '']])
+  expect(vm.selectedJob).toBe('job-1')
+})
+
 it('有效取消只发一次', async () => {
   const { vm } = await setup()
   await Promise.all([vm.action('a', 'cancel'), vm.action('a', 'cancel')])

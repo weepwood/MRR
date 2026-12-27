@@ -3,10 +3,8 @@ import type { Component } from 'vue'
 import type { DocumentationSettings } from '@/api/modules/documentation-settings'
 import { Network as Connection, FileText as Document, BookOpen as Reading, Settings as Setting } from 'lucide-vue-next'
 import { createDocumentationSession } from '@/api/modules/documentation'
-import {
-  DEFAULT_DOCUMENTATION_SETTINGS,
-  getPublicDocumentationSettings,
-} from '@/api/modules/documentation-settings'
+import { getPublicDocumentationSettings } from '@/api/modules/documentation-settings'
+import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import { notify } from '@/utils/notification'
 
@@ -22,14 +20,16 @@ interface DocumentationEntry {
 }
 
 const loading = ref(true)
-const documentationSettings = ref<DocumentationSettings>({ ...DEFAULT_DOCUMENTATION_SETTINGS })
+const documentationSettings = ref<DocumentationSettings>()
+const feedback = ref<HTMLElement>()
+const grid = ref<HTMLElement>()
 
 const entries = computed<DocumentationEntry[]>(() => [
   {
     key: 'documentationUserGuideUrl',
     title: '用户使用手册',
     description: '查看病案管理、影像浏览、统计分析和系统操作说明。',
-    target: documentationSettings.value.documentationUserGuideUrl,
+    target: documentationSettings.value?.documentationUserGuideUrl ?? '',
     icon: Reading,
     tone: 'primary',
   },
@@ -37,7 +37,7 @@ const entries = computed<DocumentationEntry[]>(() => [
     key: 'documentationDeveloperUrl',
     title: '开发文档',
     description: '查看前后端架构、开发流程、接口约定和数据库设计。',
-    target: documentationSettings.value.documentationDeveloperUrl,
+    target: documentationSettings.value?.documentationDeveloperUrl ?? '',
     icon: Document,
     tone: 'success',
   },
@@ -45,7 +45,7 @@ const entries = computed<DocumentationEntry[]>(() => [
     key: 'documentationOperationsUrl',
     title: '运维指南',
     description: '查看部署、日志、备份恢复、监控和故障处理说明。',
-    target: documentationSettings.value.documentationOperationsUrl,
+    target: documentationSettings.value?.documentationOperationsUrl ?? '',
     icon: Setting,
     tone: 'warning',
   },
@@ -58,6 +58,8 @@ const entries = computed<DocumentationEntry[]>(() => [
     tone: 'info',
   },
 ])
+
+const visibleEntries = computed(() => documentationSettings.value ? entries.value : entries.value.filter(entry => entry.key === 'api'))
 
 /**
  * 判断入口是否由后端直接提供。
@@ -93,29 +95,41 @@ async function openDocumentation(entry: DocumentationEntry) {
   }
 }
 
-onMounted(async () => {
+async function loadDocumentation(retry = false) {
+  if (retry && loading.value) { return }
+  loading.value = true
   try {
     documentationSettings.value = await getPublicDocumentationSettings()
+  }
+  catch {
+    documentationSettings.value = undefined
   }
   finally {
     loading.value = false
   }
-})
+
+  if (!retry) { return }
+  await nextTick()
+  // 重试按钮已卸载。等待期间若用户已转到其他控件，不抢回焦点。
+  if (document.activeElement !== document.body) { return }
+  const target = feedback.value ?? grid.value
+  target?.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+}
+
+onMounted(() => loadDocumentation())
 </script>
 
 <template>
   <MrrPageShell class="help-center">
-    <MrrPageHeader title="帮助与文档" description="用户手册、开发文档和运维指南由系统设置提供访问地址，实时 API 文档由当前后端服务提供。">
-      <template #actions>
-        <MrrStatusTag label="可配置文档入口" tone="neutral" />
-      </template>
-    </MrrPageHeader>
+    <MrrPageHeader title="帮助与文档" description="如需补充文档链接，请联系管理员在系统设置中配置。查看实时 API 文档需要系统查看权限。" />
 
-    <!-- 入口地址来自系统设置；加载完成前不展示可能被覆盖的默认链接。 -->
-    <AppLoading v-if="loading" type="card" :cols="3" />
-    <section v-else class="documentation-grid" aria-label="文档入口">
+    <div v-if="!documentationSettings" ref="feedback">
+      <AppLoading v-if="loading" type="card" :cols="3" />
+      <AppError v-else size="compact" message="用户手册、开发和运维文档链接加载失败，请重试。" @retry="loadDocumentation(true)" />
+    </div>
+    <section ref="grid" class="documentation-grid" aria-label="文档入口">
       <MrrSectionCard
-        v-for="entry in entries"
+        v-for="entry in visibleEntries"
         :key="entry.key"
         class="documentation-card"
         :class="`documentation-card--${entry.tone}`"
@@ -129,13 +143,13 @@ onMounted(async () => {
           <div class="card-content">
             <h2>{{ entry.title }}</h2>
             <p>{{ entry.description }}</p>
-            <MrrStatusTag v-if="!entry.target" label="尚未配置访问链接" tone="neutral" />
           </div>
           <div class="card-actions">
             <el-button
               type="primary"
               plain
               class="documentation-button"
+              :aria-label="entry.target ? `打开文档 · ${entry.title}` : undefined"
               :disabled="!entry.target"
               @click="openDocumentation(entry)"
             >
@@ -154,6 +168,10 @@ onMounted(async () => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--mrr-space-4);
+}
+
+.documentation-card:only-child {
+  grid-column: 1 / -1;
 }
 
 .documentation-entry {

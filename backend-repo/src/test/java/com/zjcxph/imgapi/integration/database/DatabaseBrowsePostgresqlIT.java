@@ -9,11 +9,15 @@ import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.repository.DatabaseBrowseRepository;
 import com.zjcxph.imgapi.service.DatabaseBrowseService;
 import com.zjcxph.imgapi.setting.browse.DbBrowseRegistry;
+import com.zjcxph.imgapi.setting.browse.DbBrowseTable;
 import com.zjcxph.imgapi.utils.AuthContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -123,6 +127,88 @@ class DatabaseBrowsePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         assertThat(page.rows()).hasSize(1);
         assertThat(page.rows().get(0).get("bah")).asString().endsWith("0031");
+    }
+
+    static java.util.stream.Stream<String> activeTables() {
+        return new DbBrowseRegistry().all().stream().filter(DbBrowseTable::enabled).map(DbBrowseTable::key);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("activeTables")
+    void everyAdvertisedFilterHasAWorkingPostgresqlBinding(String key) {
+        var table = new DbBrowseRegistry().find(key).orElseThrow();
+        var permissions = new java.util.ArrayList<>(table.requiredPermissions());
+        permissions.add(Permissions.SYSTEM_DB_BROWSE);
+        AuthContext.getCurrentUser().setPermissions(permissions);
+        for (var column : table.returnedColumns()) {
+            if (!column.filterable()) continue;
+            String value = switch (column.type()) {
+                case NUMBER -> "7";
+                case DATETIME -> "2026-01-03T01:02:03";
+                case DATE -> "2026-01-03";
+                case BOOLEAN -> "true";
+                default -> "synthetic";
+            };
+            for (var op : column.allowedOps()) {
+                String filter = column.name() + ":" + op + (op.requiresValue() ? ":" + value : "");
+                assertThat(service.readRows(key, filter, null, "asc", 1, 1, null).rows())
+                        .as("%s.%s %s", key, column.name(), op).hasSizeLessThanOrEqualTo(1);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"asc", "desc"})
+    void compoundCursorKeepsTheTieBreakerWhenTheSecondColumnLeads(String direction) {
+        long archive = jdbc.queryForObject("""
+                INSERT INTO app.mr_archive(bah,sjh) VALUES('880980','880980') RETURNING id
+                """, Long.class);
+        var scans = jdbc.queryForList("""
+                INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,folder,btype,uploadflag)
+                SELECT ?,'880980','880980',n||'.jpg','synthetic',0,1 FROM generate_series(1,3) n
+                RETURNING id
+                """, Integer.class, archive);
+        for (String job : List.of("synthetic-browse-b", "synthetic-browse-a")) {
+            jdbc.update("""
+                    INSERT INTO app.mr_smart_classification_job(id,archive_id,rule_set_version,lexicon_version,created_by,status)
+                    VALUES(?,?,'synthetic','synthetic','synthetic','SUCCESS')
+                    """, job, archive);
+            for (int scan : scans) {
+                jdbc.update("INSERT INTO app.mr_smart_classification_job_item(job_id,scan_id,status) VALUES(?,?,'SUGGESTED')", job, scan);
+            }
+        }
+        String range = "scan_id:GTE:" + java.util.Collections.min(scans) + ",scan_id:LTE:" + java.util.Collections.max(scans);
+        for (String order : List.of("scan_id", "job_id")) {
+            var seen = new java.util.ArrayList<String>();
+            String cursor = null;
+            for (int page = 1; page <= 6; page++) {
+                var part = service.readRows("smart_classification_job_item", range,
+                        order, direction, page, 1, cursor);
+                assertThat(part.rows()).hasSize(1);
+                var row = part.rows().getFirst();
+                seen.add(row.get("job_id") + "/" + row.get("scan_id"));
+                cursor = part.nextCursor();
+                assertThat(part.hasMore()).isEqualTo(page < 6);
+            }
+            assertThat(cursor).isNull();
+            String sqlOrder = "job_id".equals(order) ? "job_id,scan_id" : "scan_id,job_id";
+            var expected = jdbc.queryForList("""
+                    SELECT job_id || '/' || scan_id FROM app.mr_smart_classification_job_item
+                    WHERE job_id IN ('synthetic-browse-a','synthetic-browse-b') ORDER BY
+                    """ + sqlOrder, String.class);
+            assertThat(seen).doesNotHaveDuplicates().isEqualTo("asc".equals(direction) ? expected : expected.reversed());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void truncatingRemarksNeverSplitsSupplementaryCharacters(boolean extra) {
+        insert("90000014", "S-014");
+        String visible = "字".repeat(199) + "𠮷";
+        jdbc.update("UPDATE app.mr_archive_box_record SET remark=? WHERE sjh='S-014'", visible + (extra ? "尾" : ""));
+        var page = service.readRows("archive_box_record", "sjh:EQ:S-014", null, "desc", 1, 10, null);
+        assertThat(page.rows().getFirst().get("remark")).isEqualTo(visible);
+        assertThat(page.truncatedColumns()).isEqualTo(extra ? List.of("remark") : List.of());
     }
 
     private void insert(String bah, String sjh) {

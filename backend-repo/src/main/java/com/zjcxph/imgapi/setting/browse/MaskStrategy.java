@@ -50,34 +50,27 @@ public enum MaskStrategy {
         if (raw == null) {
             return null;
         }
+        // 姓名和编号可能包含扩展汉字，截取边界和掩码数量都按 Unicode 码点计算。
+        int length = raw.codePointCount(0, raw.length());
         return switch (this) {
             case NONE -> raw;
             case FULL -> null;
-            case NAME -> keepHead(raw, 1);
-            case ID_CARD -> raw.length() >= 18 ? keepHeadAndTail(raw, 6, 4) : allMask(raw.length());
-            case CODE -> raw.length() <= 4
-                    ? allMask(raw.length())
-                    : allMask(raw.length() - 4) + raw.substring(raw.length() - 4);
-            case PHONE -> raw.length() >= 7 ? keepHeadAndTail(raw, 3, 4) : allMask(raw.length());
+            case NAME -> keepHeadAndTail(raw, length, 1, 0);
+            case ID_CARD -> length >= 18 ? keepHeadAndTail(raw, length, 6, 4) : allMask(length);
+            case CODE -> keepHeadAndTail(raw, length, 0, 4);
+            case PHONE -> keepHeadAndTail(raw, length, 3, 4);
             case PATH -> fileName(raw);
             case AUDIT_TARGET -> com.zjcxph.imgapi.utils.AuditPayloadSanitizer.protectedTarget(raw);
         };
     }
 
-    private static String keepHead(String raw, int head) {
-        if (raw.length() <= head) {
-            return allMask(raw.length());
+    private static String keepHeadAndTail(String raw, int length, int head, int tail) {
+        if (length <= head + tail) {
+            return allMask(length);
         }
-        return raw.substring(0, head) + MASK.repeat(raw.length() - head);
-    }
-
-    private static String keepHeadAndTail(String raw, int head, int tail) {
-        if (raw.length() <= head + tail) {
-            return allMask(raw.length());
-        }
-        return raw.substring(0, head)
-                + MASK.repeat(raw.length() - head - tail)
-                + raw.substring(raw.length() - tail);
+        return raw.substring(0, raw.offsetByCodePoints(0, head))
+                + MASK.repeat(length - head - tail)
+                + raw.substring(raw.offsetByCodePoints(raw.length(), -tail));
     }
 
     private static String allMask(int length) {

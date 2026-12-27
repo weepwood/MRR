@@ -420,8 +420,8 @@ public class DatabaseBrowseService {
             }
             if (column.type() == ColumnType.TEXT || column.type() == ColumnType.JSON) {
                 String text = String.valueOf(value);
-                if (text.length() > column.maxLength()) {
-                    text = text.substring(0, column.maxLength());
+                if (text.codePointCount(0, text.length()) > column.maxLength()) {
+                    text = text.substring(0, text.offsetByCodePoints(0, column.maxLength()));
                     truncated.add(column.name());
                 }
                 row.put(column.name(), column.mask().apply(text));

@@ -49,6 +49,9 @@ const emit = defineEmits<{
   saveType: [image: GalleryImage, type: number]
 }>()
 
+const cardActionHint = computed(() => props.selectionEnabled
+  ? 'Ctrl 或 Command 点选，Shift 范围选中，空格查看大图'
+  : '空格查看大图')
 const wallScroller = ref<HTMLElement | null>(null)
 const loadSentinel = ref<HTMLElement | null>(null)
 const { displayedImages, ensureVisible } = useArchiveWallPages(wallScroller, loadSentinel, props)
@@ -373,7 +376,7 @@ onUnmounted(() => {
         role="button"
         :aria-current="index === props.selectedIndex ? 'true' : undefined"
         :aria-pressed="props.selectionEnabled ? props.isSelected(image) : undefined"
-        :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(image.btype, props.showTypeCode)}。Ctrl 或 Command 点选，Shift 范围选中，空格查看大图`"
+        :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(image.btype, props.showTypeCode)}。${cardActionHint}`"
         tabindex="0"
         @focus="onCardFocus(index)"
         @click="onCardClick(index, $event)"

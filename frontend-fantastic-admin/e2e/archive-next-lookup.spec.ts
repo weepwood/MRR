@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { firstBah, nextBah, prepareReader } from './helpers/reader-sample'
+import { firstBah, holdRequest, nextBah, prepareReader } from './helpers/reader-sample'
 
 const next = (page: Page) => page.getByRole('button', { name: '查下一份', exact: true })
 const modal = (page: Page) => page.getByRole('dialog', { name: '查下一份' })
@@ -27,6 +27,37 @@ test('侧栏换档定位并全选病案号，未提交不打断当前阅读', as
   await expect(page.locator('.patient-field--record-number .field-value')).toHaveText(nextBah)
   await expect(page.locator('.archive-selection-count')).toHaveText('已选 0 张')
   expect(queries.map(q => Number(q.get('bah')))).toEqual([9401, 9402])
+})
+
+test('全景核对期间只定位，完成后不补选，重新操作才可选页', async ({ page }) => {
+  const gate = holdRequest()
+  await prepareReader(page, { slowPatient: gate.ready })
+  await wall(page)
+  try {
+    await page.goto(`/archive?bah=${firstBah}`)
+    const card = page.locator('.archive-wall-card').nth(1)
+    const image = card.locator('.archive-wall-image-stage')
+    await expect(page.locator('.archive-lookup-notice')).toContainText('正在核对病案')
+    await expect(card).toHaveAccessibleName(/空格查看大图/)
+    await expect(card).not.toHaveAccessibleName(/Ctrl|Command|Shift/)
+    await expect(card.locator('.archive-wall-check')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '全选当前类型' })).toBeDisabled()
+    await image.click({ modifiers: ['Control'] })
+    await expect(card).toHaveAttribute('aria-current', 'true')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.archive-wall-selected-count')).toHaveText('已选 0 张')
+    gate.release()
+    await expect(card).toHaveAttribute('aria-pressed', 'false')
+    await expect(card).toHaveAccessibleName(/Ctrl 或 Command 点选，Shift 范围选中/)
+    await expect(page).toHaveURL(/page=2/)
+    await expect(page.locator('.archive-wall-selected-count')).toHaveText('已选 0 张')
+    await image.click({ modifiers: ['Control'] })
+    await expect(card).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.archive-wall-selected-count')).toHaveText('已选 1 张')
+  }
+  finally {
+    gate.release()
+  }
 })
 
 test('全景换档只在提交有效条件时切换，Esc 恢复原图和选择，嵌入入口保持', async ({ page }) => {
@@ -153,7 +184,12 @@ for (const useWall of [true, false]) {
     } }))
     await page.goto(`/archive?external=ticket&bah=${firstBah}`)
     await expect(page.locator(useWall ? '.archive-wall-card' : '.preview-image.is-loaded')).toBeVisible()
-    if (!useWall) { await page.locator('.mrr-inline-toolbar').getByRole('button', { name: '更多工具', exact: true }).click() }
+    if (useWall) {
+      await expect(page.locator('.archive-wall-card')).not.toHaveAccessibleName(/Ctrl|Command|Shift/)
+    }
+    else {
+      await page.locator('.mrr-inline-toolbar').getByRole('button', { name: '更多工具', exact: true }).click()
+    }
     await expect(next(page)).toHaveCount(0)
     await expect(page.getByRole('button', { name: /最近查询|打印本页|打印选中页面/ })).toHaveCount(0)
     await expect(page.locator(input)).toHaveCount(0)

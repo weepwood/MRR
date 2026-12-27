@@ -75,7 +75,9 @@ public interface MigrationJobMapper {
             "error_message = CASE WHEN cancel_requested " +
             "THEN COALESCE(NULLIF(#{errorMessage}, ''), '管理员已请求安全取消，任务已停止') " +
             "ELSE #{errorMessage} END, pause_requested=false,pause_reason=NULL,next_retry_at=CASE WHEN mode='auto' AND NOT cancel_requested AND #{status}='completed_with_errors' THEN next_retry_at ELSE NULL END,completed_at = #{completedAt}, updated_at = NOW() " +
-            "where id = #{id} and status in ('pending', 'running', 'cancelling')")
+            "where id = #{id} and status in ('pending', 'running', 'cancelling') " +
+            // 暂停请求与完成竞争同一行。已经接受的暂停交回执行器处理，取消仍优先。
+            "and not (mode='auto' and pause_requested and not cancel_requested)")
     int complete(@Param("id") Long id,
                  @Param("status") String status,
                  @Param("totalCount") long totalCount,

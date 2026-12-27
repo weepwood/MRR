@@ -199,8 +199,7 @@ final class MigrationBatchExecutor {
                 status = failed > 0 ? "completed_with_errors" : "completed";
             }
 
-            lease.check();
-            settleClaimedJob(jobId, status, finalTotal, processed, failed, errorMessage);
+            settleClaimedJob(job, lease, status, finalTotal, processed, failed, errorMessage);
         } catch (MigrationExecutionFence.Unavailable lost){throw lost;
         } catch (Exception exception) {
             lease.check();
@@ -211,7 +210,7 @@ final class MigrationBatchExecutor {
                 return;
             }
             boolean cancelled = Boolean.TRUE.equals(migrationJobMapper.isCancelRequested(jobId));
-            settleClaimedJob(jobId, cancelled ? "cancelled" : "failed", plannedTotal, processed, failed,
+            settleClaimedJob(job, lease, cancelled ? "cancelled" : "failed", plannedTotal, processed, failed,
                     cancelled ? "管理员已请求安全取消，任务异常退出后已停止" : "图片迁移执行失败，请核对任务状态");
         }
     }
@@ -234,7 +233,7 @@ final class MigrationBatchExecutor {
         int consecutiveFaults=0;
         boolean coordinatorInterrupted=false;
         try {
-            if(migrationJobMapper.setImageConcurrency(id,workers)!=1)return;
+            if (!confirmedAutoWrite(id, lease, migrationJobMapper.setImageConcurrency(id,workers))) return;
             MigrationArchiveRecord last=migrationJobMapper.latestBookInRound(id,round);
             java.util.ArrayDeque<String> candidates=new java.util.ArrayDeque<>();
             while(true) {
@@ -246,7 +245,7 @@ final class MigrationBatchExecutor {
                 }
                 MigrationArchiveRecord book;
                 if(last!=null&&"paused".equals(last.getStatus())){
-                    if(migrationJobMapper.resumeBook(last.getId())!=1)continue;
+                    if (!confirmedAutoWrite(id, lease, migrationJobMapper.resumeBook(last.getId()))) return;
                     book=last;book.setStatus("running");
                 } else {
                     if(last!=null&&"running".equals(last.getStatus()))
@@ -264,7 +263,7 @@ final class MigrationBatchExecutor {
                         Date retry=scanMapper.findNextAutomaticRetry(job.getMaxScanId());
                         long wait=retry==null?0:Math.max(0,retry.getTime()-System.currentTimeMillis());
                         if(retry!=null&&round<AUTO_MAX_RETRY_ROUNDS&&wait<=AUTO_MAX_RETRY_WAIT_MILLIS){
-                            if(migrationJobMapper.waitForRetry(id,retry)!=1)continue;
+                            if (!confirmedAutoWrite(id, lease, migrationJobMapper.waitForRetry(id,retry))) return;
                             // The one dedicated worker may wait, but checks control flags every <= 500ms.
                             long until=System.nanoTime()+wait*1_000_000L;
                             while(System.nanoTime()<until){
@@ -284,19 +283,20 @@ final class MigrationBatchExecutor {
                                 }
                             }
                             lease.check();
-                            if(migrationJobMapper.advanceRetryRound(id,round)!=1)continue;
+                            if (!confirmedAutoWrite(id, lease, migrationJobMapper.advanceRetryRound(id,round))) return;
                             round++;last=null;candidates.clear();
                             continue;
                         }
-                        if(retry!=null&&migrationJobMapper.waitForRetry(id,retry)!=1)continue;
-                        settleClaimedJob(id,failed>0||retry!=null?"completed_with_errors":"completed",processed,processed,failed,
+                        if (retry != null && !confirmedAutoWrite(id, lease, migrationJobMapper.waitForRetry(id,retry))) return;
+                        settleClaimedJob(job, lease, failed>0||retry!=null?"completed_with_errors":"completed",processed,processed,failed,
                             retry==null?null:"仍有延迟重试记录，已达到本轮安全等待或重试上限");
                         return;
                     }
                     String[] entry=candidates.removeFirst().split(":",2);
                     long archiveId=Long.parseLong(entry[0]);String sjh=entry[1];
                     var counts=scanMapper.countArchiveMigrationImages(archiveId,job.getMaxScanId());
-                    if(migrationJobMapper.beginBook(id,archiveId,sjh,number(counts,"total"),number(counts,"migrated"))!=1)continue;
+                    if (!confirmedAutoWrite(id, lease, migrationJobMapper.beginBook(id, archiveId, sjh,
+                            number(counts, "total"), number(counts, "migrated")))) return;
                     book=migrationJobMapper.latestBookInRound(id,round);
                     if(book==null||!Objects.equals(book.getArchiveId(),archiveId)||!"running".equals(book.getStatus()))
                         throw new IllegalStateException("病案领取结果未确认");
@@ -308,8 +308,8 @@ final class MigrationBatchExecutor {
                 // Recount authoritative image rows before resuming; do not invent lost attempt/byte metrics.
                 var currentCounts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
                 long total=number(currentCounts,"total"),migrated=number(currentCounts,"migrated");
-                if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                    "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
+                if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
+                    "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
                 while(Objects.equals(book.getSjh(),scanMapper.findMigrationArchiveSjh(book.getArchiveId()))) {
                     observed=migrationJobMapper.findExecutionState(id);
                     if(!isExecutingJob(observed))return;
@@ -412,8 +412,8 @@ final class MigrationBatchExecutor {
                             pauseReason=strongerPause(pauseReason,"UNCERTAIN_WRITE");stopped=true;
                         }
                         if(dirty>=10||pauseReason!=null||System.nanoTime()-lastUpdate>=2_000_000_000L){
-                            if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                                "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
+                            if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
+                                "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
                             dirty=0;lastUpdate=System.nanoTime();
                         }
                         if(pauseReason!=null)stopped=true;
@@ -424,8 +424,8 @@ final class MigrationBatchExecutor {
                     }
                     var counts=scanMapper.countArchiveMigrationImages(book.getArchiveId(),job.getMaxScanId());
                     total=number(counts,"total");migrated=number(counts,"migrated");
-                    if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
-                        "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
+                    if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,
+                        "running",jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
                     if(stopped)break;
                 }
                 lease.check();
@@ -442,8 +442,8 @@ final class MigrationBatchExecutor {
                 else if("completed".equals(previous)&&!complete)failed++;
                 else if(!"completed".equals(previous)&&complete)failed=Math.max(0,failed-1);
                 String state=complete?"completed":migrated>0?"partial":"failed";
-                if(migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,state,
-                    jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics)!=1)return;
+                if (!confirmedAutoWrite(id, lease, migrationJobMapper.updateAutoBook(id,book.getId(),total,migrated,images,failures,bytes,state,
+                    jobImages,jobFailures,processed,failed,activeMillis,jobBytes,metrics))) return;
                 last=migrationJobMapper.latestBookInRound(id,round);
             }
         }catch(MigrationExecutionFence.Unavailable lost){throw lost;
@@ -466,6 +466,23 @@ final class MigrationBatchExecutor {
             if(coordinatorInterrupted)Thread.currentThread().interrupt();
             archiveHistory.invalidate();
             invalidate.run();
+        }
+    }
+
+    // 不能跳过未登记的病案，也不能无界重试同一条条件更新。此处均已排空在途图片。
+    private boolean confirmedAutoWrite(long id, MigrationExecutionFence.Lease lease, int updated) {
+        if (updated == 1) return true;
+        pauseAfterRejectedWrite(id, lease);
+        return false;
+    }
+
+    private void pauseAfterRejectedWrite(long id, MigrationExecutionFence.Lease lease) {
+        lease.check();
+        var state = migrationJobMapper.findExecutionState(id);
+        if (isExecutingJob(state)) {
+            boolean requested = Boolean.TRUE.equals(state.pauseRequested()) || Boolean.TRUE.equals(state.cancelRequested());
+            if (!requested) logger.warn("Automatic migration progress not confirmed: jobId={}", id);
+            migrationJobMapper.pauseAuto(id, requested ? "USER" : "UNCERTAIN_WRITE");
         }
     }
 
@@ -566,8 +583,7 @@ final class MigrationBatchExecutor {
                         currentSjh, imageTotal, imageMigrated, processedImages, failedImages) != 1) return;
             }
             cancelled |= Boolean.TRUE.equals(migrationJobMapper.isCancelRequested(id));
-            lease.check();
-            settleClaimedJob(id, cancelled ? "cancelled" : failed > 0 ? "completed_with_errors" : "completed",
+            settleClaimedJob(job, lease, cancelled ? "cancelled" : failed > 0 ? "completed_with_errors" : "completed",
                     total, processed, failed, cancelled ? "已安全取消；下次从仍可领取的病案继续" :
                             failed > 0 ? "部分病案尚有未迁移图片，请核对等待重试、永久失败或编号异常" : null);
         } catch (MigrationExecutionFence.Unavailable lost){throw lost;
@@ -575,22 +591,28 @@ final class MigrationBatchExecutor {
             lease.check();
             logger.error("Archive migration job failed: jobId={}, type={}", id, error.getClass().getSimpleName());
             // The archive counter only includes books already settled. Do not replay uncertain uploads.
-            settleClaimedJob(id, "failed", total, processed, failed, "逐本迁移执行失败，请核对任务状态");
+            settleClaimedJob(job, lease, "failed", total, processed, failed, "逐本迁移执行失败，请核对任务状态");
         } finally { invalidate.run(); }
     }
 
     /** A completion request is not a completion fact. Read back the durable terminal row;
      * never retry a terminal write merely because its acknowledgement was lost. */
-    private void settleClaimedJob(Long jobId, String status, long total, long processed, long failed, String errorMessage) {
+    private void settleClaimedJob(MigrationJob job, MigrationExecutionFence.Lease lease, String status,
+                                  long total, long processed, long failed, String errorMessage) {
+        Long jobId = job.getId();
+        lease.check();
         try {
+            boolean rejected = false;
             try {
-                if (migrationJobMapper.complete(jobId, status, total, processed, failed,
-                        calculateRate(processed, total), errorMessage, new Date()) != 1) {
-                    logger.warn("Migration terminal update rejected: jobId={}", jobId);
-                    return;
-                }
+                rejected = migrationJobMapper.complete(jobId, status, total, processed, failed,
+                        calculateRate(processed, total), errorMessage, new Date()) != 1;
             } catch (RuntimeException uncertain) {
                 logger.warn("Migration terminal acknowledgement unknown: jobId={}, type={}", jobId, uncertain.getClass().getSimpleName());
+            }
+            if (rejected) {
+                if ("auto".equals(job.getMode())) pauseAfterRejectedWrite(jobId, lease);
+                else logger.warn("Migration terminal update rejected: jobId={}", jobId);
+                return;
             }
             MigrationJob current = migrationJobMapper.findById(jobId);
             if (current != null && current.getCompletedAt() != null

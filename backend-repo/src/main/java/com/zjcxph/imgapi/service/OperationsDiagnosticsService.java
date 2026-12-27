@@ -103,6 +103,11 @@ public class OperationsDiagnosticsService {
     public Map<String, Object> savePermissionSnapshot(String version) {
         String normalizedVersion = normalizeSnapshotVersion(version);
         Map<String, Object> matrix = currentPermissionMatrix();
+        // 同方法、同路径的映射可能由请求参数区分。现有快照键无法表达该差异，
+        // 保留实时清单，但不能让无法比较的版本取代上一份有效基线。
+        if (!indexEndpoints(matrix.get("endpoints"), new LinkedHashMap<>())) {
+            throw new BusinessException(409, "当前权限矩阵存在重复或无效的记录，未保存快照");
+        }
         String actor = AuthContext.getCurrentUser() == null
                 ? "unknown"
                 : AuthContext.getCurrentUser().getUsername();
@@ -367,9 +372,14 @@ public class OperationsDiagnosticsService {
         return endpoint.get("policy") instanceof String policy && !policy.isBlank()
                 && endpoint.getOrDefault("permissionMode", "ALL") instanceof String mode && !mode.isBlank()
                 && endpoint.get("requiredPermissions") instanceof List<?> permissions
-                && permissions.stream().allMatch(String.class::isInstance)
+                && permissions.stream().allMatch(OperationsDiagnosticsService::hasName)
                 && endpoint.get("roleAccess") instanceof Map<?, ?> roles
+                && roles.keySet().stream().allMatch(OperationsDiagnosticsService::hasName)
                 && roles.values().stream().allMatch(Boolean.class::isInstance);
+    }
+
+    private static boolean hasName(Object value) {
+        return value instanceof String name && !name.isBlank();
     }
 
     private Map<String, Object> castMap(Map<?, ?> value) {

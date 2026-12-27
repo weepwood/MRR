@@ -105,6 +105,52 @@ class OperationsSnapshotPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(service.permissionMatrix(true).get("diff")).isEqualTo(Map.of("available", false, "changes", List.of()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"key\": 17}", "{\"key\": \"  \"}", "{\"policy\": \"  \"}",
+            "{\"permissionMode\": 1}", "{\"requiredPermissions\": [\"synthetic:read\", 2]}",
+            "{\"roleAccess\": {\"viewer\": \"false\"}}", "{\"requiredPermissions\": [\" \"]}",
+            "{\"roleAccess\": {\"  \": true}}"
+    })
+    void invalidHistoryCannotCreateFalsePolicyChanges(String patch) {
+        service.savePermissionSnapshot("before");
+        jdbc.update("""
+                UPDATE app.permission_matrix_snapshot
+                SET matrix_json = jsonb_set(matrix_json, '{endpoints,0}', matrix_json->'endpoints'->0 || ?::jsonb)
+                WHERE version='before'
+                """, patch);
+        var matrix = service.permissionMatrix(true);
+        assertThat(matrix).containsEntry("previousVersion", "before");
+        assertThat((List<?>) matrix.get("endpoints")).hasSize(1);
+        assertThat(matrix.get("diff")).isEqualTo(Map.of("available", false, "changes", List.of()));
+        service.savePermissionSnapshot("recovered");
+        assertThat(service.permissionMatrix(true).get("diff"))
+                .isEqualTo(Map.of("available", true, "changeCount", 0, "changes", List.of()));
+    }
+
+    @Test
+    void ambiguousCurrentRoutesStayVisibleWithoutReplacingTheLastComparableSnapshot() throws Exception {
+        String path = "/api/synthetic/first";
+        service.savePermissionSnapshot("before");
+        var first = RequestMappingInfo.paths(path).methods(RequestMethod.GET).params("view=list").build();
+        var second = RequestMappingInfo.paths(path).methods(RequestMethod.GET).params("view=detail").build();
+        var handler = new HandlerMethod(this, getClass().getMethod("syntheticAction"));
+        when(mapping.getHandlerMethods()).thenReturn(Map.of(first, handler, second, handler));
+        var current = service.permissionMatrix(true);
+        assertThat((List<?>) current.get("endpoints")).hasSize(2);
+        assertThat(current.get("diff")).isEqualTo(Map.of("available", false, "changes", List.of()));
+        assertThatThrownBy(() -> service.savePermissionSnapshot("ambiguous"))
+                .isInstanceOfSatisfying(BusinessException.class, ex -> assertThat(ex.getCode()).isEqualTo(409));
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM app.permission_matrix_snapshot WHERE version='ambiguous'
+                """, Long.class)).isZero();
+        setEndpoint(path);
+        var restored = service.permissionMatrix(true);
+        assertThat(restored).containsEntry("previousVersion", "before");
+        assertThat(restored.get("diff"))
+                .isEqualTo(Map.of("available", true, "changeCount", 0, "changes", List.of()));
+    }
+
     @Test
     void duplicateEndpointKeysInvalidateComparisonButAnExplicitEmptyListIsComparable() {
         service.savePermissionSnapshot("v1");

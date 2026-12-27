@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { expectRequestAborted } from './helpers/request-abort'
 
 const A = { id: '9007199254740993', bah: '10000201', sjh: '20000201', name: 'Synthetic patient A' }
 const B = { id: '9007199254740994', bah: '10000201', sjh: '20000202', name: 'Synthetic patient B' }
@@ -86,7 +87,7 @@ test('new lookup removes previous content while the new image response is blocke
   finally { imageGate.release() }
 })
 
-test('late patient response cannot overwrite the latest encounter', async ({ page }) => {
+test('late patient response cannot overwrite the latest encounter', async ({ page, browserName }) => {
   const patientGate = gate()
   const calls = await setup(page, { patientGate })
   try {
@@ -97,7 +98,7 @@ test('late patient response cannot overwrite the latest encounter', async ({ pag
     await changeEncounter(page, C)
     await expect(card(page)).toContainText(C.name)
     patientGate.release()
-    expect((await aborted).failure()?.errorText).toContain('ERR_ABORTED')
+    expectRequestAborted(await aborted, browserName)
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     await expect(card(page)).toContainText(C.name)
     await expect(page.getByText(B.name, { exact: true })).toHaveCount(0)

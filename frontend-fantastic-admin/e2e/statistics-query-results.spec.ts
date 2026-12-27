@@ -1,8 +1,10 @@
-import type { Page, Route } from '@playwright/test'
+import type { Route } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { expectRequestAborted } from './helpers/request-abort'
 
 const ok = (data: unknown) => ({ json: { code: 200, data } })
-async function statsRepro(page: Page) {
+
+test('迟到查询不覆盖最新列表，导出只使用当前已加载的筛选', async ({ page, browserName }) => {
   let pending: Route | undefined
   let exportKeyword
   await page.route(/\/api\/v1\/statistics\/export\/csv(?:\?|$)/, (route) => {
@@ -33,7 +35,7 @@ async function statsRepro(page: Page) {
   await filter.press('Enter')
   await expect(table.getByText('SYN-NEW', { exact: true })).toBeVisible()
   await pending!.fulfill(payload('OLD'))
-  expect((await aborted).failure()?.errorText).toContain('ERR_ABORTED')
+  expectRequestAborted(await aborted, browserName)
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect(table.getByText('SYN-NEW', { exact: true })).toBeVisible()
   await expect(table.getByText('SYN-OLD', { exact: true })).toHaveCount(0)
@@ -46,10 +48,6 @@ async function statsRepro(page: Page) {
   const download = await downloadReady
   expect(await download.failure()).toBeNull()
   expect(exportKeyword).toBe('NEW')
-}
-
-test('迟到查询不覆盖最新列表，导出只使用当前已加载的筛选', async ({ page }) => {
-  await statsRepro(page)
 })
 
 test('统计查询失败后重试会保留表头和请求的排序', async ({ page }) => {

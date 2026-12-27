@@ -229,11 +229,6 @@ watch(() => props.resultKey, (next, previous) => {
 }
 
 @media (max-width: 760px) {
-  /* 页尾为分页面板时，给悬浮的回到顶部按钮留出空间，避免遮住跳页输入。 */
-  .mrr-page-shell > .mrr-data-table-panel--paginated:last-child {
-    margin-bottom: var(--mrr-space-8);
-  }
-
   .mrr-data-table-panel__filters {
     padding: var(--mrr-space-3) var(--mrr-card-inset-compact) 0;
   }
@@ -252,6 +247,11 @@ watch(() => props.resultKey, (next, previous) => {
   .mrr-data-table-panel__pagination {
     justify-content: flex-start;
     padding-inline: var(--mrr-card-inset-compact);
+  }
+
+  /* 滚到页尾前，悬浮的回到顶部按钮也会经过条数选择器和跳页输入。 */
+  .mrr-page-shell > .mrr-data-table-panel--paginated:last-child .mrr-data-table-panel__pagination {
+    padding-inline-end: calc(var(--mrr-card-inset-compact) + var(--mrr-space-6));
   }
 }
 

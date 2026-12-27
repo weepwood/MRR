@@ -120,13 +120,25 @@ const investigationLinks = computed(() => [
   const permissions = router.resolve(link.path).meta.auth
   return Array.isArray(permissions) && hasAnyPermission(permissions)
 }))
+let investigationFrame: number | undefined
 async function focusInvestigation(section: 'history' | 'storage' | 'nginx', source = '') {
   if (section === 'storage') { storageSource.value = source }
   if (narrowDashboard.value) { detailsExpanded.value = true }
   await nextTick()
   const target = { history: historySection, storage: storageSection, nginx: nginxSection }[section].value
-  target?.focus({ preventScroll: true })
-  target?.scrollIntoView({ block: 'start' })
+  if (!target?.isConnected) { return }
+  target.focus({ preventScroll: true })
+  // 窄屏展开后，表格与图表在首帧完成量宽。等布局稳定再定位，避免按旧高度滚过标题。
+  const top = window.scrollY
+  if (investigationFrame !== undefined) { cancelAnimationFrame(investigationFrame) }
+  investigationFrame = requestAnimationFrame(() => {
+    investigationFrame = requestAnimationFrame(() => {
+      investigationFrame = undefined
+      if (target.isConnected && document.activeElement === target && window.scrollY === top) {
+        target.scrollIntoView({ block: 'start' })
+      }
+    })
+  })
 }
 
 const quickLinks = computed(() => (overview.value?.quickLinks || []).filter((link) => {
@@ -182,6 +194,8 @@ const auditEntries = ref<OperationAuditEntry[]>([])
 const permissionMatrix = ref<PermissionMatrix>()
 // Discard old reads without releasing the separate guard on pending writes.
 function invalidateTabReads() {
+  if (investigationFrame !== undefined) { cancelAnimationFrame(investigationFrame) }
+  investigationFrame = undefined
   operationGeneration++
   overviewRequest = undefined
   loading.overview = false
@@ -1448,7 +1462,9 @@ onMounted(() => loadTab(activeTab.value))
 
 .investigation-region {
   min-width: 0;
-  scroll-margin-top: 12px;
+
+  /* 排查入口跳转时给吸顶的 36px 标签条、上下内边距和标题留空。 */
+  scroll-margin-top: calc(var(--g-page-sticky-start, 0px) + 36px + var(--mrr-space-2) + var(--mrr-space-3));
 }
 
 .investigation-region--stack {

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 
@@ -12,6 +12,50 @@ const pages = [
   { path: '/logs', title: '日志管理', endpoint: '/api/v1/logs/search', empty: '暂无日志记录', detail: '接口访问审计详情' },
   { path: '/audit-images', title: '病案图片访问审计', endpoint: '/api/v1/logs/audit/images', empty: '暂无审计记录', detail: '审计详情' },
 ]
+
+async function expectFilterAlignment(bar: Locator, count: number) {
+  await expect(bar).toHaveClass(/mrr-filter-bar--narrow/)
+  const fields = bar.locator('.el-form-item:visible')
+  await expect(fields).toHaveCount(count)
+  await expect.poll(() => fields.evaluateAll((items) => {
+    const controls = items.map(item => item.querySelector('.el-form-item__content')!.getBoundingClientRect())
+    const centers = items.map((item, index) => {
+      const label = item.querySelector('.el-form-item__label')!
+      const text = document.createRange()
+      text.selectNodeContents(label)
+      const box = text.getBoundingClientRect()
+      const control = controls[index]
+      return Math.abs(box.y + box.height / 2 - control.y - control.height / 2)
+    })
+    const spread = (values: number[]) => Math.max(...values) - Math.min(...values)
+    return {
+      aligned: spread(controls.map(box => box.left)) <= 1 && spread(controls.map(box => box.right)) <= 1,
+      centered: Math.max(...centers) <= 2,
+      fits: items.every(item => item.scrollWidth <= item.clientWidth + 1),
+    }
+  })).toEqual({ aligned: true, centered: true, fits: true })
+}
+
+test('迁移管理的窄屏筛选栏和预检结果对齐', async ({ page }) => {
+  await page.goto('/oss-migration')
+  const records = page.locator('.mrr-filter-bar').filter({ has: page.locator('#oss-filter-folder') })
+  const logs = page.locator('.mrr-filter-bar').filter({ has: page.locator('#oss-filter-log-status') })
+  const checks = page.locator('.check-grid .check-item')
+  await expect(checks).toHaveCount(4)
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expectFilterAlignment(records, 4)
+    await expectFilterAlignment(logs, 2)
+    await expect.poll(() => checks.evaluateAll(items => items.every((item) => {
+      const label = item.querySelector('span')!.getBoundingClientRect()
+      const value = item.querySelector('strong')!
+      const result = value.getBoundingClientRect()
+      return label.bottom <= result.top && Math.abs(label.left - result.left) <= 1
+        && result.height <= Number.parseFloat(getComputedStyle(value).lineHeight) + 1
+        && item.scrollWidth <= item.clientWidth + 1
+    }))).toBe(true)
+  }
+})
 
 async function openPage(page: Page, path: string, theme = 'light') {
   await page.addInitScript((colorScheme) => {
@@ -50,6 +94,9 @@ for (const item of pages) {
       await disclosure.click()
       for (const width of [1920, 1440, 1366, 768, 375]) {
         await page.setViewportSize({ width, height: 900 })
+        if (width === 375) {
+          await expectFilterAlignment(form.locator('.mrr-filter-bar'), item.path === '/logs' ? 7 : 6)
+        }
         for (const label of ['关键字', '用户', '客户端 IP', '状态码']) {
           const control = form.getByLabel(label, { exact: true })
           await form.locator('label').filter({ hasText: new RegExp(`^${label}$`) }).click()

@@ -1299,12 +1299,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-@media (max-width: 600px) {
-  .relation-workbench .mrr-metric-grid--mobile-compact :deep(.mrr-metric-card:first-child .mrr-metric-card__label) {
-    max-width: 5em;
-  }
-}
-
 .quality-snapshot-time {
   display: flex;
   flex-wrap: wrap;

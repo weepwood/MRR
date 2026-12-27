@@ -345,8 +345,16 @@
   .mrr-metric-grid--mobile-compact .mrr-metric-card .el-card__body {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mrr-space-2);
-    align-content: start;
+
+    /* 同排标题有的折行。图标靠上，数字靠下，保留完整标题和数值。 */
+    align-content: space-between;
+    height: 100%;
     min-height: 0;
+  }
+
+  .mrr-metric-grid--mobile-compact .mrr-metric-card__label {
+    /* 优先在名称和括号之间换行，空间仍不足时由 overflow-wrap 兜底。 */
+    word-break: keep-all;
   }
 
   .mrr-metric-grid--mobile-compact .mrr-metric-card__icon {

@@ -1,5 +1,23 @@
+import type { Locator } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+
+async function expectMetricLabel(grid: Locator, name: string, scope: string) {
+  const label = grid.getByText(name + scope, { exact: true })
+  await expect(label).toBeVisible()
+  // 允许标题和口径同排或分行，但「合计」不能拆开，括号内的短说明也要完整。
+  await expect.poll(() => label.evaluate((el, split) => {
+    const text = el.firstChild!
+    const onOneLine = (start: number, end: number) => {
+      const range = document.createRange()
+      range.setStart(text, start)
+      range.setEnd(text, end)
+      const rects = Array.from(range.getClientRects())
+      return rects.length > 0 && rects.every(rect => Math.abs(rect.top - rects[0].top) <= 1)
+    }
+    return onOneLine(0, split) && onOneLine(split, text.textContent!.length) && el.scrollWidth <= el.clientWidth + 1
+  }, name.length)).toBe(true)
+}
 
 test.beforeEach(async ({ page }) => {
   await isolateLocalVisualSettings(page)
@@ -35,6 +53,17 @@ test('指标说明通过信息入口显示，不占第三行，键盘与鼠标�
     const minimum = Number.parseFloat(getComputedStyle(els[0]).minHeight)
     return els.every(el => Math.abs(el.getBoundingClientRect().height - minimum) <= 1 && el.scrollWidth <= el.clientWidth + 1)
   })).toBe(true)
+
+  // 首项会折成两行，第二项仍是单行；同排图标和数字应各自对齐。
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(cards).toHaveCount(4)
+  await expectMetricLabel(cards.first(), '关联键非空率', '（估算）')
+  await expect.poll(() => cards.evaluateAll(([first, second]) => {
+    const positions = [first, second].map(card => ['icon', 'value'].map(slot =>
+      card.querySelector(`.mrr-metric-card__${slot}`)!.getBoundingClientRect().top,
+    ))
+    return Math.max(...positions[0].map((top, index) => Math.abs(top - positions[1][index])))
+  })).toBeLessThanOrEqual(1)
 })
 
 test('错误中心信息与整卡筛选互不干扰，运维查看日志不占第三行', async ({ page }) => {
@@ -105,6 +134,9 @@ for (const path of ['/statistics', '/statistics-detail', '/operations-center', '
     for (const width of [1100, 760, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       await expect.poll(rows).toEqual(width === 320 ? [1, 1, 1, 1] : [2, 2])
+      if (path === '/statistics-detail' && width === 390) {
+        await expectMetricLabel(grid, '登记页数合计', '（全库）')
+      }
       await expect.poll(() => cards.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1
         && [...node.querySelectorAll('.mrr-metric-card__heading, .mrr-metric-card__value')].every(el => el.scrollWidth <= el.clientWidth + 1)))).toBe(true)
     }

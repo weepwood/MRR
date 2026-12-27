@@ -296,7 +296,7 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 }
 
 /* Form-item labels have their own width; don't steal from usable input space. */
-.mrr-filter-bar :deep(.el-form-item:not(.mrr-filter-field--keyword):not(.mrr-filter-field--range):not(.mrr-filter-field--datetime)) {
+.mrr-filter-bar:not(.mrr-filter-bar--narrow) :deep(.el-form-item:not(.mrr-filter-field--keyword):not(.mrr-filter-field--range):not(.mrr-filter-field--datetime)) {
   flex-basis: 200px;
   width: 200px;
 }
@@ -423,9 +423,12 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
   min-width: 0;
 }
 
+/* 表单的顶部标签在这里改为行内排列，不保留上下两行之间的空隙。 */
 .mrr-filter-bar :deep(.el-form-item__label) {
   flex: none;
-  padding-right: var(--mrr-space-2);
+  height: auto;
+  padding: 0 var(--mrr-space-2) 0 0;
+  margin-bottom: 0;
   font-size: var(--mrr-font-size-xs);
   font-weight: var(--mrr-font-weight-label);
   line-height: var(--mrr-line-height-label);
@@ -590,6 +593,12 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 .mrr-filter-bar--narrow .mrr-filter-bar__advanced > :deep(*) {
   width: 100%;
   max-width: 100%;
+}
+
+/* 单列对齐主筛选和高级筛选，为「客户端 IP」等中英文标签保留相同的起始列宽。 */
+.mrr-filter-bar--narrow :deep(.el-form-item__label) {
+  justify-content: flex-start;
+  min-width: calc(4.5em + var(--mrr-space-2));
 }
 
 .mrr-filter-bar--narrow .mrr-filter-bar__advanced > :deep(.el-form-item),

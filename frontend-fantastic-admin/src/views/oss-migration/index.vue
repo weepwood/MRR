@@ -1802,7 +1802,11 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
-  .check-grid,
+  .check-item {
+    gap: var(--mrr-space-1);
+  }
+
+  .check-item,
   .section-header,
   .record-actions {
     flex-direction: column;

@@ -5,7 +5,7 @@ import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useThumbLayout } from '../composables/useThumbLayout'
-import { ARCHIVE_EMPTY_COPY, getTypeLabel } from '../constants'
+import { ARCHIVE_EMPTY_COPY, getTypeLabel, LARGE_ARCHIVE_THRESHOLD } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
 import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
   preloadCount?: number
   emptyKind?: ArchiveEmptyKind
   showTypeCode?: boolean
+  showViewSwitch?: boolean
 }>(), {
   emptyKind: 'idle',
   showTypeCode: false,
@@ -43,8 +44,9 @@ function setThumbRef(index: number, element: Element | ComponentPublicInstance |
   thumbRefs.value[index] = element instanceof HTMLElement ? element : null
 }
 const failedImageKeys = ref<Set<string>>(new Set())
+const viewOptions = [{ label: '缩略图', value: 'thumb' }, { label: '列表', value: 'list' }]
 const viewMode = defineModel<ViewMode>('viewMode', { default: 'thumb' })
-const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= 100, '.thumb-item', '400px')
+const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= LARGE_ARCHIVE_THRESHOLD, '.thumb-item', '400px')
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
@@ -224,6 +226,14 @@ defineExpose({ resetVisible, scrollToIndex })
 
 <template>
   <section class="thumb-panel" :class="viewMode">
+    <el-segmented
+      v-if="props.showViewSwitch"
+      v-model="viewMode"
+      class="thumb-view-switch"
+      aria-label="影像目录视图"
+      size="small" block :options="viewOptions"
+      @click="restoreReaderFocusAfterPointer"
+    />
     <div ref="thumbsContainer" class="thumb-strip archive-scroll-region" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
       <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual }" :style="virtualStyle">
         <div
@@ -310,6 +320,11 @@ defineExpose({ resetVisible, scrollToIndex })
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.thumb-view-switch {
+  flex: none;
+  margin: var(--mrr-space-1) var(--mrr-space-2);
 }
 
 .thumb-items {

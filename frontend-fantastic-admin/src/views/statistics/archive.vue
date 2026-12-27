@@ -60,7 +60,7 @@ import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useArchiveSelectionStorage } from './archive/composables/useArchiveSelectionStorage'
 import { useSelection } from './archive/composables/useSelection'
-import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
+import { buildTypeStats, LARGE_ARCHIVE_THRESHOLD, TYPE_OPTION_MAP } from './archive/constants'
 import { isExportActive } from './archive/utils/export-presentation'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
@@ -293,6 +293,11 @@ function updateArchiveLocalPreferences(preferences: ArchiveLocalPreferences) {
   writeArchiveLocalPreferences(archiveLocalPreferences.value)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
+}
+
+function changeViewMode(mode: ViewMode) {
+  selectViewMode(mode)
+  updateArchiveLocalPreferences({ archiveViewMode: mode })
 }
 
 function resetArchiveLocalPreferences() {
@@ -1166,7 +1171,7 @@ onUnmounted(() => {
       :notify-selected="archiveDisplaySettings.archiveNotifySelected"
       :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
       :selection-enabled="showSelectionStatus"
-      @update:view-mode="selectViewMode($event); updateArchiveLocalPreferences({ archiveViewMode: $event })"
+      @update:view-mode="changeViewMode"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
       @update:type-display-mode="updateArchiveLocalPreferences({ archiveTypeDisplayMode: $event })"
       @update:fit-mode="updateArchiveLocalPreferences({ archiveFitMode: $event })"
@@ -1376,7 +1381,8 @@ onUnmounted(() => {
         <div v-if="showViewer" class="viewer-layout">
           <ThumbStrip
             ref="thumbStripRef"
-            v-model:view-mode="viewMode"
+            :view-mode="viewMode"
+            :show-view-switch="showSelectionStatus && images.length >= LARGE_ARCHIVE_THRESHOLD"
             :images="filteredImages"
             :empty-kind="viewerEmptyKind"
             :selected-index="selectedImageIndex"
@@ -1385,6 +1391,7 @@ onUnmounted(() => {
             :thumbnail-size="archiveDisplaySettings.archiveThumbnailSize"
             :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
             :preload-count="archiveSettings.archivePreloadCount"
+            @update:view-mode="changeViewMode"
             @select="selectImage"
             @card-click="handleCardClick"
             @seek-viewport="(src, x, y) => previewPanelRef?.seekViewport(src, x, y)"

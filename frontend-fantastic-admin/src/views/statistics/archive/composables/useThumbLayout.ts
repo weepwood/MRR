@@ -1,9 +1,9 @@
 import type { Ref } from 'vue'
 import type { ViewMode } from '../types'
 import { computed, ref, watch } from 'vue'
+import { LARGE_ARCHIVE_THRESHOLD } from '../constants'
 
 const SCROLL_LOAD_THRESHOLD = 80
-const VIRTUAL_THRESHOLD = 100
 
 export function useThumbLayout(
   thumbsContainer: Ref<HTMLElement | null>,
@@ -17,7 +17,7 @@ export function useThumbLayout(
   const pageSize = ref(preloadCount.value)
   const visibleCount = ref(Math.min(imageCount(), preloadCount.value))
 
-  const isVirtual = computed(() => viewMode.value === 'list' && imageCount() >= VIRTUAL_THRESHOLD)
+  const isVirtual = computed(() => viewMode.value === 'list' && imageCount() >= LARGE_ARCHIVE_THRESHOLD)
 
   function updatePageSize(nextPageSize: number): void {
     pageSize.value = Math.max(1, nextPageSize)

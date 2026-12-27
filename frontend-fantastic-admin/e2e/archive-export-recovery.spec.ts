@@ -82,7 +82,22 @@ for (const wall of [false, true]) {
     await expect(actions).toContainText('修改选页将停止本次导出')
     const recover = actions.getByRole('button', { name: /^重新查询.*进度$/ })
     await expect(recover).toHaveCount(3)
-    expect(await actions.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    // 同时出现三项进度时，容器本身可以完全放得下，但动作文字仍可能被图标挤掉。
+    for (const width of [1366, 320]) {
+      await page.setViewportSize({ width, height: 768 })
+      await expect.poll(() => actions.evaluate((el) => {
+        const labels = [...el.querySelectorAll('.archive-selection-actions .el-button > span')]
+        return {
+          fits: el.scrollWidth <= el.clientWidth + 1,
+          readable: labels.filter(node => node.clientWidth && node.scrollWidth <= node.clientWidth + 1).length,
+        }
+      })).toEqual({ fits: true, readable: 3 })
+      if (wall && width === 1366) {
+        // 桌面端预留至少八成视口给影像，工具条不应为了单个设置按钮再单占一行。
+        await expect.poll(() => page.locator('.archive-wall').evaluate(el => el.clientHeight / window.innerHeight)).toBeGreaterThanOrEqual(0.8)
+      }
+    }
+    await page.setViewportSize({ width: 1366, height: 768 })
     for (const { id, label } of exportsToStart) {
       expect(polls.filter(value => value === id)).toHaveLength(3)
       await actions.getByRole('button', { name: `重新查询${label}进度`, exact: true }).click()

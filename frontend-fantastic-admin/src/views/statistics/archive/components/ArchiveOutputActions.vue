@@ -103,10 +103,10 @@ async function activate(item: ArchiveExportControl) {
         已选 <b>{{ selectedCount }}</b> 张
       </button>
       <el-button
-        :icon="Download" :loading="zip.busy" :disabled="unavailable(zip)"
+        :icon="wall || !zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
         :aria-label="zipLabel" :title="zipLabel" @click="activate(zip)"
       >
-        {{ wall ? zipLabel : zipShortLabel }}
+        {{ wall ? zipLabel : zip.busy ? 'ZIP' : zipShortLabel }}
       </el-button>
       <el-button
         :icon="Printer" :loading="printing" :disabled="!selectedCount || blocked"
@@ -116,10 +116,10 @@ async function activate(item: ArchiveExportControl) {
       </el-button>
       <el-button
         :type="resolveExportButtonType(pdf.job, '') || undefined"
-        :icon="Document" :loading="pdf.busy" :disabled="unavailable(pdf)"
+        :icon="wall || !pdf.job ? Document : undefined" :loading="pdf.busy" :disabled="unavailable(pdf)"
         :aria-label="pdfLabel" :title="pdfLabel" @click="activate(pdf)"
       >
-        {{ wall ? pdfLabel : pdfCompactLabel(pdf.job) }}
+        {{ wall ? pdfLabel : pdf.busy ? 'PDF' : pdfCompactLabel(pdf.job) }}
       </el-button>
     </div>
     <el-button
@@ -170,7 +170,7 @@ async function activate(item: ArchiveExportControl) {
 
 .archive-bottom-actions .archive-selection-actions :deep(.el-button) {
   flex: 1 1 0;
-  padding-inline: var(--mrr-space-2);
+  padding-inline: var(--mrr-space-1);
 }
 
 .archive-selection-actions :deep(.el-button > span) {
@@ -245,6 +245,16 @@ async function activate(item: ArchiveExportControl) {
 }
 
 @media (min-width: 1101px) {
+  .archive-wall-toolbar-actions {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+
+  .archive-wall-toolbar-actions .export-progress {
+    gap: 0 var(--mrr-space-2);
+    justify-content: flex-end;
+  }
+
   .archive-bottom-actions {
     padding-top: var(--mrr-space-1);
   }

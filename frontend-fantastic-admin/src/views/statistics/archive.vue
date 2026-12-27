@@ -1720,6 +1720,16 @@ onUnmounted(() => {
 }
 
 @media (min-width: 1101px) {
+  .archive-wall-toolbar {
+    align-content: center;
+    align-items: flex-end;
+  }
+
+  .archive-wall-toolbar-controls {
+    flex-basis: 0;
+    align-items: flex-end;
+  }
+
   .has-viewer .archive-sidebar {
     gap: var(--mrr-space-2);
   }

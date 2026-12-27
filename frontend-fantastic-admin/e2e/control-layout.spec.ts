@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { trackResizeErrors } from './helpers/resize-errors'
-import { settleGeometry } from './helpers/settled-geometry'
+import { expectInputHints, settleGeometry } from './helpers/settled-geometry'
 import { openScenario } from './helpers/ui-matrix-scenarios'
 import { selectCases, uiPages } from './helpers/ui-page-catalog'
 
@@ -196,19 +196,8 @@ test('320px 改密标题和新密码提示完整可读', async ({ page }) => {
   await settleGeometry(page.locator('main'))
   const lines = await title.evaluate(el => Math.round(el.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(el).lineHeight)))
   expect.soft(lines).toBe(1)
-  // 占位文本不计入输入框的 scrollWidth，按实际字体测量可用区域。
-  const sizes = await field.evaluate((input: HTMLInputElement) => {
-    const text = getComputedStyle(input, '::placeholder')
-    const style = getComputedStyle(input)
-    const ctx = document.createElement('canvas').getContext('2d')!
-    ctx.font = `${text.fontWeight} ${text.fontSize} ${text.fontFamily}`
-    return {
-      available: input.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
-      required: Math.ceil(ctx.measureText(input.placeholder).width),
-    }
-  })
-  expect(sizes.required).toBeGreaterThan(0)
-  expect(sizes.available).toBeGreaterThanOrEqual(sizes.required)
+  await expect(field).toHaveValue('')
+  await expectInputHints(field, 320)
 })
 
 test('组件目录在极窄屏保留分类全名和数量，切换后仍可读', async ({ page }) => {
@@ -234,3 +223,25 @@ test('组件目录在极窄屏保留分类全名和数量，切换后仍可读',
   await expect(page.getByRole('region', { name: '组件预览' }).locator('article')).toHaveCount(2)
   await check()
 })
+
+for (const [path, hint] of [
+  ['/nginx-browser', '输入目录路径'],
+  ['/settings?section=ocr', '测试影像 ID'],
+]) {
+  test(`${path} 320px 下${hint}提示可读且操作未出界`, async ({ page }) => {
+    await prepare(page, 320)
+    await page.goto(path)
+    const field = page.getByPlaceholder(hint, { exact: true })
+    await expect(field).toBeVisible()
+    await expect(field).toHaveValue('')
+    const group = page.locator('.location-bar,.rule-toolbar').filter({ has: field })
+    await settleGeometry(group)
+    await expectInputHints(field, 320)
+    const rects = await group.locator('button:visible,input:visible').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect()))
+    expect(rects.length).toBeGreaterThanOrEqual(2)
+    for (const rect of rects) {
+      expect(rect.left).toBeGreaterThanOrEqual(0)
+      expect(rect.right).toBeLessThanOrEqual(320)
+    }
+  })
+}

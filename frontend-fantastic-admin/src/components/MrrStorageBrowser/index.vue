@@ -1251,6 +1251,14 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 360px) {
+  .location-bar {
+    gap: var(--mrr-space-1);
+  }
+
+  .location-bar :deep(.el-input__prefix) {
+    display: none;
+  }
+
   .source-bar--extended .source-tools {
     gap: var(--mrr-space-1);
   }

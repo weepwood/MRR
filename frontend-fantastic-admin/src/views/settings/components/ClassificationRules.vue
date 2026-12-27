@@ -180,7 +180,7 @@ onMounted(() => {
         添加词条
       </el-button>
       <div v-if="auth('ocr:text-read')" class="rule-toolbar">
-        <el-input-number v-model="testScan" :min="1" placeholder="测试影像 ID" aria-label="测试影像 ID" />
+        <el-input-number v-model="testScan" :min="1" controls-position="right" placeholder="测试影像 ID" aria-label="测试影像 ID" />
         <el-button :disabled="!selected || !testScan" @click="test">
           测试已保存规则
         </el-button>

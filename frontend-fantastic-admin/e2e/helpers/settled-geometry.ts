@@ -34,3 +34,25 @@ export async function expectSegmentLabels(scope: Page | Locator, width: number, 
     await expect.poll(measure, options).not.toContain('clipped')
   }
 }
+
+// 空输入框的 scrollWidth 不含占位文本。按实际字体测量，并扣除输入框自身的内边距。
+// 报错仅包含序号和尺寸，不带表单内容。
+export async function expectInputHints(inputs: Locator, width: number) {
+  const sizes = await inputs.evaluateAll((nodes) => {
+    const ctx = document.createElement('canvas').getContext('2d')!
+    return nodes.map((node, index) => {
+      if (!(node instanceof HTMLInputElement)) { throw new TypeError('必须测量原生输入框') }
+      const text = getComputedStyle(node, '::placeholder')
+      const style = getComputedStyle(node)
+      ctx.font = `${text.fontWeight} ${text.fontSize} ${text.fontFamily}`
+      const spacing = Number.parseFloat(text.letterSpacing) || 0
+      return {
+        index,
+        available: node.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+        required: Math.ceil(ctx.measureText(node.placeholder).width + spacing * node.placeholder.length),
+      }
+    })
+  })
+  expect(sizes.length).toBeGreaterThan(0)
+  expect.soft(sizes.filter(({ required, available }) => !required || required > available), `${width}px 下输入提示应完整可读`).toEqual([])
+}

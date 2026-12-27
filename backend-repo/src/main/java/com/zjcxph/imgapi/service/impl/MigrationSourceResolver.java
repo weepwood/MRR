@@ -133,6 +133,16 @@ public class MigrationSourceResolver {
             }
             // 读到 EOF 或关闭响应时收到中断，不能把前缀交给上传流程。
             checkInterrupted();
+            if (!Files.isRegularFile(tempFile, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("迁移临时文件不可用");
+            }
+            // 响应已关闭。验证实际可读和最终文件长度后，才交给上传流程。
+            try (var completed = Files.newByteChannel(tempFile, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                if (completed.size() != source.sourceSize()) {
+                    throw new SourceValidationException("SOURCE_LENGTH_MISMATCH", false);
+                }
+            }
+            checkInterrupted();
             return source;
         } catch (IOException | RuntimeException failure) {
             deleteQuietly(tempFile);
@@ -167,10 +177,8 @@ public class MigrationSourceResolver {
         // 写入已经创建的私有文件，保留原有权限和文件身份。
         try (var output = Files.newOutputStream(tempFile, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
             while (true) {
-                checkInterrupted();
-                int n = input.read(buffer);
+                int n = readChunk(input, buffer, 0);
                 if (n < 0) break;
-                if (n == 0) throw new IOException("迁移读源未取得数据");
                 if (n > maxSourceBytes - size) throw new SourceValidationException("SOURCE_SIZE_LIMIT", true);
                 if (expected >= 0 && n > expected - size) {
                     throw new SourceValidationException("SOURCE_LENGTH_MISMATCH", false);
@@ -186,21 +194,32 @@ public class MigrationSourceResolver {
         if (size == 0) throw new SourceValidationException("SOURCE_EMPTY", false);
         if (expected >= 0 && size != expected) throw new SourceValidationException("SOURCE_LENGTH_MISMATCH", false);
         validateHeader(safeSuffix(scan.getFilename()), prefix, prefixSize);
-        if (!Files.isRegularFile(tempFile, LinkOption.NOFOLLOW_LINKS)
-                || !Files.isReadable(tempFile) || Files.size(tempFile) != size) {
-            throw new IOException("图片读取后未生成完整可读临时文件");
-        }
         return new ResolvedSource(tempFile, describe(scan), true, HexFormat.of().formatHex(digest.digest()), size);
+    }
+
+    // 预检和实际写入都不重试无进展的读取，并在每个分块前响应中断。
+    private static int readChunk(InputStream input, byte[] buffer, int offset) throws IOException {
+        checkInterrupted();
+        int n = input.read(buffer, offset, buffer.length - offset);
+        if (n == 0) throw new IOException("迁移读源未取得数据");
+        return n;
     }
 
     final boolean canReadStream(Scan scan) throws IOException {
         checkInterrupted();
         try (InputStream input = openSource(scan)) {
             long expected = expectedLength(input);
-            byte[] prefix = input.readNBytes(16);
-            if (prefix.length == 0 || prefix.length > maxSourceBytes
-                    || (expected >= 0 && prefix.length != Math.min(16L, expected))) return false;
-            validateHeader(safeSuffix(scan.getFilename()), prefix, prefix.length);
+            byte[] prefix = new byte[16];
+            int size = 0;
+            while (size < prefix.length) {
+                int n = readChunk(input, prefix, size);
+                if (n < 0) break;
+                size += n;
+            }
+            if (size == 0 || size > maxSourceBytes || (expected >= 0 && size != Math.min(prefix.length, expected))) {
+                throw new SourceValidationException("SOURCE_LENGTH_MISMATCH", false);
+            }
+            validateHeader(safeSuffix(scan.getFilename()), prefix, size);
         }
         checkInterrupted();
         return true;

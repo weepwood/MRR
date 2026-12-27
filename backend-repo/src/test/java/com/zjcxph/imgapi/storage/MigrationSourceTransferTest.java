@@ -128,6 +128,59 @@ class MigrationSourceTransferTest {
                 });
     }
 
+    @ParameterizedTest
+    @CsvSource({"true, 3, 3", "false, 3, 3", "true, 17, -1", "false, 17, -1"})
+    void validSampleCanBeShortOrLongerThanTheReadinessPrefix(boolean nginx, int bytes, long declared) throws Exception {
+        var resolver = resolver(nginx, stream(bytes, declared));
+        ReflectionTestUtils.setField(resolver, "maxSourceBytes", (long) bytes);
+        assertThat(resolver.canRead(scan)).isTrue();
+        assertThat(closed).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readinessDoesNotRetryAStreamThatMadeNoProgress(boolean nginx) throws Exception {
+        var resolver = resolver(nginx, new InputStream() {
+            int calls;
+            @Override public int read() { throw new AssertionError("unexpected scalar read"); }
+            @Override public int read(byte[] bytes, int start, int length) {
+                if (calls++ > 0) throw new AssertionError("repeated read without progress");
+                return 0;
+            }
+            @Override public void close() { closed.set(true); }
+        });
+        assertThat(resolver.canRead(scan)).isFalse();
+        assertThat(closed).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readinessStopsBetweenChunksOnInterruption(boolean nginx) throws Exception {
+        var resolver = resolver(nginx, new InputStream() {
+            @Override public int read() { throw new AssertionError("unexpected scalar read"); }
+            @Override public int read(byte[] bytes, int start, int length) {
+                if (Thread.currentThread().isInterrupted()) throw new AssertionError("read after interruption");
+                Thread.currentThread().interrupt();
+                return 1;
+            }
+            @Override public void close() { closed.set(true); }
+        });
+        try {
+            assertThat(resolver.canRead(scan)).isFalse();
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(closed).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void providerWithoutAResponseIsNotReady(boolean nginx) throws Exception {
+        var resolver = resolver(nginx, null);
+        assertThat(resolver.canRead(scan)).isFalse();
+    }
+
     private InputStream stream(int bytes, long declared) {
         return ImageReadStream.withLength(new ByteArrayInputStream(new byte[bytes]) {
             @Override public void close() { closed.set(true); }

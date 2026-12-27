@@ -16,6 +16,37 @@ import static org.mockito.Mockito.*;
 
 class MigrationTempFilesTest {
     @TempDir Path root;
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"removed", "shortened"})
+    void finalFileMustStillExistAndMatchTheDigestLengthAfterResponseClose(String change) throws Exception {
+        Path directory = root.resolve("private");
+        var nginx = mock(NginxArchiveImageSource.class);
+        var resolver = new NginxOnlyMigrationSourceResolver(mock(ImageStorage.class), new ImageProperties(), nginx);
+        Scan scan = new Scan();
+        scan.setId(719);
+        scan.setFilename("fixture.bmp");
+        var changed = new java.util.concurrent.atomic.AtomicBoolean();
+        when(nginx.open(any())).thenReturn(new ByteArrayInputStream(new byte[]{66, 77, 1}) {
+            @Override public void close() throws IOException {
+                Path path;
+                try (var listing = Files.list(directory)) {
+                    path = listing.findFirst().orElseThrow();
+                }
+                if ("removed".equals(change)) Files.delete(path);
+                else Files.write(path, new byte[]{66, 77}, StandardOpenOption.TRUNCATE_EXISTING);
+                changed.set(true);
+            }
+        });
+        try (var temporary = mockStatic(MigrationTempFiles.class, CALLS_REAL_METHODS)) {
+            temporary.when(MigrationTempFiles::directory).thenReturn(directory);
+            assertThatThrownBy(() -> { try (var unexpected = resolver.resolve(scan)) { } })
+                    .isInstanceOfSatisfying(MigrationSourceResolver.SourceResolutionException.class,
+                            error -> assertThat(error.isPermanent()).isFalse());
+        }
+        assertThat(changed).isTrue();
+        assertThat(directory).isEmptyDirectory();
+    }
+
     @Test
     void responseCloseFailureLeavesNoPartialFileOrFallbackRead() throws Exception {
         Path directory = root.resolve("private");

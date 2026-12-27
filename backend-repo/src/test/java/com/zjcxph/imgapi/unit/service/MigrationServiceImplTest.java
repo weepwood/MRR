@@ -387,6 +387,34 @@ class MigrationServiceImplTest {
         );
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "0, retry_wait, SOURCE_EMPTY",
+            "4, failed, SOURCE_FORMAT_MISMATCH"
+    })
+    void actualNginxValidationKeepsItsDiagnosisAndNeverUploads(int length, String status, String code) throws Exception {
+        Scan scan = legacyScan(1, "00789508", "605746", null);
+        var nginx = org.mockito.Mockito.mock(com.zjcxph.imgapi.storage.NginxArchiveImageSource.class);
+        var resolver = new com.zjcxph.imgapi.service.impl.NginxOnlyMigrationSourceResolver(
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.storage.ImageStorage.class),
+                new com.zjcxph.imgapi.config.ImageProperties(), nginx);
+        when(nginx.open(any())).thenReturn(new java.io.ByteArrayInputStream(new byte[length]));
+        when(scanMapper.findById(1)).thenReturn(scan);
+        when(sourceResolver.resolve(scan)).thenAnswer(call -> resolver.resolve(scan));
+        var outcome = migrationService.uploadSingleScan(1);
+
+        assertThat(outcome.getStatus()).isEqualTo(status);
+        assertThat(outcome.getErrorMessage()).contains(code);
+        verifyNoInteractions(ossService);
+        if ("failed".equals(status)) {
+            verify(scanMapper).markMigrationFailed(eq(scan), anyString(), eq(code));
+            verify(scanMapper, never()).markMigrationRetryWait(any(), anyString(), anyString(), any());
+        } else {
+            verify(scanMapper).markMigrationRetryWait(eq(scan), anyString(), eq(code), any());
+            verify(scanMapper, never()).markMigrationFailed(any(), anyString(), anyString());
+        }
+    }
+
     @Test
     @DisplayName("所有受控来源均永久缺失时标记永久失败")
     void missingSourceIsMarkedFailed() throws Exception {

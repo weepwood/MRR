@@ -880,11 +880,13 @@ describe('useUserStore', () => {
 
 日常使用以 Chrome 为主。先按改动挑选最相关的 Vitest 或 Chromium 用例，串行运行。主机繁忙时仅保留必要检查，复用同一版已有的测试结果。Firefox 和 WebKit 留给明确的兼容问题或候选验证，现有 CI 和发布检查不变。
 
-例如只改了导航，确认 19612 空闲后在前端目录执行以下命令。它使用本地 Mock、一个工作进程和标准的 Chromium 项目。用例范围可按实际改动调整。
+例如只检查导航分组的键盘操作，先确认 19612 空闲，再在前端目录运行以下命令。它只在独立 Mock 端口运行匹配标题的 Chromium 用例，使用一个工作进程。加上 `--list` 可先核对用例清单。
 
 ```sh
-MRR_E2E_PORT=19612 MRR_E2E_REUSE_SERVER=false pnpm exec playwright test --project=chromium --workers=1 e2e/navigation-keyboard.spec.ts
+MRR_E2E_PORT=19612 MRR_E2E_REUSE_SERVER=false pnpm exec playwright test --project=chromium --workers=1 --no-deps e2e/navigation-keyboard.spec.ts -g "导航可以用 Tab 切换分组"
 ```
+
+`--workers=1` 限制并行度。单独指定测试文件仍会执行 [warmup.setup.ts](e2e/warmup.setup.ts) 的多路由预热。当前 Mock 项目仅依赖这项预热，本地小范围检查可用 `--no-deps` 跳过它。若 Vite 冷启动触发“系统启动较慢”，保留首次失败记录，移除 `--no-deps` 后按相同范围复查。修改启动流程、路由预热、CI 或发布验收时保留完整依赖。
 
 Playwright 自带的 Chromium 不能证明医院 Chrome 86、Windows 字体或 HIS 嵌入的兼容性。复测超时需保留首轮结果和原断言，记录重现步骤与单独复测结果。
 

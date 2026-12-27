@@ -34,6 +34,59 @@ class OperationsOverviewTest {
     }
 
     @Test
+    void historyOnlyUsesPassiveCountersAndDistinguishesMissingFromZero() {
+        var nas = mock(com.zjcxph.imgapi.storage.NasArchiveImageSource.class);
+        var http = mock(com.zjcxph.imgapi.storage.HttpArchiveImageSource.class);
+        var nginx = mock(com.zjcxph.imgapi.storage.NginxArchiveImageSource.class);
+        var oss = mock(com.zjcxph.imgapi.storage.OssArchiveImageSource.class);
+        service.setNasSource(nas);
+        service.setNetworkSources(http, nginx, oss);
+        var at = java.time.Instant.parse("2026-11-02T01:02:00Z");
+        var checked = at.minusSeconds(35);
+        when(readiness.getSnapshot()).thenReturn(Map.of("checkedAt", checked.toString(), "readOnly", true,
+                "checks", List.of(
+                Map.of("code","database","severity","CRITICAL","passed",false),
+                Map.of("code","flyway","severity","CRITICAL","passed",true),
+                Map.of("code","scan-code-key-indexes","severity","WARNING","passed",false,
+                        "details",Map.of("totalBytes",123L,"path","synthetic")))));
+        when(nas.runtimeSnapshot()).thenReturn(Map.of("nodes", List.of(Map.of("state","OPEN")), "waiting", 2));
+        when(http.runtimeSnapshot()).thenReturn(Map.of("nodes", List.of(Map.of("state","CLOSED")), "waiting", 0));
+        when(nginx.runtimeSnapshot()).thenReturn(Map.of("nodes", List.of(Map.of("state","HALF_OPEN_READY"),
+                Map.of("state","OPEN")), "waiting", 3));
+        when(oss.runtimeSnapshot()).thenReturn(Map.of("nodes", List.of(), "waiting", 0),
+                Map.of("nodes", List.of()), Map.of("waiting", 0));
+        var sample = service.historySample(at);
+        assertThat(sample.readinessCheckedAt()).isEqualTo(checked);
+        assertThat(sample.sampledAt()).isEqualTo(at);
+        assertThat(sample.criticalFailures()).isOne();
+        assertThat(sample.mode()).isEqualTo("READ_ONLY_DEGRADED");
+        assertThat(sample.scanTotalBytes()).isEqualTo(123L);
+        assertThat(sample.storageOpenNodes()).isEqualTo(2);
+        assertThat(sample.storageWaiting()).isEqualTo(5);
+        assertThat(sample.toString()).doesNotContain("synthetic");
+        assertThat(service.historySample(at).storageWaiting()).isNull();
+        assertThat(service.historySample(at).storageOpenNodes()).isNull();
+        verify(readiness, never()).refreshSnapshot();
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void missingAndFutureSnapshotsNeverStartHistoryBuckets() {
+        var at = java.time.Instant.parse("2026-11-02T01:02:00Z");
+        when(readiness.getSnapshot()).thenReturn(
+                Map.of("checkedAt", java.time.Instant.EPOCH.toString()),
+                Map.of("checkedAt", at.plusSeconds(1).toString()),
+                Map.of("checkedAt", at.toString()));
+        assertThat(service.historySample(at)).isNull();
+        assertThat(service.historySample(at)).isNull();
+        var sample = service.historySample(at);
+        assertThat(sample.storageOpenNodes()).isNull();
+        assertThat(sample.storageWaiting()).isNull();
+        assertThat(sample.scanTotalBytes()).isNull();
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
     void auditUnavailableMustNotLookLikeAnEmptyAudit() {
         when(jdbc.queryForList(anyString(), eq(100))).thenThrow(new DataAccessResourceFailureException("synthetic private detail"));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.recentOperations(100))

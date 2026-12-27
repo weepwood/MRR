@@ -19,6 +19,32 @@ class OperationsHistoryPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired JdbcTemplate jdbc;
 
     @Test
+    void lastNanosecondStaysInTheOriginalBucket() {
+        var repo = new OperationsHistoryRepository(jdbc);
+        var edge = Instant.parse("2026-01-01T00:05:00Z");
+        var before = edge.minusNanos(1);
+        var first = new OperationsHistoryRepository.Sample(before, before, "READ_WRITE", 0, 1, 2, null, null, null);
+        var next = new OperationsHistoryRepository.Sample(edge, edge, "READ_WRITE", 0, 1, 2, null, null, null);
+        assertThat(repo.record(first)).isEqualTo(1);
+        assertThat(repo.record(next)).isEqualTo(1);
+        assertThat(repo.read(edge.minusSeconds(1), before)).containsExactly(
+                new OperationsHistoryRepository.Sample(edge.minusNanos(1000), edge.minusNanos(1000),
+                        "READ_WRITE", 0, 1, 2, null, null, null));
+        assertThat(repo.read(edge, edge)).containsExactly(next);
+    }
+
+    @Test
+    void exactWindowNeverIncludesEarlierOrLaterSamples() {
+        var repo = new OperationsHistoryRepository(jdbc);
+        var at = Instant.parse("2026-01-01T00:01:00Z");
+        var row = new OperationsHistoryRepository.Sample(at, at, "READ_WRITE", 0, 1, 2, null, null, null);
+        repo.record(row);
+        assertThat(repo.read(at.plusNanos(1), at.plusSeconds(2))).isEmpty();
+        assertThat(repo.read(at.minusSeconds(2), at.minusNanos(1))).isEmpty();
+        assertThat(repo.read(at, at)).containsExactly(row);
+    }
+
+    @Test
     void deduplicatesBucketAndPreservesUnknownAndRestartedReader() {
         var repo = new OperationsHistoryRepository(jdbc);
         var start = Instant.parse("2026-01-01T00:00:10Z");

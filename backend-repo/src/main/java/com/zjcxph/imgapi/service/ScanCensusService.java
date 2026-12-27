@@ -128,7 +128,8 @@ public class ScanCensusService {
         if(job.ruleVersion()!=RULE_VERSION) throw new BusinessException(409,"普查规则已更新，请新建任务","RULE_CHANGED");
         // Classification, issue insertion, counters and cursor update share a transaction.
         // A short batch exhausts the observed range, including holes in the integer PK.
-        var result=jdbc.queryForObject("""
+        // 用本批 RETURNING 的分组键核对新增和累加，任一缺失都不推进游标。
+        var result=jdbc.query("""
                 WITH page AS MATERIALIZED (
                     SELECT * FROM app.scan_link_census_v1(?,?,?)
                 ), summary AS (
@@ -148,6 +149,7 @@ public class ScanCensusService {
                     SELECT job_id,link_state,candidate_state,count(*) FROM issues GROUP BY job_id,link_state,candidate_state
                     ON CONFLICT(job_id,link_state,candidate_state) DO UPDATE
                     SET observed_count=c.observed_count+EXCLUDED.observed_count
+                    RETURNING c.link_state,c.candidate_state
                 ), shelves AS (
                     INSERT INTO app.mrr_scan_census_shelf AS g(job_id,observed_shelf,observed_count,unlinked_count,no_candidate_count)
                     SELECT job_id,observed_shelf,count(*),
@@ -158,6 +160,7 @@ public class ScanCensusService {
                     SET observed_count=g.observed_count+EXCLUDED.observed_count,
                         unlinked_count=g.unlinked_count+EXCLUDED.unlinked_count,
                         no_candidate_count=g.no_candidate_count+EXCLUDED.no_candidate_count
+                    RETURNING g.observed_shelf
                 ), delta AS (
                     SELECT summary.*, (SELECT count(*) FROM issues) AS anomalies,
                            (SELECT count(*) FROM issues WHERE observed_shelf>0) AS attributed,
@@ -175,8 +178,17 @@ public class ScanCensusService {
                     consecutive_failures=0,last_failure=NULL,next_attempt_at='-infinity',
                     revision=j.revision+1,updated_by=?,updated_at=clock_timestamp()
                 FROM delta d WHERE j.id=? AND j.revision=? AND j.status='READY'
+                  AND NOT EXISTS (
+                      SELECT link_state,candidate_state FROM issues
+                      EXCEPT SELECT link_state,candidate_state FROM categories
+                  )
+                  AND NOT EXISTS (
+                      SELECT observed_shelf FROM issues
+                      EXCEPT SELECT observed_shelf FROM shelves
+                  )
                 RETURNING j.id,j.upper_id,j.after_id,j.processed,j.anomaly_count,j.inactive_count,j.verified_count,j.status,j.revision,j.rule_version,j.auto_run,j.consecutive_failures,j.last_failure,j.next_attempt_at
-                """,ScanCensusService::map,job.afterId(),job.upperId(),batchSize,id,batchSize,job.upperId(),actor,id,expectedRevision);
+                """,ScanCensusService::map,job.afterId(),job.upperId(),batchSize,id,batchSize,job.upperId(),actor,id,expectedRevision)
+                .stream().findFirst().orElseThrow(() -> new IllegalStateException("影像普查汇总或进度未完整写入"));
         requireAvailable();
         gate.completed(started);
         return result;

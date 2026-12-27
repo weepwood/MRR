@@ -801,7 +801,7 @@ onBeforeUnmount(deactivatePage)
 
 /* 默认条件与命令在常用桌面宽度共用一行，长条件计数出现时由筛选栏整组换行。 */
 .archive-filters :deep(.filter-keyword) {
-  flex: 1 1 160px;
+  flex: 1 1 144px;
   max-width: 360px;
 }
 

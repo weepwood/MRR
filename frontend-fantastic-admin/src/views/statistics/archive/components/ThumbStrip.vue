@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
   selectedIndex: number
   isSelected: (img: GalleryImage) => boolean
   thumbnailSize?: number
+  selectionDisabled?: boolean
   preloadCount?: number
   emptyKind?: ArchiveEmptyKind
   showTypeCode?: boolean
@@ -115,6 +116,7 @@ function onCardFocus(index: number) {
 
 function toggleItem(img: GalleryImage, event: Event) {
   event.stopPropagation()
+  if (props.selectionDisabled) { return }
   emit('toggle', img)
   if (event instanceof MouseEvent) { restoreReaderFocusAfterPointer(event) }
 }
@@ -158,7 +160,7 @@ function onImgLoad(event: Event) {
  * 焦点跟随预览（@focus=selectItem），无需卡片本地处理；
  * 勾选框是独立控件，Enter/Shift+Enter 明确选择，Space 切换。 */
 function onToggleKeydown(img: GalleryImage, event: KeyboardEvent) {
-  handleSelectionControlKey(event, intent => emit('toggle', img, intent))
+  if (!props.selectionDisabled) { handleSelectionControlKey(event, intent => emit('toggle', img, intent)) }
 }
 
 function scrollToIndex(index: number) {
@@ -278,7 +280,8 @@ defineExpose({ resetVisible, scrollToIndex })
               aria-keyshortcuts="Enter Shift+Enter Space"
               :aria-checked="props.isSelected(img)"
               :aria-label="`勾选第 ${index + 1} 张影像`"
-              tabindex="0"
+              :aria-disabled="props.selectionDisabled"
+              :tabindex="props.selectionDisabled ? -1 : 0"
               @click="toggleItem(img, $event)"
               @keydown="onToggleKeydown(img, $event)"
             >
@@ -477,6 +480,11 @@ defineExpose({ resetVisible, scrollToIndex })
 .thumb-check:hover {
   background: rgb(255 255 255 / 86%);
   border-color: rgb(255 255 255 / 95%);
+}
+
+.thumb-check[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .thumb-check.checked {

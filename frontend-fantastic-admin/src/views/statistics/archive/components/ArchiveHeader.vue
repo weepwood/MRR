@@ -301,7 +301,7 @@ defineExpose({ openAllHistory })
         <el-button v-if="archiveAccessMode === 'external-ticket'" size="small" @click="emit('logout')">
           退出调阅
         </el-button>
-        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="刷新病案" @click="emit('refresh')" />
+        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="重新读取病案并清空勾选" @click="emit('refresh')" />
         <template v-if="!externalAccess">
           <el-popover
             v-if="props.showHistoryTrigger"

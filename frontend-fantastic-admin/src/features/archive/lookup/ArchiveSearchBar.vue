@@ -77,7 +77,8 @@ watch(searchIdCard, (value) => {
   }
 })
 
-function submitSearch() {
+function submitSearch(event?: KeyboardEvent | MouseEvent) {
+  if (event && 'isComposing' in event && event.isComposing) { return }
   if (!props.disabled && !props.loading) { emit('search') }
 }
 

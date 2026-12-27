@@ -735,6 +735,10 @@ function toggleFilteredSelection() {
   withSelectionFeedback(() => toggleItems(filteredImages.value))
 }
 
+function currentPageReady() {
+  return previewPanelRef.value?.isInlinePageReady(currentImage.value, selectedImageIndex.value) === true
+}
+
 function toggleCurrent(intent: SelectionIntent = 'toggle') {
   if (currentImage.value) {
     toggleImageSelection(currentImage.value, intent)
@@ -987,6 +991,11 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault()
     if (canSelect.value && !e.repeat) {
+      if (!e.shiftKey && !previewOpen && !isWallLayout.value && previewMode.value === 'single' && !currentPageReady()) {
+        dismissSelectionMessage()
+        selectionMessage = notify.info(`第 ${selectedImageIndex.value + 1} 张影像尚未就绪，请看清后再按回车`, { duration: 1800 })
+        return
+      }
       toggleCurrent(e.shiftKey ? 'deselect' : 'select')
     }
     return

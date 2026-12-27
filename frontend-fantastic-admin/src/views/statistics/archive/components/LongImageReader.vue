@@ -266,7 +266,13 @@ function reset(useOriginal = false) {
   })
 }
 
-defineExpose({ changeZoom, reset, original, seekPoint, ready, scale, special, inlineHint, canZoomIn: computed(() => scale.value / baseScale.value < maxZoom.value - 0.000001), canZoomOut: computed(() => scale.value / baseScale.value > minZoom.value + 0.000001) })
+function isReadyFor(src: string) {
+  const el = image.value
+  return ready.value && src === props.src && !!el?.isConnected && el.getAttribute('src') === src
+    && el.complete && el.naturalWidth > 0 && el.naturalHeight > 0
+}
+
+defineExpose({ isReadyFor, changeZoom, reset, original, seekPoint, ready, scale, special, inlineHint, canZoomIn: computed(() => scale.value / baseScale.value < maxZoom.value - 0.000001), canZoomOut: computed(() => scale.value / baseScale.value > minZoom.value + 0.000001) })
 
 function axisMetrics() {
   const el = viewport.value
@@ -518,7 +524,7 @@ onUnmounted(() => observer?.disconnect())
         </el-button>
       </div>
       <img v-else :key="retryVersion" ref="image" :class="{ 'preview-image': props.inline, 'fit-image': props.inline && !special, 'is-loaded': dimensions.width > 0 && !failed, 'can-open-fullscreen': props.inline && ready && !overflow }" :src="src" :alt="alt" :style="imageStyle" decoding="async" draggable="false" @click="imageClick" @load="onLoad" @error="onError">
-      <span v-if="props.inline && !failed" class="img-loading-tip" aria-hidden="true">影像加载中…</span>
+      <span v-if="props.inline && !failed" class="img-loading-tip" role="status">{{ alt }}加载中…</span>
     </div>
     <span v-if="props.inline && inlineHint" class="inline-reader-hint" aria-live="polite">{{ inlineHint }}</span>
     <div v-if="dimensions.width && !props.inline" class="long-image-navigation">

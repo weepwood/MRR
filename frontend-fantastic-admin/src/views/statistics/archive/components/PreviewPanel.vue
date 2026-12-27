@@ -179,7 +179,12 @@ function seekViewport(src: string, x: number, y: number) {
   if (displayMode.value === 'single' && !isImageViewerOpen.value && props.image?.imageUrl === src) { inlineReader.value?.seekPoint(x, y) }
 }
 watch([() => props.image?.imageUrl, displayMode, isImageViewerOpen], () => emit('viewport', null), { flush: 'sync' })
-defineExpose({ openImageViewer, closeImageViewer, seekViewport })
+// 键盘连续事件可能早于下一次渲染。核对父页面目标、当前组件及其实际显示的原图。
+function isInlinePageReady(image: GalleryImage | null, index: number) {
+  return displayMode.value === 'single' && !isImageViewerOpen.value && props.index === index && props.image === image
+    && !!image?.imageUrl && inlineReader.value?.isReadyFor(image.imageUrl) === true
+}
+defineExpose({ openImageViewer, closeImageViewer, seekViewport, isInlinePageReady })
 
 function handleImageViewerSwitch(index: number) {
   imageViewerIndex.value = index

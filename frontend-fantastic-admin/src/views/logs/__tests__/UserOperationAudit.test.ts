@@ -3,9 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import UserOperationAudit from '../UserOperationAudit.vue'
 
+const watchApi = vi.hoisted(() => vi.fn())
 const api = vi.hoisted(() => vi.fn())
 const session = vi.hoisted(() => ({ token: 'one', isSessionVerified: true, permissions: ['log:read'], profile: { roleCode: 'AUDITOR' } }))
-vi.mock('@/api/modules/logs', () => ({ getUserOperations: api }))
+vi.mock('@/api/modules/logs', () => ({ getUserOperations: api, getOperationWatch: watchApi }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/logs' }) }))
 vi.mock('@/store/modules/user', async () => {
   const { reactive } = await import('vue')
@@ -17,6 +18,14 @@ const fixture: OperationReport = {
   startTime: '2026-12-01 00:00:00',
   endTime: '2026-12-01 23:59:59',
   total: 1,
+  analysis: {
+    hours: Array.from({ length: 24 }, (_, h) => ({ value: String(h).padStart(2, '0'), count: h === 12 ? 1 : 0 })),
+    days: [{ amount: 1, date: '2026-12-01', exports: 0, downloads: 0 }],
+    changes: 0,
+    downloads: 0,
+    exports: 0,
+  },
+  alerts: { items: [], hasMore: false, rules: { queries: 30, downloads: 5, denied: 3 } },
   failed: 0,
   denied: 1,
   labels: { PATIENT_EDIT: '修改患者资料' },
@@ -31,6 +40,7 @@ const fixture: OperationReport = {
     outcome: 'DENIED',
     status: '403',
     inferred: true,
+    changes: [],
   }],
   hasMore: false,
 }
@@ -62,18 +72,20 @@ async function show() {
 }
 describe('用户操作审计', () => {
   beforeEach(() => {
+    watchApi.mockReset().mockResolvedValue({ data: { count: 0, hasMore: false, startTime: fixture.startTime, endTime: fixture.endTime } })
     api.mockReset().mockResolvedValue({ data: fixture })
     session.isSessionVerified = true
     session.token = 'one'
     session.permissions = ['log:read']
   })
-  afterEach(() => wrapper?.unmount())
+  afterEach(() => { wrapper?.unmount(); vi.useRealTimers() })
 
   it('无日志权限没有入口，也不会发起查询', () => {
     session.permissions = []
     wrapper = create()
     expect(wrapper.find('button').exists()).toBe(false)
     expect(api).not.toHaveBeenCalled()
+    expect(watchApi).not.toHaveBeenCalled()
   })
 
   it('使用精确账号和原时间段，点击请求号关闭审计并定位', async () => {
@@ -164,5 +176,41 @@ describe('用户操作审计', () => {
       beforeTime: fixture.rows[0].time,
     }), 'one', expect.any(AbortSignal))
     expect(wrapper.text()).toContain('第 2 页')
+  })
+
+  it('监测只在有权限时运行，切换账号后丢弃上一账号迟到的预警', async () => {
+    const { useUserStore } = await import('@/store/modules/user')
+    let release!: (v: unknown) => void
+    watchApi.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    await show()
+    const signal = watchApi.mock.calls[0][1] as AbortSignal
+    useUserStore().token = 'new'
+    expect(signal.aborted).toBe(true)
+    release({ data: { count: 7, startTime: fixture.startTime, endTime: fixture.endTime, hasMore: false } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('7 组')
+    expect(watchApi).toHaveBeenLastCalledWith('new', expect.any(AbortSignal))
+  })
+
+  it('每分钟检测，失败明确告知，恢复后可按预警时间窗口查看', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    watchApi.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+      data: { count: 4, hasMore: false, startTime: fixture.startTime, endTime: fixture.endTime },
+    })
+    wrapper = create()
+    await flushPromises()
+    expect(wrapper.text()).toContain('预警检测暂不可用')
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(watchApi).toHaveBeenCalledTimes(2)
+    await wrapper.get('.watch-trigger').trigger('click')
+    await flushPromises()
+    expect(api).toHaveBeenCalledWith(expect.objectContaining({ startTime: fixture.startTime, endTime: fixture.endTime }), 'one', expect.any(AbortSignal))
+    expect(wrapper.text()).toContain('5 分钟滚动窗口')
+  })
+
+  it('小时汇总与总量不符时拒绝展示不完整的趋势', async () => {
+    api.mockResolvedValueOnce({ data: { ...fixture, total: 10 } })
+    await show()
+    expect(wrapper.get('[role=alert]').text()).toContain('读取失败')
   })
 })

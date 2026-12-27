@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AuditImagesPage from '../audit-images/index.vue'
 import LogsPage from '../logs/index.vue'
 
-const api = vi.hoisted(() => ({ searchSystemLogs: vi.fn(), searchImageAuditLogs: vi.fn(), getImageAuditAnalytics: vi.fn(), getLogById: vi.fn(), exportImageAuditLogs: vi.fn() }))
+const api = vi.hoisted(() => ({ searchSystemLogs: vi.fn(), getOperationWatch: vi.fn(), searchImageAuditLogs: vi.fn(), getImageAuditAnalytics: vi.fn(), getLogById: vi.fn(), exportImageAuditLogs: vi.fn() }))
 vi.mock('@/api/modules/logs', () => api)
 // MrrUserSearchSelect 依赖用户检索接口；真实模块会经由 api/index → user store →
 // route store → router/routes.ts；本用例仅测试日志页面，mock 隔离用户检索与路由初始化。
@@ -23,7 +23,7 @@ const stubs = {
   'el-card': { template: '<section><slot name="header" /><slot /></section>' },
   'el-form': { template: '<form><slot /></form>' },
   'el-form-item': { template: '<div><slot /></div>' },
-  'el-input': true,
+  'el-input': { props: ['modelValue'], emits: ['update:modelValue'], template: `<input :value="modelValue" @input="$emit('update:modelValue', $event.target.value)">` },
   'el-date-picker': true,
   'el-select': true,
   'el-option': true,
@@ -40,6 +40,7 @@ const stubs = {
 const wrappers: ReturnType<typeof mount>[] = []
 beforeEach(() => {
   vi.resetAllMocks()
+  api.getOperationWatch.mockResolvedValue({ data: { count: 0, startTime: '2026-12-01 10:00:00', endTime: '2026-12-01 10:09:59', hasMore: false } })
   api.searchSystemLogs.mockResolvedValue({ data: { list: [{ id: 2 }], total: 1 } })
   api.searchImageAuditLogs.mockResolvedValue({ data: { list: [{ id: 2 }], total: 1 } })
   api.getImageAuditAnalytics.mockResolvedValue({ data: { totalAccesses: 2 } })
@@ -56,8 +57,17 @@ for (const { name, component, request } of [
       request.mockReturnValueOnce(new Promise((_, reject) => { rejectOld = reject }))
       const wrapper = mount(component, { global: { stubs } })
       wrappers.push(wrapper)
-      await wrapper.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
+      if (component === LogsPage) {
+        const keyword = wrapper.get('#logs-keyword')
+        await keyword.setValue('request-id:0000000000000002')
+        await keyword.trigger('keydown.enter')
+        expect(request.mock.calls[1]?.[0]).toMatchObject({ keyword: 'request-id:0000000000000002' })
+      }
+      else {
+        await wrapper.findAll('button').find(button => button.text() === '刷新')!.trigger('click')
+      }
       await flushPromises()
+      expect(request).toHaveBeenCalledTimes(2)
       rejectOld(new Error('synthetic obsolete error'))
       await flushPromises()
       expect(wrapper.find('.list-error').exists()).toBe(false)

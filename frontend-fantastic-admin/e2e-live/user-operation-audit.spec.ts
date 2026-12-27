@@ -78,3 +78,83 @@ test('真实审计账号核对登录、导入预校验与拒绝访问，不返�
   await expect(table).toContainText(reviewId)
   await expect(table.locator('.el-table__body tbody tr')).toHaveCount(1)
 })
+
+test('真实装箱变更仅记录已提交的差异，连续拒绝可定位且不能混入账号分析', async ({ request, page }) => {
+  const api = `${process.env.MRR_LIVE_API_PREFIX ?? '/proxy'}/api/v1`
+  const password = process.env.MRR_LIVE_PASSWORD!
+  const endpoint = `${api}/logs/audit/operations`
+  async function login(username: string) {
+    const reply = await request.post(`${api}/auth/login`, { data: { username, password } })
+    expect(reply.status()).toBe(200)
+    return { Authorization: `Bearer ${(await reply.json()).data.token}` }
+  }
+  const editor = await login('e2e_editor')
+  const viewer = await login('e2e_view')
+  const url = `${api}/archive-box-records`
+  const original = { bah: '00007628', boxNo: 'PRIVATE-ORIGINAL', status: 'NORMAL' }
+  const created = await request.post(url, { headers: editor, data: original })
+  const id = (await created.json()).data.id
+  expect(id).toBeGreaterThan(0)
+  const update = { ...original, status: 'MISSING', boxNo: null, remark: 'PRIVATE-CHANGE' }
+  const saved = await request.put(`${url}/${id}`, { headers: editor, data: update })
+  expect(saved.status()).toBe(200)
+  const receipt = saved.headers()['x-request-id']
+  const repeated = await request.put(`${url}/${id}`, { headers: editor, data: update })
+  expect(repeated.status()).toBe(200)
+  const conflict = await request.put(`${url}/${id}`, {
+    headers: editor,
+    data: { ...original, originalDetails: { boxNo: original.boxNo, status: original.status } },
+  })
+  expect(conflict.status()).toBe(409)
+  for (let i = 0; i < 3; i++) {
+    expect((await request.get(endpoint, { headers: viewer })).status()).toBe(403)
+  }
+  const auditor = await login('e2e_auditor')
+  await expect.poll(async () => {
+    const reply = await request.get(endpoint, { headers: auditor, params: { username: 'e2e_editor', action: 'BOX_EDIT' } })
+    expect(reply.status()).toBe(200)
+    const { data } = await reply.json()
+    expect(JSON.stringify(data)).not.toMatch(/PRIVATE-ORIGINAL|PRIVATE-CHANGE|00007628|DIFF1/)
+    const ids = data.rows.map((r: { requestId: string }) => r.requestId)
+    return [receipt, repeated.headers()['x-request-id'], conflict.headers()['x-request-id']].every(value => ids.includes(value))
+  }, { timeout: 20_000 }).toBe(true)
+  const reply = await request.get(endpoint, { headers: auditor, params: { username: 'e2e_editor', changesOnly: 'true' } })
+  const { data } = await reply.json()
+  const changed = data.rows.find((r: { requestId: string }) => r.requestId === receipt)
+  expect(changed.changes).toEqual(expect.arrayContaining([
+    { field: '装箱状态', before: '正常', after: '缺失' },
+    { field: '实际箱号', before: '已填写（脱敏）', after: '未填写' },
+  ]))
+  expect(data.rows.some((r: { requestId: string }) => [repeated.headers()['x-request-id'], conflict.headers()['x-request-id']].includes(r.requestId))).toBe(false)
+  const detail = await request.get(`${api}/logs/${changed.id}`, { headers: auditor })
+  expect(detail.status()).toBe(200)
+  const originalLog = (await detail.json()).data
+  expect(originalLog.requestId).toBe(receipt)
+  expect(originalLog.auditDescription).toContain('装箱状态 正常 → 缺失')
+  expect(originalLog.auditDescription).not.toMatch(/DIFF1|PRIVATE-ORIGINAL|PRIVATE-CHANGE|00007628/)
+  expect(data.analysis.changes).toBe(data.total)
+  expect(data.alerts.items.every((a: { username: string }) => a.username === 'e2e_editor')).toBe(true)
+  await expect.poll(async () => {
+    const watch = await request.get(`${endpoint}/watch`, { headers: auditor })
+    const stats = (await watch.json()).data
+    expect(JSON.stringify(stats)).not.toContain('e2e_view')
+    return stats.count
+  }, { timeout: 20_000 }).toBeGreaterThan(0)
+
+  await page.goto('/login')
+  await page.locator('#login-account').fill('e2e_auditor')
+  await page.locator('#login-password').fill(password)
+  await page.locator('button[type=submit]').click()
+  await expect(page).not.toHaveURL(/\/login/)
+  await page.goto('/logs')
+  await page.locator('.watch-trigger').click()
+  const dialog = page.getByRole('dialog', { name: '用户操作审计' })
+  await expect(dialog.locator('.alert-item').filter({ hasText: 'e2e_view' })).toContainText('连续访问被拒')
+  await dialog.getByLabel('精确账号').fill('e2e_editor')
+  await dialog.getByRole('button', { name: '查询', exact: true }).click()
+  await dialog.getByRole('button', { name: '变更追踪' }).click()
+  await expect(dialog.locator('.operation-row').filter({ hasText: receipt })).toContainText('正常 → 缺失')
+  await dialog.getByRole('button', { name: '行为分析' }).click()
+  await expect(dialog.locator('.activity-hour')).toHaveCount(24)
+  await expect(dialog).not.toContainText('PRIVATE-CHANGE')
+})

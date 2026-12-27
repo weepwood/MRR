@@ -9,6 +9,7 @@ const access = vi.hoisted(() => ({ isSessionVerified: true, token: 'demo-token',
 const routeState = vi.hoisted(() => ({ route: null as { path: string, query: Record<string, unknown> } | null }))
 const api = vi.hoisted(() => ({
   searchSystemLogs: vi.fn(),
+  getOperationWatch: vi.fn(),
   getLogById: vi.fn(),
 }))
 vi.mock('@/api/modules/logs', () => api)
@@ -112,6 +113,7 @@ beforeEach(() => {
     return Promise.resolve()
   })
   api.searchSystemLogs.mockResolvedValue({ data: { list: [rowFixture], total: 1 } })
+  api.getOperationWatch.mockResolvedValue({ data: { count: 0, startTime: '2026-12-01 10:00:00', endTime: '2026-12-01 10:09:59', hasMore: false } })
   api.getLogById.mockResolvedValue({ data: failedRowFixture })
 })
 

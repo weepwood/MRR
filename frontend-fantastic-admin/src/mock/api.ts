@@ -5,6 +5,7 @@ import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
 import { demoClock } from '../mock-support/clock'
+import { mockOperationInsights } from '../mock-support/operation-insights'
 import { demoRecords, matchesLegacyScan, matchesPatient } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 import { registeredRuntimeSetting, runtimeSchema, validateRuntimeSetting } from '../mock-support/runtime-settings'
@@ -128,7 +129,25 @@ const exampleLogs = Array.from({ length: 32 }, (_, i) => {
     accessTime: demoClock.dateTime(0, 0, i * 2 + 1),
   }
 })
-const accessRows = [...exampleLogs, ...logs].sort((a, b) => b.accessTime.localeCompare(a.accessTime) || b.id - a.id)
+const auditSamples = Array.from({ length: 9 }, (_, i) => {
+  const box = i === 0
+  const denied = i >= 1 && i <= 3
+  const id = 9000 + i
+  return {
+    ...logs[i],
+    id,
+    username: box ? 'admin' : denied ? 'operator' : 'auditor',
+    requestId: id.toString(16).padStart(16, '0'),
+    method: box || denied ? 'PUT' : 'GET',
+    requestUri: box ? '/api/v1/archive-box-records/{id}' : denied ? '/api/v1/auth/users/{id}' : '/api/v1/archive-exports/jobs/{id}/download',
+    responseStatus: denied ? 403 : 200,
+    auditAction: box ? 'BOX_EDIT' : denied ? 'USER_UPDATED' : 'EXPORT_DOWNLOAD',
+    auditTarget: '',
+    auditDescription: box ? '装箱状态已更新' : '',
+    accessTime: demoClock.dateTime(0, 0, box ? 4 : denied ? 0.1 * i : 4 + 0.1 * i),
+  }
+})
+const accessRows = [...auditSamples, ...exampleLogs, ...logs].sort((a, b) => b.accessTime.localeCompare(a.accessTime) || b.id - a.id)
 
 function operationReport(query: Record<string, QueryValue>) {
   const get = (name: string) => String(firstQuery(query[name]) || '')
@@ -136,7 +155,8 @@ function operationReport(query: Record<string, QueryValue>) {
   const endTime = get('endTime') || demoClock.dateTime()
   const labels = Object.fromEntries([...logs, ...exampleLogs].map(row => [row.auditAction, row.auditDescription]))
   for (const [code, label] of examples) { labels[code] = label }
-  const rows = accessRows.filter(row => row.accessTime >= startTime && row.accessTime <= endTime)
+  Object.assign(labels, { BOX_EDIT: '修改装箱', USER_UPDATED: '修改账号', EXPORT_DOWNLOAD: '下载导出文件' })
+  const recognized = accessRows.filter(row => row.accessTime >= startTime && row.accessTime <= endTime)
     .map((row) => {
       const denied = [401, 403].includes(row.responseStatus)
       const failed = row.responseStatus >= 400 || ['传输中断', '正式导入未通过'].includes(row.auditDescription ?? '')
@@ -150,11 +170,13 @@ function operationReport(query: Record<string, QueryValue>) {
         outcome: denied ? 'DENIED' : failed ? 'FAILED' : 'RETURNED',
         status: String(row.responseStatus),
         inferred: false,
+        changes: row.auditAction === 'BOX_EDIT' ? [{ field: '装箱状态', before: '缺失', after: '正常' }, { field: '实际箱号', before: '未填写', after: '已填写（脱敏）' }] : [],
         note: row.id >= 8000 ? row.auditDescription : null,
       }
     })
-    .filter(row => (!get('username') || row.username === get('username'))
-      && (!get('action') || row.action === get('action')) && (!get('outcome') || row.outcome === get('outcome')))
+    .filter(row => !get('username') || row.username === get('username'))
+  const rows = recognized.filter(row => (get('changesOnly') !== 'true' || row.changes.length)
+    && (!get('action') || row.action === get('action')) && (!get('outcome') || row.outcome === get('outcome')))
   function counts(key: 'username' | 'action') {
     const totals = new Map<string, number>()
     rows.forEach(row => totals.set(row[key], (totals.get(row[key]) ?? 0) + 1))
@@ -163,6 +185,7 @@ function operationReport(query: Record<string, QueryValue>) {
   const page = rows.filter(row => !get('beforeTime') || row.time < get('beforeTime')
     || (row.time === get('beforeTime') && Number(row.id) < Number(get('beforeId'))))
   return {
+    ...mockOperationInsights(recognized, rows, startTime, endTime),
     startTime,
     endTime,
     total: rows.length,
@@ -813,6 +836,13 @@ export default defineFakeRoute([
     response: ({ params }) => /^\d{15}(?:\d{2}[0-9X])?$/i.test(String(params.idCard))
       ? ok(patients.filter(item => item.idCard === String(params.idCard)))
       : { code: 400, message: '身份证号格式不正确', data: null },
+  },
+  {
+    url: '/api/v1/logs/audit/operations/watch',
+    response: () => {
+      const { alerts, startTime, endTime } = operationReport({ startTime: demoClock.dateTime(0, 0, 10) })
+      return ok({ startTime, endTime, count: alerts.items.length, hasMore: alerts.hasMore })
+    },
   },
   {
     url: '/api/v1/logs/audit/operations',

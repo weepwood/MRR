@@ -106,6 +106,7 @@ export function exportLogRetentionLogs() {
 export type OperationOutcome = 'RETURNED' | 'DENIED' | 'FAILED' | 'OTHER'
 
 export interface OperationQuery {
+  changesOnly?: boolean
   username?: string
   action?: string
   outcome?: OperationOutcome
@@ -127,9 +128,38 @@ export interface OperationRow {
   target?: string | null
   note?: string | null
   inferred: boolean
+  changes: { field: string, before: string, after: string }[]
+}
+
+export interface OperationAlert {
+  username: string
+  rule: 'QUERY' | 'DOWNLOAD' | 'DENIED'
+  amount: number
+  firstTime: string
+  lastTime: string
+  requestId?: string | null
+}
+
+export interface OperationWatch {
+  startTime: string
+  endTime: string
+  count: number
+  hasMore: boolean
 }
 
 export interface OperationReport {
+  analysis: {
+    days: { date: string, amount: number, exports: number, downloads: number }[]
+    hours: { value: string, count: number }[]
+    exports: number
+    downloads: number
+    changes: number
+  }
+  alerts: {
+    rules: { queries: number, downloads: number, denied: number }
+    items: OperationAlert[]
+    hasMore: boolean
+  }
   startTime: string
   endTime: string
   total: number
@@ -145,6 +175,15 @@ export interface OperationReport {
 export function getUserOperations(params: OperationQuery, authSessionToken: string, signal: AbortSignal) {
   return getRequest<OperationReport>('/api/v1/logs/audit/operations', {
     params,
+    authSessionToken,
+    signal,
+    retry: false,
+    skipGlobalError: true,
+  })
+}
+
+export function getOperationWatch(authSessionToken: string, signal: AbortSignal) {
+  return getRequest<OperationWatch>('/api/v1/logs/audit/operations/watch', {
     authSessionToken,
     signal,
     retry: false,

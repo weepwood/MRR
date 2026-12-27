@@ -55,6 +55,12 @@ body .el-popover.el-popper.mrr-light-popover {
   transition: none !important;
 }
 
+/* Vue 在取消过渡后仍会保留退出类两帧。如果此时筛选栏变宽，
+ * 已收起的下拉框还会根据触发点重算滚动区域，导致 ResizeObserver 循环。 */
+.el-select__popper.el-zoom-in-top-leave-active {
+  display: none;
+}
+
 .el-popper.is-light .el-popper__arrow::before {
   background: var(--mrr-popover);
   border-color: var(--mrr-border);

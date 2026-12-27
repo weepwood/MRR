@@ -27,8 +27,7 @@ async function checkCaption(page: Page, name: string, text = name, role: 'textbo
 }
 
 async function checkWidths(page: Page, anchor: Locator) {
-  // 缩放退出中的下拉层仍有活动观察器，先等控件关闭，再切换视口测量静态布局。
-  await waitForSelectExit(page)
+  // 选项收起后直接调整视口，覆盖浮层尚在退出时的尺寸通知。
   const bar = page.locator('.mrr-filter-bar').filter({ has: anchor })
   for (const width of [1440, 768, 375, 320]) {
     await page.setViewportSize({ width, height: 900 })
@@ -176,3 +175,45 @@ for (const width of [1280, 390, 320]) {
     await expect(page.getByRole('textbox', { name: '异常关键字筛选' })).toBeVisible()
   })
 }
+
+test('普查筛选关闭后的首帧已释放布局，立即变宽再打开仍可操作', async ({ page }) => {
+  const errors = await trackResizeErrors(page)
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/data-relations')
+  await page.getByRole('tab', { name: '历史普查', exact: true }).click()
+  const field = page.getByRole('combobox', { name: '矩阵状态筛选' })
+  await field.press('Enter')
+  await expect(page.getByRole('option', { name: '待核实断号', exact: true })).toBeVisible()
+  await expect(field).toHaveAttribute('aria-expanded', 'true')
+
+  // 退出时即使缩放到零，弹层仍可能参加布局。按真实收起信号取首帧，避免任意延时掩盖竞态。
+  const close = await field.evaluateHandle((input) => {
+    const panel = document.getElementById(input.getAttribute('aria-controls') ?? '')
+    if (!panel?.getClientRects().length) { throw new Error('下拉选项尚未打开') }
+    const state = { boxes: -1 }
+    const observer = new MutationObserver(() => {
+      if (input.getAttribute('aria-expanded') !== 'false') { return }
+      observer.disconnect()
+      requestAnimationFrame(() => { state.boxes = panel.getClientRects().length })
+    })
+    observer.observe(input, { attributes: true, attributeFilter: ['aria-expanded'] })
+    return state
+  })
+  try {
+    await field.press('Escape')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(field).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(() => close.evaluate(state => state.boxes)).not.toBe(-1)
+    expect(await close.evaluate(state => state.boxes)).toBe(0)
+  }
+  finally {
+    await close.dispose()
+  }
+
+  await expect(field).toBeFocused()
+  await field.press('Enter')
+  await page.getByRole('option', { name: '待核实断号', exact: true }).click()
+  await expect(page.locator('.el-select').filter({ has: field })).toContainText('待核实断号')
+  await waitForSelectExit(page)
+  expect(errors).toEqual([])
+})

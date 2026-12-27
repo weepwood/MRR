@@ -18,7 +18,8 @@ export interface MrrLineSeries extends Omit<MrrChartSeries, 'data'> {
   symbol?: boolean
 }
 
-export interface MrrBarSeries extends MrrChartSeries {
+export interface MrrBarSeries<T extends number | '-' = number> extends Omit<MrrChartSeries, 'data'> {
+  data: T[]
   stack?: string
 }
 

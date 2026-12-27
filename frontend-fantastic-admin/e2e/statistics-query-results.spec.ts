@@ -67,6 +67,7 @@ test('统计查询失败后重试会保留表头和请求的排序', async ({ pa
   await page.goto('/statistics-archives')
   const table = page.locator('.el-table')
   await expect(table.getByText('SYN-BASE', { exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: /^日期/ })).toHaveAttribute('aria-sort', 'descending')
   const header = table.getByRole('columnheader', { name: /^页数/ })
   await header.locator('.sort-caret.descending').click()
   await expect.poll(() => sortRequests.at(-1)).toBe('pages:desc')
@@ -76,10 +77,51 @@ test('统计查询失败后重试会保留表头和请求的排序', async ({ pa
   const filter = page.getByRole('textbox', { name: '病案明细关键词' })
   await filter.fill('SYN-RETRY')
   await filter.press('Enter')
-  await page.getByRole('button', { name: '重试', exact: true }).click()
+  const retry = page.getByRole('button', { name: '重试', exact: true })
+  await expect(retry).toBeVisible()
+  await filter.fill('DRAFT')
+  const nextQuery = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/api/v1/statistics'))
+  await retry.press('Enter')
+  expect(new URL((await nextQuery).url()).searchParams.get('keyword')).toBe('SYN-RETRY')
   await expect(table.getByText('SYN-RETRY', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '病案明细列表' })).toBeFocused()
+  await expect(filter).toHaveValue('DRAFT')
+  await expect(page.getByText('筛选条件已修改，点击“查询”后生效。')).toBeVisible()
+  await expect(page.getByRole('button', { name: '导出表格', exact: true })).toBeDisabled()
   expect(sortRequests.at(-1)).toBe('pages:desc')
   await expect(header).toHaveAttribute('aria-sort', 'descending')
+  const beforeClear = sortRequests.length
+  await header.click()
+  await expect(table.getByRole('columnheader', { name: /^日期/ })).toHaveAttribute('aria-sort', 'descending')
+  await expect.poll(() => sortRequests.slice(beforeClear)).toEqual(['date:desc'])
+  await expect(filter).toHaveValue('DRAFT')
+})
+
+test('病案数据更改每页条数和翻页保留原结果，仍允许选择 200 条', async ({ page }) => {
+  const queries: URLSearchParams[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/api/v1/statistics')) { queries.push(url.searchParams) }
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/statistics-archives')
+  const rows = page.locator('.el-table__body tr.el-table__row')
+  await expect(rows.first()).toBeVisible()
+  const filter = page.getByRole('textbox', { name: '病案明细关键词' })
+  await filter.fill('DRAFT')
+  await page.locator('.el-pagination__sizes .el-select').click()
+  await expect(page.getByRole('option', { name: /^200\s*条/ })).toBeVisible()
+  await page.getByRole('option', { name: /^20\s*条/ }).click()
+  await expect(rows).toHaveCount(20)
+  await page.locator('.el-pagination .btn-next').click()
+  await expect(page.locator('.mrr-data-table-panel__content')).not.toHaveAttribute('aria-busy', 'true')
+  await expect.poll(() => queries.map(query => [query.get('page'), query.get('size'), query.has('keyword')])).toEqual([
+    ['1', '100', false],
+    ['1', '20', false],
+    ['2', '20', false],
+  ])
+  await expect(rows.first().locator('td').first()).toHaveText('21')
+  await expect(filter).toHaveValue('DRAFT')
 })
 
 test('病案类型失败可独立重试，不清空明细和筛选、不请求趋势', async ({ page }) => {
@@ -98,7 +140,8 @@ test('病案类型失败可独立重试，不清空明细和筛选、不请求�
   await expect(row).toBeVisible()
   const keyword = page.getByRole('textbox', { name: '病案明细关键词' })
   await keyword.fill('SYN-DRAFT')
-  await page.getByRole('button', { name: '重试加载类型' }).click()
+  await page.getByRole('button', { name: '重试加载类型' }).press('Enter')
+  await expect(page.getByRole('combobox', { name: '病案类型' })).toBeFocused()
   await page.locator('.search-type').click()
   await expect(page.getByRole('option', { name: '合成病案' })).toBeVisible()
   await expect(keyword).toHaveValue('SYN-DRAFT')

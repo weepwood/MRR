@@ -2,12 +2,33 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { shallowRef } from 'vue'
 import MrrChart from '../MrrChart.vue'
+import MrrDualAxisChart from '../MrrDualAxisChart.vue'
 
 vi.mock('@/composables/useMrrChart', () => ({
   useMrrChart: () => ({ chartRef: shallowRef(null) }),
 }))
 
 describe('mrrChart', () => {
+  it('双轴图提示保留零值和单位，缺测不产生 NaN 或带单位的伪零值', () => {
+    const wrapper = mount(MrrDualAxisChart, { props: {
+      categories: ['a', 'b'],
+      bars: [{ name: '页数', data: [0, '-'] }],
+      lines: [{ name: '记录', data: ['-', 0] }],
+      leftUnit: '页',
+      rightUnit: '条',
+    } })
+    try {
+      const option = wrapper.getComponent(MrrChart).props('option') as { series: { tooltip: { valueFormatter: (value: unknown) => string } }[] }
+      const [pages, records] = option.series.map(series => series.tooltip.valueFormatter)
+      expect(pages(0)).toBe('0 页')
+      expect(records(1300)).toBe('1,300 条')
+      for (const missing of ['-', null, undefined, Number.NaN]) {
+        expect(pages(missing)).toBe('未知')
+        expect(records(missing)).toBe('未知')
+      }
+    }
+    finally { wrapper.unmount() }
+  })
   it('加载优先于空态，保留渲染节点及状态可访问性', async () => {
     const wrapper = mount(MrrChart, { props: { option: {}, loading: true, empty: true } })
     const canvas = wrapper.get('.mrr-chart__canvas').element

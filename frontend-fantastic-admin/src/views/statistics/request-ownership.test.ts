@@ -21,7 +21,7 @@ function deferred<T>() {
 type Summary = Awaited<ReturnType<typeof getStatisticsSummary>>
 type List = Awaited<ReturnType<typeof getStatisticsList>>
 const summary = (n: number) => ({ data: { total: { totalRecords: n, totalPages: n }, byType: [] } }) as Summary
-const list = (n: number) => ({ data: { list: [{ id: n }], total: 1, page: 1, size: 100 } }) as List
+const list = (n: number) => ({ data: { list: [{ pages: n }], total: 1, page: 1, size: 100 } }) as List
 interface State {
   loadTypes: () => Promise<void>
   archiveTypes: string[]
@@ -29,9 +29,17 @@ interface State {
   listError: string
   loadOverview: () => Promise<void>
   loadStatisticsList: () => Promise<void>
+  currentPage: number
+  pageSize: number
+  handleListSizeChange: (size: number) => void
+  handleListPageChange: (page: number) => void
+  handleSortChange: (sort: { prop: string, order: string }) => void
   handleExportTable: () => Promise<void>
   summaryData: { total?: { totalRecords?: number } }
-  statisticsListData: { list: { id: number }[] }
+  statisticsListData: { list: { pages: number }[] }
+  trendCategories: string[]
+  trendBars: { data: (number | '-')[] }[]
+  trendLines: { data: (number | '-')[] }[]
   overviewError: string
   overviewLoading: boolean
   listLoading: boolean
@@ -76,7 +84,7 @@ describe('统计页请求归属', () => {
     expect(vi.mocked(getTypeStatistics).mock.calls[0][0]?.aborted).toBe(false)
     rows.resolve(list(7))
     await flushPromises()
-    expect(vm.statisticsListData.list).toEqual([{ id: 1 }])
+    expect(vm.statisticsListData.list).toEqual([{ pages: 1 }])
   })
   it('概览失败可单独重试，不触发病案列表请求', async () => {
     vi.mocked(getStatisticsDateSummary).mockRejectedValueOnce(new Error('synthetic'))
@@ -85,6 +93,36 @@ describe('统计页请求归属', () => {
     await vm.loadOverview()
     expect(vm.overviewError).toBe('')
     expect(getStatisticsList).not.toHaveBeenCalled()
+  })
+  it('总数或明细为空回包时允许重试，保留最后一组完整观察', async () => {
+    const { vm: overview } = await setup(Page)
+    vi.mocked(getStatisticsSummary).mockResolvedValueOnce({ data: null } as unknown as Summary)
+    await overview.loadOverview()
+    expect(overview.overviewError).toContain('未取得有效统计概览')
+    expect(overview.summaryData.total?.totalRecords).toBe(1)
+    await overview.loadOverview()
+    expect(overview.overviewError).toBe('')
+    const { vm } = await setup()
+    vi.mocked(getStatisticsList).mockResolvedValueOnce({ data: null } as unknown as List)
+    await vm.loadStatisticsList()
+    expect(vm.listError).toContain('未取得有效病案列表')
+    expect(vm.canExportList).toBe(false)
+    await vm.loadStatisticsList()
+    expect(vm.listError).toBe('')
+    expect(vm.canExportList).toBe(true)
+  })
+  it('统计日跳过无效日期，页数和记录数缺测按各自序列留空，真实零值保留', async () => {
+    vi.mocked(getStatisticsDateSummary).mockResolvedValueOnce({ data: [
+      { date: '2026-02-29', recordCount: 6, totalPages: 5 },
+      { date: '2026-04-10', recordCount: -1, totalPages: 0 },
+      { date: '2026/04/01', recordCount: 0 },
+      { date: ' null ', recordCount: 7, totalPages: 8 },
+      { date: '2026-04-02', recordCount: 10, totalPages: 9 },
+    ] } as Awaited<ReturnType<typeof getStatisticsDateSummary>>)
+    const { vm } = await setup(Page)
+    expect(vm.trendCategories).toEqual(['2026-04-01', '2026-04-02', '2026-04-10'])
+    expect(vm.trendBars[0].data).toEqual(['-', 9, 0])
+    expect(vm.trendLines[0].data).toEqual([0, 10, '-'])
   })
   it('旧概览不覆盖新概览且不提前结束加载', async () => {
     const { vm } = await setup(Page)
@@ -144,8 +182,65 @@ describe('统计页请求归属', () => {
     rows.resolve(list(9))
     await Promise.all([a, b])
     expect(overview.summaryData.total?.totalRecords).toBe(3)
-    expect(vm.statisticsListData.list).toEqual([{ id: 3 }])
+    expect(vm.statisticsListData.list).toEqual([{ pages: 3 }])
     expect(vm.canExportList).toBe(true)
+  })
+  it('离开再进入时恢复草稿，但只按最后提交的条件加载', async () => {
+    const { vm, wrapper } = await setup()
+    vm.listSearchKeyword = 'submitted'
+    await vm.loadStatisticsList()
+    vm.listSearchKeyword = 'draft'
+    await flushPromises()
+    wrapper.unmount()
+    wrappers.splice(wrappers.indexOf(wrapper), 1)
+    vi.mocked(getStatisticsList).mockClear()
+    const next = await setup()
+    expect(next.vm.listSearchKeyword).toBe('draft')
+    expect(getStatisticsList).toHaveBeenCalledOnce()
+    expect(getStatisticsList).toHaveBeenCalledWith(expect.objectContaining({ keyword: 'submitted' }), expect.any(AbortSignal))
+    expect(next.vm.canExportList).toBe(false)
+    store.current.allowed = false
+    await flushPromises()
+    store.current.allowed = true
+    await flushPromises()
+    expect(getStatisticsList).toHaveBeenLastCalledWith({ page: 1, size: 100, sortBy: 'date', sortOrder: 'desc' }, expect.any(AbortSignal))
+  })
+  it('调整每页条数和排序只重查已提交条件，保留草稿并拒绝按该草稿导出', async () => {
+    const { vm } = await setup()
+    vm.listSearchKeyword = ' applied '
+    await vm.loadStatisticsList()
+    vm.listSearchKeyword = 'not-submitted'
+    vm.handleListSizeChange(20)
+    await flushPromises()
+    expect(getStatisticsList).toHaveBeenLastCalledWith({
+      keyword: 'applied',
+      page: 1,
+      size: 20,
+      sortBy: 'date',
+      sortOrder: 'desc',
+    }, expect.any(AbortSignal))
+    expect(vm.canExportList).toBe(false)
+    vm.handleListPageChange(3)
+    await flushPromises()
+    expect(getStatisticsList).toHaveBeenLastCalledWith({
+      keyword: 'applied',
+      page: 3,
+      size: 20,
+      sortBy: 'date',
+      sortOrder: 'desc',
+    }, expect.any(AbortSignal))
+    vm.handleSortChange({ prop: 'pages', order: 'ascending' })
+    await flushPromises()
+    expect(getStatisticsList).toHaveBeenLastCalledWith({
+      keyword: 'applied',
+      page: 1,
+      size: 20,
+      sortBy: 'pages',
+      sortOrder: 'asc',
+    }, expect.any(AbortSignal))
+    expect(vm.listSearchKeyword).toBe('not-submitted')
+    await vm.handleExportTable()
+    expect(exportStatisticsCsv).not.toHaveBeenCalled()
   })
   it('下载触发异常也会移除链接和释放临时URL', async () => {
     const { vm } = await setup()
@@ -233,6 +328,9 @@ it('类型重试与明细请求独立，旧分组不能覆盖新结果或结束�
   await vm.loadTypes()
   expect(previous?.aborted).toBe(true)
   expect(vm.typesFailed).toBe(true)
+  vi.mocked(getTypeStatistics).mockResolvedValueOnce({ data: null } as unknown as Types)
+  await vm.loadTypes()
+  expect(vm.typesFailed).toBe(true)
   vi.mocked(getTypeStatistics).mockResolvedValueOnce({ data: [{ type: 'current' }] } as Types)
   await vm.loadTypes()
   stale.resolve({ data: [{ type: 'obsolete' }] } as Types)
@@ -244,7 +342,7 @@ it('类型重试与明细请求独立，旧分组不能覆盖新结果或结束�
   expect(vm.listLoading).toBe(true)
   pending.resolve(list(4))
   await rows
-  expect(vm.statisticsListData.list).toEqual([{ id: 4 }])
+  expect(vm.statisticsListData.list).toEqual([{ pages: 4 }])
 })
 
 it('卸载同时取消分组与明细，迟到响应和排队重试不再生效', async () => {
@@ -264,6 +362,6 @@ it('卸载同时取消分组与明细，迟到响应和排队重试不再生效'
   await Promise.all([vm.loadTypes(), vm.loadStatisticsList()])
   expect(getStatisticsList).toHaveBeenCalledTimes(2)
   expect(getTypeStatistics).toHaveBeenCalledTimes(2)
-  expect(vm.statisticsListData.list).toEqual([{ id: 1 }])
+  expect(vm.statisticsListData.list).toEqual([{ pages: 1 }])
   expect(vm.listLoading).toBe(false)
 })

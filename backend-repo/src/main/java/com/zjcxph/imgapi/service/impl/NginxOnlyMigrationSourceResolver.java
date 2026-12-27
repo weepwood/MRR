@@ -14,13 +14,8 @@ import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
-import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
-import java.nio.file.Path;
-import com.zjcxph.imgapi.storage.ImageReadStream;
-import java.io.OutputStream;
-import java.util.HexFormat;
 import java.util.Locale;
 
 /**
@@ -30,12 +25,7 @@ import java.util.Locale;
 @Primary
 public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
 
-
     private final NginxArchiveImageSource nginxSource;
-
-    // Limit disk use per downloaded image; configurable for known large TIFF or other archives.
-    @org.springframework.beans.factory.annotation.Value("${app.migration.max-source-bytes:134217728}")
-    private long maxSourceBytes=134217728L;
 
     public NginxOnlyMigrationSourceResolver(ImageStorage imageStorage,
                                             ImageProperties imageProperties,
@@ -47,64 +37,19 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
     @Override
     public ResolvedSource resolve(Scan scan) throws IOException {
         validateScan(scan);
-        Path directory = MigrationTempFiles.directory();
-        Path tempFile;
-        try {
-            tempFile = MigrationTempFiles.create(
-                    directory,
-                    "scan-" + scan.getId() + "-",
-                    safeSuffix(scan.getFilename())
-            );
-        } catch (IOException | RuntimeException exception) {
-            throw new SourceResolutionException("无法创建 OSS 迁移临时文件", false, exception);
-        }
+        return resolveStream(scan);
+    }
 
-        try (InputStream input = nginxSource.open(PathDO.fromScan(scan))) {
-            long expected=input instanceof ImageReadStream stream?stream.length():-1L;
-            long limit=maxSourceBytes;
-            if(limit<=0)throw new SourceValidationException("SOURCE_SIZE_LIMIT",true);
-            if(expected>limit)throw new SourceValidationException("SOURCE_SIZE_LIMIT",true);
-            if(expected==0)throw new SourceValidationException("SOURCE_EMPTY",false);
-            var digest=org.apache.commons.codec.digest.DigestUtils.getMd5Digest();
-            long size=0;
-            byte[] prefix=new byte[16];int prefixSize=0;
-            byte[] buffer=new byte[64*1024];
-            try(OutputStream output=Files.newOutputStream(tempFile)){
-                int n;
-                while((n=input.read(buffer))!=-1){
-                    if(n==0)continue;
-                    if(n>limit-size)throw new SourceValidationException("SOURCE_SIZE_LIMIT",true);
-                    if(expected>=0&&n>expected-size)throw new SourceValidationException("SOURCE_LENGTH_MISMATCH",false);
-                    int keep=Math.min(n,prefix.length-prefixSize);
-                    System.arraycopy(buffer,0,prefix,prefixSize,keep);prefixSize+=keep;
-                    digest.update(buffer,0,n);output.write(buffer,0,n);size+=n;
-                }
-            }
-            if(size==0)throw new SourceValidationException("SOURCE_EMPTY",false);
-            if(expected>=0&&size!=expected)throw new SourceValidationException("SOURCE_LENGTH_MISMATCH",false);
-            validateHeader(safeSuffix(scan.getFilename()),prefix,prefixSize);
-            if (!Files.isRegularFile(tempFile) || !Files.isReadable(tempFile) || Files.size(tempFile)!=size) {
-                throw new IOException("Nginx 图片读取后未生成完整可读临时文件");
-            }
-            return new ResolvedSource(tempFile, describe(scan), true,HexFormat.of().formatHex(digest.digest()),size);
-        } catch (IOException | RuntimeException exception) {
-            deleteQuietly(tempFile);
-            throw new SourceResolutionException(safeMessage(exception), isPermanent(exception), exception);
-        }
+    @Override
+    InputStream openSource(Scan scan) throws IOException {
+        return nginxSource.open(PathDO.fromScan(scan));
     }
 
     @Override
     public boolean canRead(Scan scan) {
         try {
             validateScan(scan);
-            try (InputStream input = nginxSource.open(PathDO.fromScan(scan))) {
-                long expected=input instanceof ImageReadStream stream?stream.length():-1L;
-                if(maxSourceBytes<=0||expected==0||expected>maxSourceBytes)return false;
-                byte[] prefix=input.readNBytes(16);
-                if(prefix.length==0||prefix.length>maxSourceBytes||(expected>=0&&prefix.length!=Math.min(16L,expected)))return false;
-                validateHeader(safeSuffix(scan.getFilename()),prefix,prefix.length);
-                return true;
-            }
+            return canReadStream(scan);
         } catch (IOException | RuntimeException exception) {
             return false;
         }
@@ -127,7 +72,8 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
     }
 
     // Signature checks catch common login/error bodies returned as 200; not a full image decode.
-    private static void validateHeader(String suffix,byte[] header,int length)throws SourceValidationException{
+    @Override
+    void validateHeader(String suffix,byte[] header,int length)throws SourceValidationException{
         boolean valid=switch(suffix){
             case ".jpg",".jpeg" -> starts(header,length,0xff,0xd8,0xff);
             case ".png" -> starts(header,length,0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a);
@@ -148,15 +94,8 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
         return true;
     }
 
-    public static final class SourceValidationException extends IOException{
-        private final String code;
-        private final boolean permanent;
-        SourceValidationException(String code,boolean permanent){super(code);this.code=code;this.permanent=permanent;}
-        public String code(){return code;}
-    }
-
-    private boolean isPermanent(Throwable failure) {
-        if(failure instanceof SourceValidationException validation)return validation.permanent;
+    @Override
+    boolean isPermanent(Throwable failure) {
         if (failure instanceof SocketTimeoutException
                 || failure instanceof ConnectException
                 || failure instanceof SocketException) {
@@ -197,13 +136,5 @@ public class NginxOnlyMigrationSourceResolver extends MigrationSourceResolver {
                 .replace((char) 10, ' ')
                 .trim();
         return message.length() <= 1000 ? message : message.substring(0, 1000);
-    }
-
-    private void deleteQuietly(Path path) {
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException ignored) {
-            // 临时文件还会由启动清理机制兜底。
-        }
     }
 }

@@ -243,9 +243,9 @@ final class MigrationImageUploader {
                 return failPermanently(
                         scan,claimId,
                         sourceDescription,
-                        exception.getCause() instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation
+                        exception.getCause() instanceof MigrationSourceResolver.SourceValidationException validation
                             ?validation.code():"SOURCE_FILE_UNAVAILABLE",
-                        exception.getCause() instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation
+                        exception.getCause() instanceof MigrationSourceResolver.SourceValidationException validation
                             ? "迁移诊断："+validation.code():"源影像不存在或不可访问"
                 );
             }
@@ -331,7 +331,7 @@ final class MigrationImageUploader {
     private String classifyUploadError(Exception error) {
         int depth=0;
         for(Throwable cause=error;cause!=null&&depth++<16;cause=cause.getCause()){
-            if(cause instanceof NginxOnlyMigrationSourceResolver.SourceValidationException validation)return validation.code();
+            if(cause instanceof MigrationSourceResolver.SourceValidationException validation)return validation.code();
             if(cause instanceof MigrationTempFiles.UnsafeDirectory)return "LOCAL_TEMP_UNSAFE";
             if(cause instanceof OssServiceImpl.ObjectConflictException)return "OBJECT_CONFLICT";
             if(cause instanceof OssServiceImpl.StoredIntegrityException)return "OSS_STORED_INTEGRITY";

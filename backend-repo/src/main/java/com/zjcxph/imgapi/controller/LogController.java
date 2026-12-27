@@ -10,6 +10,7 @@ import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.scheduler.LogRetentionCleaner;
 import com.zjcxph.imgapi.service.LogService;
+import com.zjcxph.imgapi.service.LogPageService;
 import com.zjcxph.imgapi.utils.PaginationUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,9 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -46,15 +45,18 @@ public class LogController {
     private static final DateTimeFormatter DATETIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final LogService logService;
+    private final LogPageService pages;
     private final LogRetentionCleaner logRetentionCleaner;
     private final RuntimeSettingStore settings;
 
     public LogController(
             LogService logService,
+            LogPageService pages,
             LogRetentionCleaner logRetentionCleaner,
             RuntimeSettingStore settings
     ) {
         this.logService = logService;
+        this.pages = pages;
         this.logRetentionCleaner = logRetentionCleaner;
         this.settings = settings;
     }
@@ -75,10 +77,7 @@ public class LogController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
         PaginationUtils.validatePageParams(page, size);
-        List<Log> logs = logService.getAllLogs(page, size);
-        int total = logService.getTotalLogCount();
-        PageResult<Log> pageResult = PageResult.of(logs, total, page, size);
-        return Result.<PageResult<Log>>success().data(pageResult);
+        return Result.<PageResult<Log>>success().data(pages.all(page, size));
     }
 
     @Operation(summary = "按客户端IP分页查询日志")
@@ -88,10 +87,7 @@ public class LogController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
         PaginationUtils.validatePageParams(page, size);
-        List<Log> logs = logService.getLogsByClientIp(ip, page, size);
-        int total = logService.getLogCountByClientIp(ip);
-        PageResult<Log> pageResult = PageResult.of(logs, total, page, size);
-        return Result.<PageResult<Log>>success().data(pageResult);
+        return Result.<PageResult<Log>>success().data(pages.byClientIp(ip, page, size));
     }
 
     @Operation(summary = "按请求URI分页查询日志")
@@ -101,10 +97,7 @@ public class LogController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
         PaginationUtils.validatePageParams(page, size);
-        List<Log> logs = logService.getLogsByRequestUri(uri, page, size);
-        int total = logService.getLogCountByRequestUri(uri);
-        PageResult<Log> pageResult = PageResult.of(logs, total, page, size);
-        return Result.<PageResult<Log>>success().data(pageResult);
+        return Result.<PageResult<Log>>success().data(pages.byRequestUri(uri, page, size));
     }
 
     @Operation(summary = "手动触发日志保留清理")
@@ -178,41 +171,10 @@ public class LogController {
         validateCursor(cursorAccessTime, cursorId);
         int safeSize = Math.min(size, MAX_PAGE_SIZE);
 
-        String normalizedKeyword = normalize(keyword);
-        String normalizedUsername = normalize(username);
-        String normalizedClientIp = normalize(clientIp);
-        String normalizedRequestUri = normalize(requestUri);
-        String normalizedMethod = normalize(method);
-        String normalizedResponseStatus = normalize(responseStatus);
-        String startTimeText = formatDateTime(startTime);
-        String endTimeText = formatDateTime(endTime);
-
-        boolean cursorMode = cursorAccessTime != null;
-        List<Log> fetched = cursorMode
-                ? logService.searchLogs(normalizedKeyword, normalizedUsername, normalizedClientIp, normalizedRequestUri,
-                        normalizedMethod, normalizedResponseStatus, startTimeText, endTimeText, page, safeSize + 1,
-                        cursorAccessTime, cursorId)
-                : logService.searchLogs(normalizedKeyword, normalizedUsername, normalizedClientIp, normalizedRequestUri,
-                        normalizedMethod, normalizedResponseStatus, startTimeText, endTimeText, page, safeSize);
-        boolean hasMore = cursorMode && fetched.size() > safeSize;
-        List<Log> list = hasMore ? new ArrayList<>(fetched.subList(0, safeSize)) : fetched;
-        int total = !cursorMode && page == 1 && list.size() < safeSize ? list.size() : logService.countSearchLogs(
-                normalizedKeyword,
-                normalizedUsername,
-                normalizedClientIp,
-                normalizedRequestUri,
-                normalizedMethod,
-                normalizedResponseStatus,
-                startTimeText,
-                endTimeText
-        );
-
-        PageResult<Log> pageResult = PageResult.of(list, total, page, safeSize);
-        if (!list.isEmpty() && (hasMore || (!cursorMode && (long) page * safeSize < total))) {
-            Log last = list.getLast();
-            pageResult.withNextCursor(formatCursorAccessTime(last), last.getId());
-        }
-        return Result.<PageResult<Log>>success().data(pageResult);
+        var result = pages.search(page, safeSize, normalize(keyword), normalize(username), normalize(clientIp),
+                normalize(requestUri), normalize(method), normalize(responseStatus), formatDateTime(startTime),
+                formatDateTime(endTime), cursorAccessTime, cursorId);
+        return Result.<PageResult<Log>>success().data(result);
     }
 
     public Result<PageResult<Log>> searchLogs(
@@ -239,35 +201,10 @@ public class LogController {
         PaginationUtils.validatePageParams(page, size);
         int safeSize = Math.min(size, MAX_PAGE_SIZE);
 
-        String normalizedKeyword = normalize(keyword);
-        String normalizedUsername = normalize(username);
-        String normalizedClientIp = normalize(clientIp);
-        String normalizedAuditAction = normalize(auditAction);
-        String normalizedResponseStatus = normalize(responseStatus);
-        String startTimeText = formatDateTime(startTime);
-        String endTimeText = formatDateTime(endTime);
-        List<Log> list = logService.searchImageAuditLogs(
-                normalizedKeyword,
-                normalizedUsername,
-                normalizedClientIp,
-                normalizedAuditAction,
-                normalizedResponseStatus,
-                startTimeText,
-                endTimeText,
-                page,
-                safeSize
-        );
-        list.forEach(this::decorateAuditLog);
-        int total = page == 1 && list.size() < safeSize ? list.size() : logService.countImageAuditLogs(
-                normalizedKeyword,
-                normalizedUsername,
-                normalizedClientIp,
-                normalizedAuditAction,
-                normalizedResponseStatus,
-                startTimeText,
-                endTimeText
-        );
-        return Result.<PageResult<Log>>success().data(PageResult.of(list, total, page, safeSize));
+        var result = pages.imageAudit(page, safeSize, normalize(keyword), normalize(username), normalize(clientIp),
+                normalize(auditAction), normalize(responseStatus), formatDateTime(startTime), formatDateTime(endTime));
+        result.getList().forEach(this::decorateAuditLog);
+        return Result.<PageResult<Log>>success().data(result);
     }
 
     @Operation(summary = "获取图片访问审计分析数据")
@@ -312,11 +249,6 @@ public class LogController {
         if (cursorId != null && cursorId <= 0) {
             throw new IllegalArgumentException("游标 ID 必须大于 0");
         }
-    }
-
-    private String formatCursorAccessTime(Log log) {
-        return LocalDateTime.ofInstant(log.getAccessTime().toInstant(), ZoneId.systemDefault())
-                .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
     }
 
     private void decorateAuditLog(Log log) {

@@ -17,7 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.BeforeEach;
+import com.zjcxph.imgapi.service.LogPageService;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -45,8 +46,12 @@ class LogControllerTest {
     @Mock
     private RuntimeSettingStore settings;
 
-    @InjectMocks
     private LogController controller;
+
+    @BeforeEach
+    void setUp() {
+        controller = new LogController(logService, new LogPageService(logService), logRetentionCleaner, settings);
+    }
 
     @Test
     void exportHonorsRuntimeRetentionInsteadOfStartupDefaults() throws Exception {
@@ -196,6 +201,22 @@ class LogControllerTest {
                         .getData().getTotal()).isEqualTo(2);
             }
             verify(logService,times(2)).countSearchLogs(any(),any(),any(),any(),any(),any(),any(),any());
+        }
+
+        @Test
+        void missingOrUnusableRowIdsDoNotGenerateHalfACursor() {
+            var row = new Log();
+            row.setAccessTime(new Date());
+            when(logService.searchLogs(any(),any(),any(),any(),any(),any(),any(),any(),anyInt(),anyInt()))
+                    .thenReturn(List.of(row));
+            when(logService.countSearchLogs(any(),any(),any(),any(),any(),any(),any(),any())).thenReturn(2);
+            for (Long id : new Long[] {null, 0L, -1L}) {
+                row.setId(id);
+                var result = controller.searchLogs(1, 1, null, null, null, null, null, null, null, null).getData();
+                assertThat(result.getNextCursorId()).isNull();
+                assertThat(result.getNextCursorAccessTime()).isNull();
+                assertThat(result.hasNext()).isTrue();
+            }
         }
 
         @Test

@@ -5,6 +5,7 @@ import com.zjcxph.imgapi.dto.req.ImageAuditExportQuery;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.LogMapper;
 import com.zjcxph.imgapi.service.impl.LogServiceImpl;
+import com.zjcxph.imgapi.service.LogPageService;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,11 +21,12 @@ import java.nio.charset.StandardCharsets;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @MybatisTest(properties = "mybatis.mapper-locations=classpath*:mapper/*.xml")
-@Import(LogServiceImpl.class)
+@Import({LogServiceImpl.class, LogPageService.class})
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired LogServiceImpl service;
+    @Autowired LogPageService pages;
     @Autowired JdbcTemplate jdbc;
     @Autowired LogMapper mapper;
     private static final String TARGET = "hmac:v1:" + "a".repeat(64);
@@ -143,7 +145,7 @@ class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
             """);
         var settings = org.mockito.Mockito.mock(com.zjcxph.imgapi.setting.RuntimeSettingStore.class);
         org.mockito.Mockito.when(settings.retentionLimit(org.mockito.ArgumentMatchers.anyString())).thenReturn(50);
-        var controller = new com.zjcxph.imgapi.controller.LogController(service, null, settings);
+        var controller = new com.zjcxph.imgapi.controller.LogController(service, pages, null, settings);
         var output = new ByteArrayOutputStream() {
             boolean deleted;
             @Override public synchronized void write(byte[] bytes, int offset, int length) {
@@ -187,7 +189,7 @@ class ImageAuditScopePostgresqlIT extends PostgresqlIntegrationTestSupport {
         var settings = org.mockito.Mockito.mock(com.zjcxph.imgapi.setting.RuntimeSettingStore.class);
         org.mockito.Mockito.when(settings.retentionLimit(org.mockito.ArgumentMatchers.anyString())).thenReturn(50);
         var output = new ByteArrayOutputStream();
-        new com.zjcxph.imgapi.controller.LogController(service, null, settings).exportRetentionLogs().getBody().writeTo(output);
+        new com.zjcxph.imgapi.controller.LogController(service, pages, null, settings).exportRetentionLogs().getBody().writeTo(output);
         assertThat(output.toString(StandardCharsets.UTF_8)).contains("request_id,repair_events","d0123456789abcde",
                 "SUPERSEDED #123, PROPOSED #124").doesNotContain("synthetic-private","VERIFIED #125");
     }

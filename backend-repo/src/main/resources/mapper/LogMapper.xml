@@ -4,6 +4,11 @@
 
 <mapper namespace="com.zjcxph.imgapi.mapper.LogMapper">
 
+    <!-- 默认 Date 映射只保留毫秒。搜索游标需要与数据库中的时间和编号精确对应。 -->
+    <resultMap id="searchRow" type="com.zjcxph.imgapi.entity.Log" autoMapping="true">
+        <result property="accessTime" column="accessTime" javaType="java.sql.Timestamp"/>
+    </resultMap>
+
     <sql id="baseColumns">
         id,
         request_id AS requestId,
@@ -146,7 +151,7 @@
         <if test="endTime != null and endTime != ''">AND access_time &lt;= CAST(#{endTime} AS timestamp)</if>
     </sql>
 
-    <select id="search" resultType="com.zjcxph.imgapi.entity.Log">
+    <select id="search" resultMap="searchRow">
         SELECT <include refid="baseColumns"/>
         FROM access_log
         <where>
@@ -156,7 +161,7 @@
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
-    <select id="searchAfter" resultType="com.zjcxph.imgapi.entity.Log">
+    <select id="searchAfter" resultMap="searchRow">
         SELECT <include refid="baseColumns"/>
         FROM access_log
         <where>

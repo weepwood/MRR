@@ -165,14 +165,14 @@ body .el-button > .el-icon + span {
 
 /* Destructive follows shadcn: low-saturation surface, destructive foreground. */
 .el-button--danger:not(.is-link):not(.is-text):not(.is-plain) {
-  color: var(--mrr-destructive);
+  color: var(--mrr-tone-danger-ink);
   background: var(--mrr-destructive-muted);
   border-color: transparent;
   box-shadow: none;
 }
 
 .el-button--danger:not(.is-link):not(.is-text):not(.is-plain):not(.is-disabled):hover {
-  color: var(--mrr-destructive);
+  color: var(--mrr-tone-danger-ink);
   border-color: transparent;
 }
 
@@ -195,7 +195,7 @@ body .el-button.is-plain {
 }
 
 body .el-button--primary.is-plain {
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
   background: var(--mrr-button-outline-bg);
 }
 
@@ -206,7 +206,7 @@ body .el-button--primary.is-plain {
 }
 
 body .el-button--primary.is-plain:not(.is-disabled):hover {
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
 }
 
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
@@ -217,7 +217,7 @@ body .el-button--primary.is-plain:not(.is-disabled):hover {
 }
 
 body .el-button--danger.is-plain {
-  color: var(--mrr-destructive);
+  color: var(--mrr-tone-danger-ink);
   background: var(--mrr-button-outline-bg);
 }
 
@@ -238,37 +238,37 @@ body .el-button--danger.is-plain:not(.is-disabled):hover {
 }
 
 body .el-button--success.is-plain {
-  color: var(--mrr-tone-success);
+  color: var(--mrr-tone-success-ink);
   background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-tone-success-border);
 }
 
 body .el-button--success.is-plain:not(.is-disabled):hover {
-  color: var(--mrr-tone-success);
+  color: var(--mrr-tone-success-ink);
   background: var(--mrr-tone-success-soft);
   border-color: var(--el-color-success-light-5);
 }
 
 body .el-button--warning.is-plain {
-  color: var(--mrr-tone-warning);
+  color: var(--mrr-tone-warning-ink);
   background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-tone-warning-border);
 }
 
 body .el-button--warning.is-plain:not(.is-disabled):hover {
-  color: var(--mrr-tone-warning);
+  color: var(--mrr-tone-warning-ink);
   background: var(--mrr-tone-warning-soft);
   border-color: var(--el-color-warning-light-5);
 }
 
 body .el-button--info.is-plain {
-  color: var(--mrr-tone-neutral);
+  color: var(--mrr-tone-neutral-ink);
   background: var(--mrr-button-outline-bg);
   border-color: var(--mrr-tone-neutral-border);
 }
 
 body .el-button--info.is-plain:not(.is-disabled):hover {
-  color: var(--mrr-tone-neutral);
+  color: var(--mrr-tone-neutral-ink);
   background: var(--mrr-tone-neutral-soft);
   border-color: var(--el-color-info-light-5);
 }
@@ -287,13 +287,24 @@ body .el-button--info.is-plain:not(.is-disabled):hover {
 
 /* 文字颜色回到 MRR 前景色 / 主色：Element Plus 的 --el-text-color-regular 在暗色模式下
  * 是偏冷的灰蓝，轻量和文字按钮应保持语义颜色一致。 */
-.el-button.is-text:not(.is-disabled),
-.el-button.is-link:not(.is-disabled) {
+.el-button.is-text:not(.is-disabled) {
   color: var(--mrr-foreground);
 }
 
-.el-button.is-link:not(.is-disabled) {
-  color: var(--mrr-primary);
+body .el-button.is-link:not(.is-disabled) {
+  color: var(--mrr-tone-primary-ink);
+}
+
+body .el-button--success.is-link:not(.is-disabled) {
+  color: var(--mrr-tone-success-ink);
+}
+
+body .el-button--warning.is-link:not(.is-disabled) {
+  color: var(--mrr-tone-warning-ink);
+}
+
+body .el-button--danger.is-link:not(.is-disabled) {
+  color: var(--mrr-tone-danger-ink);
 }
 
 .el-button.is-text:not(.is-disabled):hover,
@@ -302,13 +313,11 @@ body .el-button--info.is-plain:not(.is-disabled):hover {
 }
 
 .el-button.is-link {
-  color: var(--mrr-primary);
   text-underline-offset: 4px;
 }
 
 /* 悬停保持主色与下划线：Element Plus 默认会把 link 文字降到 light-3，白底上只剩淡蓝。 */
 .el-button.is-link:not(.is-disabled):hover {
-  color: var(--mrr-primary);
   text-decoration: underline;
 }
 

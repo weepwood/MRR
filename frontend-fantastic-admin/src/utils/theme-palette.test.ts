@@ -113,6 +113,7 @@ describe('暖色扁平风格配色方案', () => {
     applyThemePalette(root, 'mrr', 'light')
     expect(root.style.getPropertyValue('--mrr-control-bg')).toBe('')
     expect(root.style.getPropertyValue('--g-header-bg')).toBe('')
+    expect(root.style.getPropertyValue('--mrr-tone-danger-ink')).toBe('')
     expect(root.style.getPropertyValue('--background')).toBe('')
     expect(root.style.getPropertyValue('--color-primary')).toBe('')
     expect(root.dataset.mrrPalette).toBe('mrr')
@@ -135,6 +136,9 @@ describe('暖色扁平风格配色方案', () => {
     for (const scheme of ['light', 'dark'] as const) {
       const c = GR8R_COLORS[scheme]
       const variables = gr8rCssVariables(scheme)
+      const dangerInk = variables['--mrr-tone-danger-ink']
+      expect(contrastRatio(dangerInk, variables['--mrr-destructive-muted'])).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(dangerInk, variables['--mrr-tone-danger-soft'])).toBeGreaterThanOrEqual(4.5)
       for (const name of ['success', 'warning', 'danger', 'info'] as const) {
         const soft = variables[`--mrr-tone-${name}-soft`]
         expect(contrastRatio(c[name], soft), `${scheme} ${name} 文字 / 浅底`).toBeGreaterThanOrEqual(4.5)

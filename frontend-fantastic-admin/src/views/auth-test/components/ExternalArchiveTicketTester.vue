@@ -859,7 +859,7 @@ onMounted(() => {
 
 .setup-help summary {
   width: fit-content;
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
   cursor: pointer;
 }
 

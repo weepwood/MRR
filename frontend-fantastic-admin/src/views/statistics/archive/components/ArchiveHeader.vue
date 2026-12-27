@@ -983,7 +983,7 @@ defineExpose({ openAllHistory })
   padding: 2px var(--mrr-space-2);
   font-size: 12px;
   line-height: 1.4;
-  color: var(--el-color-primary-dark-2);
+  color: var(--mrr-tone-primary-ink);
   background: var(--el-color-primary-light-9);
   border: 1px solid var(--el-color-primary-light-5);
   border-radius: var(--mrr-radius-pill);

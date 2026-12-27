@@ -9,17 +9,7 @@ defineProps<{ navigationLabel?: string }>()
 </template>
 
 <style scoped>
-:deep(.breadcrumb-item) {
-  &:first-child {
-    .separator {
-      display: none;
-    }
-  }
-
-  &:last-child {
-    .text {
-      opacity: 1;
-    }
-  }
+:deep(.breadcrumb-item:first-child .separator) {
+  display: none;
 }
 </style>

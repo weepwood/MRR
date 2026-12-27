@@ -33,7 +33,7 @@
   font-family: var(--mrr-font-mono);
   font-size: var(--mrr-font-size-xs);
   font-weight: 600;
-  color: var(--mrr-primary);
+  color: var(--mrr-tone-primary-ink);
   overflow-wrap: anywhere;
 }
 

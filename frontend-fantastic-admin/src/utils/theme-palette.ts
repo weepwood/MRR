@@ -311,6 +311,8 @@ export function gr8rCssVariables(scheme: ThemePaletteScheme): Record<string, str
     '--mrr-tone-success': c.success,
     '--mrr-tone-warning': c.warning,
     '--mrr-tone-danger': c.danger,
+    // 保留原有危险色填充，文字同时覆盖常态和悬停态的淡底。
+    '--mrr-tone-danger-ink': mixHex(c.danger, c.ink, 0.9),
     '--mrr-tone-info': c.info,
     '--mrr-tone-neutral': c.secondaryInk,
     '--mrr-tone-violet': c.violet,

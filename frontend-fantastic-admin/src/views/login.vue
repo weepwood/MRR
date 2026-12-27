@@ -516,9 +516,9 @@ onBeforeUnmount(() => {
 .status-dot.tone-warn { background: var(--color-warning); box-shadow: none; }
 .status-dot.tone-danger { background: var(--color-danger); box-shadow: none; }
 .status-dot.tone-neutral { background: var(--mrr-border-strong); box-shadow: none; }
-.tone-text-ok { color: var(--color-success); }
-.tone-text-warn { color: var(--color-warning); }
-.tone-text-danger { color: var(--color-danger); }
+.tone-text-ok { color: var(--mrr-tone-success-ink); }
+.tone-text-warn { color: var(--mrr-tone-warning-ink); }
+.tone-text-danger { color: var(--mrr-tone-danger-ink); }
 .tone-text-neutral { color: var(--mrr-muted-foreground); }
 .product-version { font-family: inherit; font-size: 11px; color: var(--mrr-tone-primary-ink); }
 .environment-panel { max-height: min(68vh, 620px); padding: 0; margin: 0; overflow-y: auto; background: transparent; border: 0; box-shadow: none; scrollbar-color: var(--mrr-border-strong) transparent; scrollbar-width: thin; }
@@ -603,7 +603,7 @@ onBeforeUnmount(() => {
 .feature-icon { display: grid; flex: 0 0 auto; width: 40px; height: 40px; font-size: 20px; color: var(--mrr-tone-primary-ink); background: var(--mrr-tone-primary-soft); border: 1px solid var(--mrr-tone-primary-border); border-radius: var(--mrr-radius-md); place-items: center; }
 .feature-list strong { display: block; font-size: 14px; line-height: 20px; }
 .feature-list p { margin: 2px 0 0; font-size: 12px; line-height: 18px; color: var(--mrr-muted-foreground); }
-.brand-footer { position: relative; z-index: 1; display: flex; gap: var(--mrr-space-2); align-items: center; margin-top: auto; padding-top: var(--mrr-space-6); font-size: 11px; color: var(--mrr-foreground); opacity: 0.72; }
+.brand-footer { position: relative; z-index: 1; display: flex; gap: var(--mrr-space-2); align-items: center; margin-top: auto; padding-top: var(--mrr-space-6); font-size: 11px; color: var(--mrr-muted-foreground); }
 .form-panel { --auth-input-height: 38px; --auth-switch-duration: var(--mrr-motion-overlay); --auth-switch-ease: var(--mrr-ease-switch); display: flex; flex-direction: column; gap: var(--mrr-space-4); min-width: 0; padding: 44px 48px; background: var(--mrr-card); }
 .form-panel__content { display: flex; flex-direction: column; justify-content: flex-start; gap: var(--mrr-space-4); min-width: 0; }
 

@@ -1,15 +1,63 @@
+import type { Locator } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { simulateColorMixFallback } from './helpers/color-mix-fallback'
+import { settleGeometry } from './helpers/settled-geometry'
+import { prepareVisualPage } from './helpers/ui-page-review'
+
+function contrast(fg: number[], bg: number[]) {
+  if (bg[3] !== 255) { throw new Error('未解析到不透明底色') }
+  const luminance = (rgb: number[]) => {
+    const [r, g, b] = rgb.slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const a = fg[3] / 255
+  const text = luminance(fg.slice(0, 3).map((v, i) => v * a + bg[i] * (1 - a)))
+  const surface = luminance(bg)
+  return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05)
+}
+
+// 只测有纯色底的实际文字。用两个像素分别合成文字与底色，保留祖先的半透明层。
+async function expectReadable(locator: Locator, placeholder = false) {
+  const item = locator.first()
+  await expect(item).toBeVisible()
+  await settleGeometry(item.page().locator('body'))
+  const [fg, bg] = await item.evaluate((el, placeholder) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2
+    canvas.height = 1
+    const ctx = canvas.getContext('2d')!
+    const text = getComputedStyle(el, placeholder ? '::placeholder' : null)
+    ctx.fillStyle = text.color
+    ctx.globalAlpha = placeholder ? Number(text.opacity) : 1
+    ctx.fillRect(0, 0, 1, 1)
+    ctx.globalAlpha = 1
+    for (let layer: Element | null = el; layer; layer = layer.parentElement) {
+      const style = getComputedStyle(layer)
+      if (style.backgroundImage !== 'none' && ctx.getImageData(1, 0, 1, 1).data[3] < 255) {
+        throw new Error('图片或渐变底需另做视觉核对')
+      }
+      ctx.globalCompositeOperation = 'destination-over'
+      ctx.fillStyle = style.backgroundColor
+      ctx.fillRect(0, 0, 2, 1)
+      if (style.opacity !== '1') {
+        ctx.globalCompositeOperation = 'destination-in'
+        ctx.fillStyle = `rgba(0,0,0,${style.opacity})`
+        ctx.fillRect(0, 0, 2, 1)
+      }
+    }
+    return [0, 1].map(x => [...ctx.getImageData(x, 0, 1, 1).data])
+  }, placeholder)
+  expect.soft(contrast(fg, bg), locator.toString()).toBeGreaterThanOrEqual(4.5)
+}
 
 for (const palette of ['mrr', 'gr8r'] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`${palette}/${scheme} 次要及提示文字的表面对比度`, async ({ page }) => {
-      await isolateLocalVisualSettings(page)
-      await page.addInitScript(({ palette, scheme }) => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette: palette, colorScheme: scheme, enableMotion: false }, menu: { mode: 'single' } })), { palette, scheme })
+      await prepareVisualPage(page, scheme, palette)
       await page.goto('/')
       await expect(page.locator('html')).toHaveAttribute('data-mrr-palette', palette)
       await expect.poll(() => page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(scheme === 'dark')
-      const results = await page.evaluate(() => {
+      const samples = await page.evaluate(() => {
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 1
         const ctx = canvas.getContext('2d')!
@@ -17,37 +65,66 @@ for (const palette of ['mrr', 'gr8r'] as const) {
         document.body.append(probe)
         try {
           const read = (token: string) => {
+            if (!getComputedStyle(probe).getPropertyValue(token).trim()) { throw new Error(`缺少令牌 ${token}`) }
             probe.style.color = `var(${token})`
             ctx.clearRect(0, 0, 1, 1)
             ctx.fillStyle = getComputedStyle(probe).color
             ctx.fillRect(0, 0, 1, 1)
             return [...ctx.getImageData(0, 0, 1, 1).data]
           }
-          const lum = (rgb: number[]) => rgb.slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
           const pairs = ['--text-secondary', '--text-tertiary', '--text-hint'].flatMap(text =>
             ['--mrr-card', '--mrr-background', '--mrr-popover', '--mrr-secondary', '--mrr-muted'].map(surface => ({ text, surface })),
           )
-          for (const surface of ['--mrr-card', '--mrr-tone-primary-soft']) {
-            pairs.push({ text: '--mrr-tone-primary-ink', surface })
+          for (const tone of ['primary', 'success', 'warning', 'danger', 'info', 'neutral']) {
+            for (const surface of ['--mrr-card', '--mrr-muted', `--mrr-tone-${tone}-soft`]) {
+              pairs.push({ text: `--mrr-tone-${tone}-ink`, surface })
+            }
           }
+          pairs.push({ text: '--mrr-tone-danger-ink', surface: '--mrr-destructive-muted' })
           if (document.documentElement.classList.contains('dark')) {
             for (const surface of ['--mrr-card', '--mrr-popover', '--mrr-muted']) {
               pairs.push({ text: '--mrr-destructive', surface })
             }
           }
-          return pairs.map(({ text, surface }) => {
-            const fg = read(text)
-            const bg = read(surface)
-            const a = fg[3] / 255
-            const l1 = lum(fg.slice(0, 3).map((v, i) => v * a + bg[i] * (1 - a)))
-            const l2 = lum(bg)
-            return { text, surface, ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05) }
-          })
+          return pairs.map(({ text, surface }) => ({ text, surface, fg: read(text), bg: read(surface) }))
         }
         finally { probe.remove() }
       })
+      const results = samples.map(({ text, surface, fg, bg }) => ({ text, surface, ratio: contrast(fg, bg) }))
       await test.info().attach('contrast-samples', { body: JSON.stringify(results, null, 2), contentType: 'application/json' })
-      expect(results.filter(x => x.ratio < 4.5), JSON.stringify(results)).toEqual([])
+      expect(results.filter(x => x.ratio < 4.5)).toEqual([])
+    })
+
+    test(`${palette}/${scheme} 工作区实际链接、日期提示与状态文字可读`, async ({ page }) => {
+      await prepareVisualPage(page, scheme, palette)
+      await page.goto('/logs')
+      await expectReadable(page.locator('.breadcrumb-item a.text'))
+      await expectReadable(page.locator('.el-date-editor .el-range-input:placeholder-shown'), true)
+      await page.goto('/permissions')
+      await expectReadable(page.locator('.matrix-dot.direct span'))
+      await expectReadable(page.locator('.el-tag--primary .el-tag__content'))
+      const link = page.locator('.el-button--primary.is-link:not(.is-disabled)').first()
+      await expectReadable(link.locator('span'))
+      await link.hover()
+      await expectReadable(link.locator('span'))
+      await page.goto('/ui-components')
+      const danger = page.getByTestId('role-destructive')
+      await expectReadable(danger.locator('span'))
+      await danger.hover()
+      await expectReadable(danger.locator('span'))
+      expect(await simulateColorMixFallback(page, ['--mrr-destructive-muted:'])).toBeGreaterThan(0)
+      await expectReadable(danger.locator('span'))
+      await expectReadable(page.getByTestId('role-link').locator('span'))
+    })
+
+    test.describe(`${palette}/${scheme} 独立登录页`, () => {
+      test.use({ storageState: 'e2e/.auth/anonymous.json' })
+      test('环境说明和版本不因父级透明度丢失对比度', async ({ page }) => {
+        await prepareVisualPage(page, scheme, palette)
+        await page.goto('/login')
+        await expectReadable(page.locator('.brand-footer .product-version'))
+        await expectReadable(page.locator('.brand-footer .environment-detail:not(.environment-separator)'))
+      })
     })
   }
 }

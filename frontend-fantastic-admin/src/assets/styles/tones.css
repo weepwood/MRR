@@ -100,9 +100,13 @@
   --mrr-tone-neutral-ink: var(--mrr-muted-foreground);
 }
 
-/* 浅蓝底上的小字需要比按钮填色深一档。 */
+/* 小字在状态淡底和工作区底色上需要比图标、色点和按钮填色深一档。 */
 :root:not(.dark):not([data-mrr-palette="gr8r"]) {
   --mrr-tone-primary-ink: var(--color-primary-hover);
+  --mrr-tone-success-ink: #116b31;
+  --mrr-tone-warning-ink: #9a4c03;
+  --mrr-tone-danger-ink: #b52f33;
+  --mrr-tone-info-ink: #056989;
 }
 
 :root.dark:not([data-mrr-palette="gr8r"]) {

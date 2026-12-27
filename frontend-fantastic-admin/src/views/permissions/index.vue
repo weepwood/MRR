@@ -863,7 +863,7 @@ onMounted(loadPermissions)
 
 .matrix-dot { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--mrr-radius-md); }
 
-.matrix-dot.direct { color: hsl(var(--primary)); background: hsl(var(--primary) / 10%); }
+.matrix-dot.direct { color: var(--mrr-tone-primary-ink); background: var(--mrr-tone-primary-soft); }
 
 .matrix-dot.inherited { color: var(--text-tertiary); background: var(--surface-alt); }
 

@@ -96,6 +96,7 @@ body .el-select .el-select__wrapper.is-focused:not(.is-disabled) {
   color: var(--mrr-foreground);
 }
 
+body .el-date-editor .el-range-input::placeholder,
 body .el-input__inner::placeholder,
 body .el-textarea__inner::placeholder,
 body .el-select .el-select__selected-item.is-transparent,
@@ -156,6 +157,12 @@ body .el-alert.el-alert--info.is-light .el-alert__description,
 body .el-alert.el-alert--warning.is-light .el-alert__description,
 body .el-alert.el-alert--error.is-light .el-alert__description {
   color: var(--mrr-muted-foreground);
+}
+
+body .el-checkbox.is-checked:not(.is-disabled) .el-checkbox__label,
+body .el-switch:not(.is-disabled) .el-switch__label.is-active,
+body .el-upload:not(.is-disabled) .el-upload__text em {
+  color: var(--mrr-tone-primary-ink);
 }
 
 /*

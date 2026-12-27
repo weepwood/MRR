@@ -28,26 +28,34 @@ const props = withDefaults(
       v-if="props.to"
       :to="props.to"
       :replace="props.replace"
-      class="text is-link flex items-center opacity-60 transition-opacity hover-opacity-100"
+      class="text is-link flex items-center transition-colors"
     >
       <slot />
     </RouterLink>
-    <span v-else class="text flex items-center opacity-60" :aria-current="props.current ? 'page' : undefined">
+    <span v-else class="text flex items-center" :aria-current="props.current ? 'page' : undefined">
       <slot />
     </span>
   </div>
 </template>
 
 <style scoped>
+.text:not([aria-current="page"]) {
+  color: var(--mrr-muted-foreground);
+}
+
 .is-link {
-  color: inherit;
   text-decoration: none;
   border-radius: var(--mrr-radius-sm);
+}
+
+.is-link:hover,
+.is-link:focus-visible {
+  color: var(--mrr-foreground);
+  text-decoration: underline;
 }
 
 .is-link:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 2px;
-  opacity: 1;
 }
 </style>

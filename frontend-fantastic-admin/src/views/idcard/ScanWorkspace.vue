@@ -1118,7 +1118,7 @@ watch(currentImage, () => {
   min-height: 80px;
   padding: var(--mrr-space-3);
   font-size: var(--mrr-font-size-xs);
-  color: var(--el-color-danger);
+  color: var(--mrr-tone-danger-ink);
   text-align: center;
   cursor: pointer;
   background: var(--el-color-danger-light-9);

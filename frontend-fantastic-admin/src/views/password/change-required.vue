@@ -188,7 +188,7 @@ async function submit() {
   }
 }
 .card-heading { margin: var(--mrr-space-5) 0; }
-.card-heading > span { font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--color-warning); text-transform: uppercase; letter-spacing: 0.1em; }
+.card-heading > span { font-size: var(--mrr-font-size-xs); font-weight: 750; color: var(--mrr-tone-warning-ink); text-transform: uppercase; letter-spacing: 0.1em; }
 .card-heading h1 { margin: var(--mrr-space-2) 0 0; font-size: clamp(25px, 4vw, 32px); letter-spacing: -0.03em; }
 .card-heading p { margin: var(--mrr-space-3) 0 0; font-size: 13px; line-height: 1.7; color: var(--mrr-muted-foreground); }
 .password-form { margin-top: var(--mrr-space-5); }

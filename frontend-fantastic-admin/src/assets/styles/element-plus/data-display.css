@@ -518,6 +518,27 @@ body .el-pagination .el-pager li.is-active {
   border-radius: var(--mrr-radius-sm);
 }
 
+/* 亮底与描边标签只换前景色，实心标签保留自己的反色文字。 */
+body .el-tag.el-tag--primary:not(.el-tag--dark) {
+  --el-tag-text-color: var(--mrr-tone-primary-ink);
+}
+
+body .el-tag.el-tag--success:not(.el-tag--dark) {
+  --el-tag-text-color: var(--mrr-tone-success-ink);
+}
+
+body .el-tag.el-tag--danger:not(.el-tag--dark) {
+  --el-tag-text-color: var(--mrr-tone-danger-ink);
+}
+
+body .el-tag.el-tag--warning:not(.el-tag--dark) {
+  --el-tag-text-color: var(--mrr-tone-warning-ink);
+}
+
+body .el-tag.el-tag--info:not(.el-tag--dark) {
+  --el-tag-text-color: var(--mrr-tone-neutral-ink);
+}
+
 /* Small tags remain compact; status-column badges have their own minimum
  * height below to protect wrapping and readability. */
 .el-tag.el-tag--small {

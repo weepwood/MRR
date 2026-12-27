@@ -809,7 +809,7 @@ onMounted(refreshAll)
  */
 .empty-value {
   font-size: var(--mrr-font-size-sm);
-  color: var(--mrr-tone-warning);
+  color: var(--mrr-tone-warning-ink);
 }
 
 .box-link {

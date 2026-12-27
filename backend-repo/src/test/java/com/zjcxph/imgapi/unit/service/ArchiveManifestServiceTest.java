@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
@@ -118,6 +119,66 @@ class ArchiveManifestServiceTest {
         service(true).tick();
         verify(repo,times(2)).advance(lease,candidate,"STALE_SCAN",0L,"");
         verifyNoInteractions(storage);
+    }
+
+    @Test
+    void healthyCheckpointDoesNotUseFailureBudget() {
+        when(repo.claim(any())).thenReturn(Optional.of(lease));
+        when(repo.next(lease)).thenReturn(Optional.of(candidate), Optional.empty());
+        Scan scan = new Scan();
+        scan.setId(10);
+        scan.setArchiveId(9L);
+        scan.setUploadFlag(1);
+        when(mapper.findActiveById(10)).thenReturn(scan);
+        String digest = "a".repeat(64);
+        when(storage.verifyContent(any(), any())).thenReturn(
+                new ResolvedImageStorage.ContentVerification("VERIFIED", 5, digest));
+        when(repo.advance(lease, candidate, "VERIFIED", 5L, digest)).thenReturn(true);
+        when(repo.finish(lease, "COMPLETED")).thenReturn(true);
+        var service = service(true);
+        service.tick();
+        service.tick();
+        verify(repo).advance(lease, candidate, "VERIFIED", 5L, digest);
+        verify(repo).finish(lease, "COMPLETED");
+        verify(repo, never()).retry(any(), anyBoolean());
+    }
+
+    @Test
+    void noWorkOrMaintenanceNeverSchedulesOrPrunes() {
+        var api = service(true);
+        assertThat(api.enabled()).isTrue();
+        assertThat(api.latest(9L)).isNull();
+        assertThatThrownBy(() -> api.get(7L)).hasMessageContaining("不存在");
+        assertThatThrownBy(() -> api.history(9L, 0L)).hasMessageContaining("无效");
+        assertThatThrownBy(() -> api.start(0L, 8L)).hasMessageContaining("无效");
+        assertThatThrownBy(() -> api.start(9L, 8L)).hasMessageContaining("已有");
+        assertThatThrownBy(() -> api.cancel(7L, 0L)).hasMessageContaining("无效");
+        assertThatThrownBy(() -> api.cancel(7L, 8L)).hasMessageContaining("已结束");
+        api.tick();
+        service(false).pruneHistory();
+        when(readiness.isReadOnly()).thenReturn(true);
+        api.pruneHistory();
+        when(readiness.isReadOnly()).thenReturn(false);
+        when(maintenance.isEnabled()).thenReturn(true);
+        api.tick();
+        api.pruneHistory();
+        assertThatThrownBy(() -> api.start(9L, 8L)).hasMessageContaining("只读");
+        assertThatThrownBy(() -> api.resume(9L, 7L, 8L)).hasMessageContaining("只读");
+        when(maintenance.isEnabled()).thenReturn(false);
+        api.pruneHistory();
+        verify(repo).pruneExpired(90);
+        verify(repo).claim(any());
+        verifyNoInteractions(mapper, storage);
+    }
+
+    @Test
+    void recoveryConflictDoesNotReadOrMutateAnotherVersion() {
+        when(repo.resume(9L, 7L, 8L)).thenReturn(false)
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("synthetic"));
+        var api = service(true);
+        assertThatThrownBy(() -> api.resume(9L, 7L, 8L)).hasMessageContaining("仅能恢复");
+        assertThatThrownBy(() -> api.resume(9L, 7L, 8L)).hasMessageContaining("冲突");
+        verify(repo, never()).get(anyLong());
     }
 
     private ArchiveManifestService service(boolean enabled) {

@@ -3,7 +3,39 @@ import base from './playwright.config'
 
 // Explicit candidate qualification; the default PR/release Chromium gate is unchanged.
 const warmup = base.projects!.find(project => project.name === 'warmup')!
-const workflowChecks = /(?:v11-entry-quality|v11-loaded-states|v11-repair-workbench|legacy-route-settings|auth-storage-healing|database-browse-demo|runtime-error-detail|query-page-consistency|filter-field-labels|filter-range-labels|exchange-filter-labels|statistics-year-shortcut|ocr-batch-actions|workbench-ui-layout|settings-layout|operations-dashboard|statistics-query-results|shared-ui-layout|global-visual|navigation-keyboard|dynamic-scan-overlays|archive-encounter-identity|archive-scan-navigation|archive-viewer-navigation|archive-workbench-search|archive-manifest-layout|archive-workbench-controls|archive-workbench-panels)\.spec\.ts$/
+// 使用完整文件名，以免 settings-layout 等后缀意外匹配另一组用例。
+const workflowChecks = [
+  'archive-encounter-identity',
+  'archive-manifest-layout',
+  'archive-scan-navigation',
+  'archive-viewer-navigation',
+  'archive-workbench-controls',
+  'archive-workbench-panels',
+  'archive-workbench-search',
+  'auth-storage-healing',
+  'database-browse-demo',
+  'dynamic-scan-overlays',
+  'exchange-filter-labels',
+  'filter-field-labels',
+  'filter-range-labels',
+  'global-visual',
+  'legacy-route-settings',
+  'navigation-keyboard',
+  'ocr-batch-actions',
+  'operations-dashboard',
+  'query-page-consistency',
+  'runtime-error-detail',
+  'runtime-settings-layout',
+  'search-field-style',
+  'settings-layout',
+  'shared-ui-layout',
+  'statistics-query-results',
+  'statistics-year-shortcut',
+  'v11-entry-quality',
+  'v11-loaded-states',
+  'v11-repair-workbench',
+  'workbench-ui-layout',
+].map(name => `**/${name}.spec.ts`)
 const routeMatrix = /candidate-route-matrix\.qualification\.ts$/
 
 export default defineConfig({
@@ -28,13 +60,13 @@ export default defineConfig({
     },
     {
       name: 'firefox',
-      testMatch: [routeMatrix, workflowChecks],
+      testMatch: [routeMatrix, ...workflowChecks],
       use: { ...devices['Desktop Firefox'] },
       dependencies: ['warmup'],
     },
     {
       name: 'webkit',
-      testMatch: [routeMatrix, workflowChecks],
+      testMatch: [routeMatrix, ...workflowChecks],
       use: { ...devices['Desktop Safari'] },
       dependencies: ['warmup'],
     },

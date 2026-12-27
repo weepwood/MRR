@@ -1172,7 +1172,11 @@ onMounted(() => loadTab(activeTab.value))
 
       <el-tab-pane v-if="isMaintenance && hasPermission('role:read')" label="权限矩阵" name="permissions">
         <div class="toolbar-row">
-          <el-input v-model="endpointKeyword" clearable placeholder="搜索接口、操作或权限" class="endpoint-filter" />
+          <el-input v-model="endpointKeyword" clearable aria-label="搜索接口、操作或权限" placeholder="接口、操作或权限" class="endpoint-filter">
+            <template #prefix>
+              <FaIcon name="i-lucide:search" aria-hidden="true" />
+            </template>
+          </el-input>
           <div class="toolbar-actions">
             <el-tag v-if="permissionMatrix?.previousVersion" type="info">
               上一版本：{{ permissionMatrix.previousVersion }}

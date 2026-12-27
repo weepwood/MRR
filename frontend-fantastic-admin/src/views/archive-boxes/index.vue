@@ -557,7 +557,7 @@ onMounted(refreshAll)
             </div>
           </template>
           <div v-else class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
-            <el-input id="archive-box-keyword" v-model="boxKeyword" clearable aria-label="搜索箱号" placeholder="搜索箱号" @keyup.enter="searchBoxes">
+            <el-input id="archive-box-keyword" v-model="boxKeyword" clearable aria-label="搜索箱号" placeholder="箱号" @keyup.enter="searchBoxes">
               <template #prefix>
                 <FaIcon name="i-lucide:search" aria-hidden="true" />
               </template>

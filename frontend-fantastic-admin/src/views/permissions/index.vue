@@ -429,7 +429,11 @@ onMounted(loadPermissions)
             </div>
           </template>
           <div class="editor-tools">
-            <el-input v-model="matrixSearch" clearable aria-label="搜索权限矩阵" placeholder="按业务组、权限或代码查找" />
+            <el-input v-model="matrixSearch" clearable aria-label="搜索权限矩阵" placeholder="业务组、权限或代码">
+              <template #prefix>
+                <FaIcon name="i-lucide:search" aria-hidden="true" />
+              </template>
+            </el-input>
             <span class="category-label">{{ matrixRows.length }} / {{ permissionDefs.length }} 项 · {{ editingCode ? '仅显示已保存权限' : '按业务分组' }}</span>
           </div>
           <el-table :data="matrixRows" stripe border empty-text="没有匹配的权限">
@@ -492,7 +496,11 @@ onMounted(loadPermissions)
             </el-button>
           </div>
           <div class="editor-tools catalog-tools">
-            <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="搜索权限、业务组或代码" />
+            <el-input v-model="editSearch" clearable aria-label="搜索编辑权限" placeholder="权限、业务组或代码">
+              <template #prefix>
+                <FaIcon name="i-lucide:search" aria-hidden="true" />
+              </template>
+            </el-input>
             <el-segmented v-model="filter" aria-label="筛选权限" :options="['全部', '已授权', '未授权', '已变更']" />
           </div>
           <p class="catalog-count">

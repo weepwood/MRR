@@ -321,7 +321,7 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
       </p>
       <el-alert v-if="feedback" :title="feedback" type="warning" :closable="false" show-icon role="status" />
       <div v-if="loaded" class="runtime-filter">
-        <el-input v-model="keyword" clearable aria-label="搜索运行参数" placeholder="搜索参数名称或说明">
+        <el-input v-model="keyword" clearable aria-label="搜索运行参数" placeholder="参数名称或说明">
           <template #prefix>
             <FaIcon name="i-lucide:search" aria-hidden="true" />
           </template>

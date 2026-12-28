@@ -73,6 +73,11 @@ public class PatientImportService {
                 continue;
             }
             totalRows++;
+            String columnError = sourceRow.columnCountError(headers.size());
+            if (columnError != null) {
+                errors.add(sourceRow.rowNumber(), "row", columnError, "");
+                continue;
+            }
 
             Map<String, String> values = toValueMap(headers, sourceRow.values());
             Registration registration = normalizeRow(sourceRow.rowNumber(), values, errors);

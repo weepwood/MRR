@@ -88,6 +88,11 @@ public class ScanDataExchangeService {
                 continue;
             }
             totalRows++;
+            String columnError = sourceRow.columnCountError(headers.size());
+            if (columnError != null) {
+                errors.add(sourceRow.rowNumber(), "row", columnError, "");
+                continue;
+            }
             Map<String, String> values = DataExchangeImportSupport.toValueMap(
                     headers,
                     sourceRow.values(),

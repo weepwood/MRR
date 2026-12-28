@@ -9,6 +9,7 @@ import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
+import { useElementSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
@@ -149,6 +150,8 @@ const previewPanelRef = ref<InstanceType<typeof PreviewPanel> | null>(null)
 const viewportNavigation = ref<ViewportNavigation | null>(null)
 provide(viewportNavigationKey, viewportNavigation)
 const archiveWallRef = ref<InstanceType<typeof ArchiveWall> | null>(null)
+const wallToolbar = ref<HTMLElement>()
+const { height: wallToolbarHeight } = useElementSize(wallToolbar, undefined, { box: 'border-box' })
 
 const filteredImages = computed<GalleryImage[]>(() =>
   selectedType.value === 'all'
@@ -1208,7 +1211,7 @@ onUnmounted(() => {
       }"
       :style="archiveWorkspaceStyle"
     >
-      <section v-if="isWallLayout" class="archive-wall-shell">
+      <section v-if="isWallLayout" class="archive-wall-shell" :style="{ '--wall-toolbar-height': `${wallToolbarHeight}px` }">
         <ArchiveWall
           ref="archiveWallRef"
           :images="filteredImages"
@@ -1227,14 +1230,16 @@ onUnmounted(() => {
           @save-type="handleSaveType"
         />
 
-        <div class="archive-wall-toolbar" aria-label="全景平铺操作工具条">
+        <div ref="wallToolbar" class="archive-wall-toolbar" aria-label="全景平铺操作工具条">
           <div class="archive-wall-summary">
             <el-button v-if="showSelectionStatus" type="primary" plain size="small" :disabled="!canLookupNext" @click="nextLookupOpen = true">
               查下一份
             </el-button>
-            <strong>病案号 {{ resultBah || '-' }}</strong>
-            <span v-if="resultSjh">上架号 {{ resultSjh }}</span>
-            <span>{{ filteredImages.length }} 张影像</span>
+            <div class="archive-wall-record">
+              <strong>病案号 {{ resultBah || '-' }}</strong>
+              <span class="archive-wall-total">{{ filteredImages.length }} 张影像</span>
+              <span v-if="resultSjh" class="archive-wall-shelf">上架号 {{ resultSjh }}</span>
+            </div>
           </div>
 
           <div class="archive-wall-toolbar-controls">
@@ -1263,9 +1268,9 @@ onUnmounted(() => {
             <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
               退出调阅
             </el-button>
-            <ArchiveOutputActions v-else wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint()" />
-            <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
           </div>
+          <ArchiveOutputActions v-if="!isExternalTicketMode" wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint()" />
+          <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         </div>
       </section>
 
@@ -1440,7 +1445,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: 8px;
+  padding: var(--mrr-space-2);
   background: var(--surface-muted);
 }
 
@@ -1466,83 +1471,96 @@ onUnmounted(() => {
 }
 
 .archive-wall-shell {
+  --wall-edge: var(--mrr-space-4);
+
   position: relative;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--mrr-space-2);
   width: 100%;
   min-width: 0;
   height: 100%;
-  min-height: 0;
 }
 
-/* Keep the floating surface in layout flow: the image scroller ends above
- * it, regardless of wrapping, selection counts or the current permissions. */
+/* 只在滚动内容末尾留出工具条的实际高度，键盘翻页也避开同一区域。 */
+.archive-wall-shell > .archive-wall {
+  --wall-clearance: calc(var(--wall-toolbar-height) + var(--wall-edge) + var(--mrr-space-2));
+
+  scroll-padding-bottom: var(--wall-clearance);
+}
+
+/* 留白随内容滚动，不改变平铺容器的可测尺寸。 */
+.archive-wall-shell > .archive-wall::after {
+  display: block;
+  height: var(--wall-clearance);
+  content: "";
+}
+
 .archive-wall-toolbar {
+  position: absolute;
+  right: 0;
+  bottom: var(--wall-edge);
+  left: 0;
   z-index: 20;
   box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2) var(--mrr-space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+  gap: var(--mrr-space-2);
   align-items: center;
-  justify-content: space-between;
-  width: min(100%, 1280px);
+  width: min(100% - 2 * var(--wall-edge), 1280px);
   min-width: 0;
-  min-height: 56px;
+  max-height: calc(100% - min(25%, 160px) - var(--wall-edge));
   padding: var(--mrr-space-2) var(--mrr-space-3);
   margin-inline: auto;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-xl);
-  box-shadow: var(--mrr-shadow-md);
+  box-shadow: var(--mrr-shadow-md), var(--mrr-shadow-sm);
 }
 
-.archive-wall-summary {
+.archive-wall-summary,
+.archive-wall-toolbar-controls {
   display: flex;
-  flex: 0 1 auto;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.archive-wall-record {
+  display: flex;
   flex-wrap: wrap;
-  gap: var(--mrr-space-1) var(--mrr-space-2);
+  column-gap: var(--mrr-space-2);
   align-items: center;
   min-width: 0;
   font-size: var(--mrr-font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .archive-wall-summary strong {
   color: var(--text-primary);
 }
 
-.archive-wall-summary span + span::before {
-  margin-right: var(--mrr-space-2);
-  color: var(--divider);
-  content: "·";
+.archive-wall-total {
+  white-space: nowrap;
 }
 
-.archive-wall-toolbar-controls {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-  max-width: 100%;
+.archive-wall-shelf {
+  word-break: break-all;
+  text-wrap: balance;
 }
 
 .archive-wall-settings-trigger {
-  flex: none;
   width: var(--mrr-control-height-compact);
-  padding: 0;
 }
 
 .archive-wall-type-select {
-  flex: 0 1 168px;
+  width: clamp(144px, 12vw, 168px);
   min-width: 0;
 }
 
 .archive-wall-toolbar :deep(.el-button),
-.archive-wall-toolbar :deep(.el-select__wrapper) {
+.archive-wall-toolbar :deep(.el-select__wrapper),
+.archive-wall-toolbar :deep(.archive-wall-selected-count) {
   box-sizing: border-box;
   height: var(--mrr-control-height-compact);
   min-height: var(--mrr-control-height-compact);
@@ -1552,6 +1570,10 @@ onUnmounted(() => {
 .archive-wall-toolbar :deep(.el-button) {
   max-width: 100%;
   padding-inline: var(--mrr-space-2);
+}
+
+.archive-wall-toolbar .archive-wall-settings-trigger {
+  padding: 0;
 }
 
 .archive-sidebar {
@@ -1725,16 +1747,6 @@ onUnmounted(() => {
 }
 
 @media (min-width: 1101px) {
-  .archive-wall-toolbar {
-    align-content: center;
-    align-items: flex-end;
-  }
-
-  .archive-wall-toolbar-controls {
-    flex-basis: 0;
-    align-items: flex-end;
-  }
-
   .has-viewer .archive-sidebar {
     gap: var(--mrr-space-2);
   }
@@ -1772,8 +1784,13 @@ onUnmounted(() => {
     min-height: initial;
   }
 
-  .archive-workspace.has-viewer.is-wall-layout {
-    height: 100%;
+  /* 窄屏的外层页面随内容增高，平铺区单独限制高度，滚动影像时保留工具条。 */
+  .archive-wall-shell {
+    --wall-edge: var(--mrr-space-2);
+    --wall-inset: calc(var(--g-header-actual-height, 0px) + var(--g-tabbar-actual-height, 0px) + 2 * var(--mrr-space-2));
+
+    height: calc(100vh - var(--wall-inset));
+    height: calc(100dvh - var(--wall-inset));
   }
 
   .archive-workspace.is-empty {
@@ -1794,17 +1811,18 @@ onUnmounted(() => {
     min-height: 0;
   }
 
-  .archive-wall-shell {
-    grid-template-rows: minmax(240px, 60vh) auto;
-    height: auto;
-  }
-
   .archive-wall-toolbar {
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
-  .archive-wall-toolbar-controls {
-    justify-content: flex-start;
+  .archive-wall-toolbar :deep(.archive-selection-actions),
+  .archive-wall-toolbar :deep(.archive-download-all) {
+    order: 1;
+  }
+
+  .archive-wall-toolbar :deep(.archive-download-all) {
+    grid-column: 2 / -1;
+    width: 100%;
   }
 }
 
@@ -1862,13 +1880,38 @@ onUnmounted(() => {
 }
 
 @media (max-width: 720px) {
-  .archive-wall-type-select {
-    flex-basis: 148px;
+  .archive-wall-toolbar {
+    padding-inline: var(--mrr-space-2);
+  }
+
+  .archive-wall-toolbar :deep(.archive-selection-actions) {
+    gap: var(--mrr-space-1);
   }
 }
 
-/*
- * 底部工具条底色为不透明表面（毛玻璃已在生产 UI 下线），86 与现代浏览器表现一致，
- * 无需额外回退。
- */
+@media (max-width: 639px) {
+  .archive-wall-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .archive-wall-summary,
+  .archive-wall-toolbar :deep(.archive-selection-actions),
+  .archive-wall-toolbar :deep(.archive-download-all) {
+    grid-column: 1 / -1;
+  }
+
+  .archive-wall-type-select {
+    flex: 1;
+  }
+}
+
+@media (max-width: 360px) {
+  .archive-wall-shell {
+    --wall-edge: var(--mrr-space-1);
+  }
+
+  .archive-wall-toolbar {
+    padding-inline: var(--mrr-space-1);
+  }
+}
 </style>

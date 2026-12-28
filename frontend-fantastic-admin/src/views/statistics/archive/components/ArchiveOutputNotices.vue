@@ -150,9 +150,26 @@ const overLimit = computed(() => props.selectedCount > ARCHIVE_PRINT_MAX_IMAGES)
   background: var(--mrr-control-bg-disabled);
 }
 
-@media (min-width: 721px) {
+.output-notices.is-wall {
+  order: -1;
+}
+
+.is-wall .export-state {
+  min-height: calc(var(--mrr-space-6) + var(--mrr-space-1));
+}
+
+@media (min-width: 601px) {
   .is-wall .notice-row {
     flex: 0 1 auto;
+  }
+
+  .is-wall .archive-selection-notice:only-child {
+    flex-grow: 1;
+  }
+
+  /* 进度和重查按钮共用同一格，逐个恢复时旁边的操作不移位。 */
+  .is-wall .export-state {
+    flex-basis: 23em;
   }
 }
 </style>

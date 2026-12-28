@@ -114,7 +114,7 @@ for (const wall of [false, true]) {
     await expect(recover).toHaveCount(3)
     // 同时出现三项进度时，容器本身可以完全放得下，但动作文字仍可能被图标挤掉。
     for (const width of [1366, 320]) {
-      await page.setViewportSize({ width, height: 768 })
+      await page.setViewportSize({ width, height: wall && width === 320 ? 568 : 768 })
       await expect.poll(() => actions.evaluate((el) => {
         const labels = [...el.querySelectorAll('.archive-selection-actions .el-button > span')]
         return {
@@ -123,15 +123,27 @@ for (const wall of [false, true]) {
           readable: labels.filter(node => node.clientWidth && node.scrollWidth <= node.clientWidth + 1).length,
         }
       })).toEqual({ fits: true, readable: 3 })
-      if (wall && width === 1366) {
-        // 桌面端预留至少八成视口给影像，工具条不应为了单个设置按钮再单占一行。
-        await expect.poll(() => page.locator('.archive-wall').evaluate(el => el.clientHeight / window.innerHeight)).toBeGreaterThanOrEqual(0.8)
+      if (wall) {
+        // 浮层下方也有影像，实际可读高度只算到浮层上沿。
+        const top = await actions.evaluate(el => el.getBoundingClientRect().top)
+        const grid = page.locator('.archive-wall')
+        if (width === 1366) {
+          expect(await grid.evaluate((el, y) => (y - el.getBoundingClientRect().top) / window.innerHeight, top)).toBeGreaterThanOrEqual(0.8)
+          await grid.evaluate((el) => { el.scrollTop = el.scrollHeight })
+        }
+        else {
+          await grid.locator('.archive-wall-card').first().press('End')
+        }
+        await expect.poll(() => grid.locator('.archive-wall-card').last().evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(top)
       }
     }
     await page.setViewportSize({ width: 1366, height: 768 })
+    // 前两项恢复后，最后一项的重查按钮仍应在原位。
+    const initialPosition = wall ? await recover.last().boundingBox() : null
     for (const { id, label } of exportsToStart) {
       expect(polls.filter(value => value === id)).toHaveLength(3)
       const retry = actions.getByRole('button', { name: `重新查询${label}进度`, exact: true })
+      if (wall && id === 'pdf') { expect(await retry.boundingBox()).toEqual(initialPosition) }
       if (wall) { await retry.click() }
       else { await retry.press('Enter') }
       await expect.poll(() => polls.filter(value => value === id).length).toBe(4)

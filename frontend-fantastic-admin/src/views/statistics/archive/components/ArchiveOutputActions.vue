@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ArchiveExportControl } from '../utils/export-presentation'
-import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { ChevronRight, FileText as Document, Download, Printer } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -21,8 +20,6 @@ const props = defineProps<{
   pdf: ArchiveExportControl
 }>()
 const emit = defineEmits<{ print: [], review: [], restore: [] }>()
-const narrow = useMediaQuery('(max-width: 720px)')
-const wideWall = computed(() => props.wall && !narrow.value)
 const active = computed(() => [props.whole, props.zip, props.pdf].filter(isExportActive))
 const printLabel = computed(() => `打印选中页面（${props.selectedCount}）`)
 const wholeLabel = computed(() => archiveDownloadLabel(props.whole.job))
@@ -78,7 +75,7 @@ async function activate(item: ArchiveExportControl) {
       :active="active" :blocked="blocked" :selected-count="selectedCount"
       @restore="emit('restore')"
     />
-    <div v-if="internal" class="archive-selection-actions" :class="{ 'is-compact': !wideWall }" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
+    <div v-if="internal" class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
       <button
         type="button"
         class="selection-review-trigger"
@@ -93,23 +90,23 @@ async function activate(item: ArchiveExportControl) {
         <ChevronRight :size="14" aria-hidden="true" />
       </button>
       <el-button
-        :icon="wideWall || !zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
+        :icon="!zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
         :aria-label="zipLabel" :title="zipLabel" @click="activate(zip)"
       >
-        {{ wideWall ? zipLabel : zip.busy ? 'ZIP' : zipShortLabel }}
+        {{ zip.busy ? 'ZIP' : zipShortLabel }}
       </el-button>
       <el-button
         :icon="Printer" :auto-insert-space="false" :loading="printing" :disabled="!selectedCount || blocked"
         :aria-label="printLabel" :title="printLabel" @click="emit('print')"
       >
-        {{ wideWall ? printLabel : '打印' }}
+        打印
       </el-button>
       <el-button
         :type="resolveExportButtonType(pdf.job, '') || undefined"
-        :icon="wideWall || !pdf.job ? Document : undefined" :loading="pdf.busy" :disabled="unavailable(pdf)"
+        :icon="!pdf.job ? Document : undefined" :loading="pdf.busy" :disabled="unavailable(pdf)"
         :aria-label="pdfLabel" :title="pdfLabel" @click="activate(pdf)"
       >
-        {{ wideWall ? pdfLabel : pdf.busy ? 'PDF' : pdfCompactLabel(pdf.job) }}
+        {{ pdf.busy ? 'PDF' : pdfCompactLabel(pdf.job) }}
       </el-button>
     </div>
     <el-button
@@ -179,7 +176,7 @@ async function activate(item: ArchiveExportControl) {
 }
 
 /* 保留计数与操作名称。取消、重新下载等较长文案放不下时，按钮整体换行。 */
-.archive-selection-actions.is-compact :deep(.el-button) {
+.archive-selection-actions :deep(.el-button) {
   flex: 1 1 0;
   min-width: max-content;
   padding-inline: var(--mrr-space-1);
@@ -194,19 +191,28 @@ async function activate(item: ArchiveExportControl) {
   margin: 0;
 }
 
+/* 由平铺工具条统一分配列，避免提示、选页与整档下载互相挤压。 */
 .archive-wall-toolbar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  align-items: center;
+  display: contents;
+}
+
+.archive-wall-toolbar-actions .archive-selection-actions {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+}
+
+.archive-wall-toolbar-actions .archive-selection-actions :deep(.el-button) {
   min-width: 0;
-  max-width: 100%;
+  margin: 0;
 }
 
 @media (min-width: 1101px) {
-  .archive-wall-toolbar-actions {
-    flex: 1 1 0;
-    justify-content: flex-end;
+  .archive-wall-toolbar-actions .archive-selection-actions {
+    grid-template-columns: minmax(106px, auto) repeat(3, 72px);
+  }
+
+  .archive-wall-toolbar-actions .archive-download-all {
+    min-width: 144px;
   }
 
   .archive-bottom-actions {
@@ -222,18 +228,15 @@ async function activate(item: ArchiveExportControl) {
   }
 }
 
-@media (max-width: 720px) {
-  .archive-wall-toolbar-actions,
-  .archive-wall-toolbar-actions .archive-selection-actions {
-    flex-basis: 100%;
-  }
-}
-
 @media (max-width: 360px) {
   .archive-selection-actions {
     --mrr-button-icon-gap: var(--mrr-space-1);
 
     gap: var(--mrr-space-1);
+  }
+
+  .archive-wall-toolbar-actions .archive-selection-actions :deep(.el-button) {
+    padding-inline: 2px;
   }
 
   .archive-wall-selected-count {

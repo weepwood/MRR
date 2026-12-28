@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
 import { chooseReadingSetting } from './helpers/reading-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -14,12 +15,12 @@ const TINY_PNG = Buffer.from(
 )
 
 /** 影像档案袋共用的最小 mock：一条带影像地址的扫描记录。 */
-async function mockArchivePage(page: import('@playwright/test').Page, scanCount = 1) {
+async function mockArchivePage(page: import('@playwright/test').Page, scanCount = 1, sjh = '') {
   const scans = Array.from({ length: scanCount }, (_, index) => ({
     id: 93001 + index,
     brxh: `BR-9300${index + 1}`,
     bah: '00009301',
-    sjh: '',
+    sjh,
     filename: `synthetic-${index + 1}.png`,
     btype: 3,
     pages: index + 1,
@@ -564,8 +565,10 @@ test('平铺模式紧凑卡片保持比例、选中与全屏操作', async ({ pa
   await expect(page.locator('.archive-wall-card').nth(1)).toHaveClass(/active/)
 })
 
-test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且不遮挡最后一张', async ({ page }, info) => {
-  await mockArchivePage(page, 18)
+test('全景平铺完整容纳不同纵横比影像，工具栏整体悬浮且不遮挡最后一张', async ({ page }, info) => {
+  const resizeErrors = await trackResizeErrors(page)
+  const shelf = '00009301'.padStart(36, '0')
+  await mockArchivePage(page, 18, shelf)
   await page.route('**/mock/scan-*.png', (route) => {
     const index = Number(route.request().url().match(/scan-(\d+)\.png/)?.[1])
     const [width, height] = [[595, 842], [40, 160], [160, 40]][(index - 1) % 3]
@@ -584,7 +587,8 @@ test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且�
   const toolbar = page.locator('.archive-wall-toolbar')
   const cards = wall.locator('.archive-wall-card')
   await expect(cards).toHaveCount(18)
-  for (const width of [1440, 1100, 760, 390]) {
+  await expect(toolbar).toContainText(shelf)
+  for (const width of [1440, 1101, 1100, 760, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await wall.evaluate((el) => { el.scrollTop = 0 })
     for (const index of [0, 1, 2]) {
@@ -613,26 +617,33 @@ test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且�
       expect(geometry.fit).toBe('contain')
     }
     await expect.poll(() => toolbar.evaluate((el) => {
-      const controls = [...el.querySelectorAll('.el-button, .el-select__wrapper')]
+      const controls = [...el.querySelectorAll('.el-button, .el-select__wrapper, .archive-wall-selected-count')]
       const heights = controls.map(node => node.getBoundingClientRect().height)
       const outer = el.getBoundingClientRect()
       const wallRect = el.previousElementSibling!.getBoundingClientRect()
+      const sameRow = (selector: string) => {
+        const tops = [...el.querySelectorAll(selector)].map(node => node.getBoundingClientRect().top)
+        return tops.length > 1 && Math.max(...tops) - Math.min(...tops) <= 1
+      }
       return {
         equal: Math.max(...heights) - Math.min(...heights) <= 1,
+        aligned: sameRow('.archive-selection-actions button')
+          && sameRow('.archive-wall-toolbar-controls .el-select__wrapper, .archive-wall-toolbar-controls button, .archive-wall-settings-trigger'),
+        floating: outer.bottom < wallRect.bottom && outer.top > wallRect.top && wallRect.bottom <= window.innerHeight + 1,
         inside: controls.every((node) => {
           const r = node.getBoundingClientRect()
-          return r.left >= outer.left - 1 && r.right <= outer.right + 1
+          return r.left >= outer.left - 1 && r.right <= outer.right + 1 && r.top >= outer.top - 1 && r.bottom <= outer.bottom + 1
         }),
-        separated: wallRect.bottom <= outer.top + 1,
       }
-    })).toEqual({ equal: true, inside: true, separated: true })
-    await wall.evaluate((el) => { el.scrollTop = el.scrollHeight })
-    await expect.poll(() => cards.last().evaluate((el) => {
-      const scroller = el.closest('.archive-wall')!.getBoundingClientRect()
-      return el.getBoundingClientRect().bottom <= scroller.bottom + 1
-    })).toBe(true)
+    })).toEqual({ equal: true, aligned: true, floating: true, inside: true })
+    const top = await toolbar.evaluate(el => el.getBoundingClientRect().top)
+    await cards.nth(2).press('End')
+    await expect(cards.last()).toBeFocused()
+    await expect.poll(() => cards.last().evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(top)
+    expect(await toolbar.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
     await page.screenshot({ path: info.outputPath(`wall-${width}.png`) })
   }
+  expect(resizeErrors).toEqual([])
 })
 
 test('不支持图片比例属性时平铺卡片仍保持尺寸和操作', async ({ page }) => {

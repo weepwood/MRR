@@ -260,7 +260,7 @@ function updateColumnCount() {
   columnCount.value = Math.max(1, Math.floor((width + wallGap.value) / (props.cardWidth + wallGap.value)))
 }
 
-function focusCard(index: number) {
+function focusCard(index: number, block: ScrollLogicalPosition) {
   if (!props.images.length) {
     return
   }
@@ -269,7 +269,7 @@ function focusCard(index: number) {
   selectImage(nextIndex)
   nextTick(() => {
     cardRefs.value[nextIndex]?.focus({ preventScroll: true })
-    cardRefs.value[nextIndex]?.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block: 'nearest', inline: 'nearest' })
+    cardRefs.value[nextIndex]?.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block, inline: 'nearest' })
   })
 }
 
@@ -315,7 +315,8 @@ function onItemKeydown(index: number, event: KeyboardEvent) {
     event.preventDefault()
     // 只拦方向键/Home/End 的冒泡（防页面级监听重复导航）；Enter/Space 必须放行给全局快捷键
     event.stopPropagation()
-    focusCard(nextIndex)
+    // 矮屏中一张卡片可能高于工具条上方的可视区域，End 要露出末页底部的选页按钮。
+    focusCard(nextIndex, event.key === 'End' ? 'end' : 'nearest')
   }
 }
 

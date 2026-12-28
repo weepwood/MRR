@@ -267,20 +267,25 @@ public final class DataExchangeImportSupport {
     /** Per-file response assembly only. Each importer owns its validation and duplicate policy. */
     public record ImportReport(String dataset, String fileName, String encoding, boolean dryRun, ErrorCollector errors) {
         public DataExchangeImportResult rejected(int totalRows, int validRows, int fileDuplicates) {
-            return result(false, totalRows, validRows, 0, 0, fileDuplicates);
+            return result(false, totalRows, validRows, 0, 0, fileDuplicates, null);
         }
 
         public DataExchangeImportResult accepted(int totalRows, int validRows, int insertedRows,
                                                  int updatedRows, int duplicateRows) {
-            return result(true, totalRows, validRows, insertedRows, updatedRows, duplicateRows);
+            return result(true, totalRows, validRows, insertedRows, updatedRows, duplicateRows, null);
+        }
+
+        public DataExchangeImportResult acceptedStatistics(int totalRows, int validRows, int insertedRows,
+                                                           int matchedRows, int changedRows, int duplicateRows) {
+            return result(true, totalRows, validRows, insertedRows, matchedRows, duplicateRows, changedRows);
         }
 
         private DataExchangeImportResult result(boolean canImport, int totalRows, int validRows,
-                                                int insertedRows, int updatedRows, int duplicateRows) {
+                                                int insertedRows, int updatedRows, int duplicateRows, Integer changedRows) {
             return new DataExchangeImportResult(
                     dataset, fileName, encoding, dryRun, canImport, totalRows, validRows,
                     insertedRows, updatedRows, duplicateRows, errors.errorRowCount(),
-                    errors.truncated(), List.copyOf(errors.errors())
+                    errors.truncated(), List.copyOf(errors.errors()), changedRows
             );
         }
     }

@@ -404,7 +404,7 @@ function today() {
             dataset="statistics"
             :active="activeTab === 'statistics'"
             title="统计数据导入"
-            description="非空上架号命中现有记录时更新；无上架号记录按完整业务字段精确去重，并由触发器同步病案主档。"
+            description="按上架号匹配已有登记，只更新内容有变化的行。无上架号的记录按完整业务字段去重。新增和更新会触发主档同步。"
             :fields="statisticsFields"
             max-file-size="单文件不超过 50 MB"
           />

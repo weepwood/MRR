@@ -1,5 +1,8 @@
 package com.zjcxph.imgapi.dto.resp;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.List;
 
 public record DataExchangeImportResult(
@@ -15,6 +18,13 @@ public record DataExchangeImportResult(
         int duplicateRows,
         int errorRows,
         boolean errorsTruncated,
-        List<DataExchangeImportError> errors
+        List<DataExchangeImportError> errors,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer changedRows
 ) {
+    // 统计导入沿用旧客户端的 updatedRows 匹配口径。变化数是其中的子集。
+    @JsonProperty("matchedRows")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public Integer matchedRows() {
+        return changedRows == null ? null : updatedRows;
+    }
 }

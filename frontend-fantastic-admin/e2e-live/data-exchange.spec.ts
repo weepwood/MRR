@@ -326,3 +326,40 @@ test('同次登记的两个上架号可并存，编辑清空一个被拒且保�
   expect((await edit.json()).message).toContain('缺少上架号')
   expect(await query()).toEqual(original)
 })
+
+test('统计重放在预检、正式回执及审计回查中区分匹配和变化', async ({ page, request }) => {
+  const api = `${apiPrefix}/api/v1`
+  const editor = await login(page, 'e2e_editor')
+  const url = `${api}/data-exchange/statistics/import`
+  const file = {
+    name: 'replay.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate\n741291,C01,U01,2026-01-02,synthetic,12,741291,Synthetic,,,\n'),
+  }
+  const first = await request.post(`${url}?dryRun=false`, { headers: { Authorization: `Bearer ${editor}` }, multipart: { file } })
+  expect((await first.json()).data).toMatchObject({ insertedRows: 1, matchedRows: 0, changedRows: 0 })
+  await page.goto('/data-exchange?dataset=statistics')
+  const panel = page.locator('#pane-statistics .dataset-card').filter({ has: page.getByRole('heading', { name: '数据导入', exact: true }) })
+  await panel.locator('input[type=file]').setInputFiles(file)
+  await panel.getByRole('button', { name: '校验文件', exact: true }).click()
+  const metric = (label: string) => panel.locator('.summary-item').filter({ hasText: label }).locator('strong')
+  await expect(metric('预计匹配')).toHaveText('1')
+  await expect(metric('预计变化')).toHaveText('0')
+  await panel.getByRole('button', { name: '确认导入', exact: true }).click()
+  await expect(page.getByText(/匹配已有 1 条，其中预计变化 0 条/)).toBeVisible()
+  const commit = page.waitForResponse(r => r.url().includes(url) && r.request().method() === 'POST')
+  await page.getByRole('button', { name: '确认写入', exact: true }).click()
+  const reply = await commit
+  expect((await reply.json()).data).toMatchObject({ dryRun: false, insertedRows: 0, updatedRows: 1, matchedRows: 1, changedRows: 0 })
+  await expect(metric('实际匹配')).toHaveText('1')
+  await expect(metric('实际变化')).toHaveText('0')
+
+  const requestId = reply.headers()['x-request-id']
+  expect(requestId).toBeTruthy()
+  const session = await request.post(`${api}/auth/login`, { data: { username: 'e2e_auditor', password: process.env.MRR_LIVE_PASSWORD! } })
+  const headers = { Authorization: `Bearer ${(await session.json()).data.token}` }
+  await expect.poll(async () => {
+    const audit = await request.get(`${api}/logs/audit/operations`, { headers, params: { username: 'e2e_editor', action: 'STATISTICS_IMPORT' } })
+    return (await audit.json()).data.rows.find((row: { requestId: string }) => row.requestId === requestId)?.note
+  }, { timeout: 20_000 }).toBe('正式导入 新增 0 匹配 1 变化 0 重复 0')
+})

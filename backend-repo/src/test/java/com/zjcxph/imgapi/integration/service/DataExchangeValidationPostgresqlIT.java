@@ -507,8 +507,17 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS+first+second),false).insertedRows()).isEqualTo(2);
         jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed',updated_at='2001-01-01' WHERE sjh='784'");
         var before = jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'");
-        var replay = statistics.importStatistics(csv(STATISTICS_HEADERS+first+second.replace(",13,",",14,")),false);
+        var mixed = csv(STATISTICS_HEADERS + first + first + second.replace(",13,", ",14,"));
+        var plan = statistics.importStatistics(mixed, true);
+        assertThat(plan.matchedRows()).isEqualTo(2);
+        assertThat(plan.changedRows()).isOne();
+        assertThat(plan.duplicateRows()).isOne();
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics WHERE sjh='785'", Integer.class)).isEqualTo(13);
+        var replay = statistics.importStatistics(mixed, false);
         assertThat(replay.updatedRows()).isEqualTo(2);
+        assertThat(replay.matchedRows()).isEqualTo(plan.matchedRows());
+        assertThat(replay.changedRows()).isEqualTo(plan.changedRows());
+        assertThat(replay.duplicateRows()).isOne();
         assertThat(jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'")).isEqualTo(before);
         assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics WHERE sjh='785'",Integer.class)).isEqualTo(14);
     }

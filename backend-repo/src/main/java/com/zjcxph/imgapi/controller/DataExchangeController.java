@@ -278,7 +278,8 @@ public class DataExchangeController {
                 source.duplicateRows(),
                 source.errorRows(),
                 source.errorsTruncated(),
-                errors
+                errors,
+                null
         );
     }
 

@@ -170,18 +170,21 @@ public enum UserOperation {
 
     public static void captureImport(HttpServletRequest request, Object data) {
         if (data instanceof DataExchangeImportResult r) {
-            recordImport(request, r.dryRun(), r.canImport(), r.errorRows(), r.insertedRows(), r.updatedRows(), r.duplicateRows());
+            String updates = r.changedRows() == null
+                    ? "更新 " + r.updatedRows()
+                    : "匹配 " + r.matchedRows() + " 变化 " + r.changedRows();
+            recordImport(request, r.dryRun(), r.canImport(), r.errorRows(), r.insertedRows(), updates, r.duplicateRows());
         } else if (data instanceof PatientImportResult r) {
-            recordImport(request, r.dryRun(), r.canImport(), r.errorRows(), r.insertedRows(), 0, r.duplicateRows());
+            recordImport(request, r.dryRun(), r.canImport(), r.errorRows(), r.insertedRows(), "更新 0", r.duplicateRows());
         }
     }
 
     private static void recordImport(HttpServletRequest request, boolean preview, boolean allowed, int errors,
-                                     int inserted, int updated, int duplicates) {
+                                     int inserted, String updates, int duplicates) {
         String summary = preview ? "预校验" : "正式导入";
         if (!allowed || errors > 0) summary += "未通过";
         else if (preview) summary += "通过";
-        else summary += " 新增 " + inserted + " 更新 " + updated + " 重复 " + duplicates;
+        else summary += " 新增 " + inserted + " " + updates + " 重复 " + duplicates;
         request.setAttribute(IMPORT_SUMMARY, summary);
     }
 

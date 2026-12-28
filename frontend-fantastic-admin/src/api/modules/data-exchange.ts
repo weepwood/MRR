@@ -21,7 +21,10 @@ export interface DataExchangeImportResult {
   totalRows: number
   validRows: number
   insertedRows: number
+  /** 旧版统计回执中为按上架号匹配的登记数，含未变化行。 */
   updatedRows: number
+  matchedRows?: number
+  changedRows?: number
   duplicateRows: number
   errorRows: number
   errorsTruncated: boolean

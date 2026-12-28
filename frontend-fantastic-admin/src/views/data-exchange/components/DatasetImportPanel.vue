@@ -58,7 +58,25 @@ const datasetCodes: Record<DataExchangeDataset, DataExchangeImportResult['datase
   'archive-boxes': 'MR_ARCHIVE_BOX_RECORD',
   'scan': 'MR_SCAN',
 }
-const updateLabel = computed(() => props.dataset === 'statistics' ? '匹配已有（含未变化）' : '更新')
+// 新旧服务可能交替响应。只有本次回执明确提供了变化数时才显示，不能把缺失当作零。
+function statisticsCounts(receipt: DataExchangeImportResult) {
+  const { matchedRows, changedRows } = receipt
+  if (receipt.dataset === 'MR_STATISTICS' && matchedRows === receipt.updatedRows
+    && changedRows != null && Number.isSafeInteger(changedRows) && changedRows >= 0 && changedRows <= matchedRows) {
+    return { matchedRows, changedRows }
+  }
+}
+const statistics = computed(() => result.value && statisticsCounts(result.value))
+
+function updateSummary(receipt: DataExchangeImportResult) {
+  const counts = statisticsCounts(receipt)
+  if (counts) {
+    return `匹配已有 ${counts.matchedRows} 条，其中${receipt.dryRun ? '预计' : '实际'}变化 ${counts.changedRows} 条`
+  }
+  const label = receipt.dataset === 'MR_STATISTICS' ? '匹配已有（含未变化）' : '更新'
+  return `${label} ${receipt.updatedRows} 条`
+}
+
 let generation = 0
 
 function invalidate() {
@@ -165,7 +183,7 @@ async function commitImport() {
   const version = generation
   const estimate = dataset === 'patients'
     ? `有效唯一行 ${checked.validRows} 条，实际新增以写入结果为准`
-    : `预计新增 ${checked.insertedRows} 条、${updateLabel.value} ${checked.updatedRows} 条`
+    : `预计新增 ${checked.insertedRows} 条、${updateSummary(checked)}`
   importing.value = true
   try {
     try {
@@ -190,7 +208,7 @@ async function commitImport() {
       ElMessage.warning('正式导入前的再次校验未通过，本次未写入数据库')
       return
     }
-    const updates = dataset === 'patients' ? '' : `，${updateLabel.value} ${response.data.updatedRows} 条`
+    const updates = dataset === 'patients' ? '' : `，${updateSummary(response.data)}`
     ElMessage.success(`导入完成：新增 ${response.data.insertedRows} 条${updates}，跳过重复 ${response.data.duplicateRows} 条`)
     emit('imported', response.data)
   }
@@ -339,7 +357,7 @@ function today() {
       </div>
 
       <section v-if="result" class="result-section">
-        <div class="result-summary mrr-stat-strip">
+        <div class="result-summary mrr-stat-strip" :class="{ 'result-summary--statistics': statistics }">
           <div class="summary-item mrr-stat-tile">
             <span class="mrr-stat-tile__label">文件编码</span>
             <strong class="mrr-stat-tile__value">{{ result.encoding }}</strong>
@@ -357,8 +375,12 @@ function today() {
             <strong class="mrr-stat-tile__value">{{ result.insertedRows }}</strong>
           </div>
           <div v-if="dataset !== 'patients'" class="summary-item mrr-stat-tile">
-            <span class="mrr-stat-tile__label">{{ result.dryRun ? '预计' : '实际' }}{{ updateLabel }}</span>
-            <strong class="mrr-stat-tile__value">{{ result.updatedRows }}</strong>
+            <span class="mrr-stat-tile__label">{{ result.dryRun ? '预计' : '实际' }}{{ dataset === 'statistics' ? '匹配' : '更新' }}</span>
+            <strong class="mrr-stat-tile__value">{{ statistics?.matchedRows ?? result.updatedRows }}</strong>
+          </div>
+          <div v-if="statistics" class="summary-item mrr-stat-tile">
+            <span class="mrr-stat-tile__label">{{ result.dryRun ? '预计变化' : '实际变化' }}</span>
+            <strong class="mrr-stat-tile__value">{{ statistics.changedRows }}</strong>
           </div>
           <div class="summary-item mrr-stat-tile">
             <span class="mrr-stat-tile__label">重复跳过</span>
@@ -457,6 +479,10 @@ function today() {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: var(--mrr-space-2);
+}
+
+.result-summary--statistics {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
 }
 
 .truncated-tip {

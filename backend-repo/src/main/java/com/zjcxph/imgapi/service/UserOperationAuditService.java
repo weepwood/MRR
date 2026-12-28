@@ -146,6 +146,8 @@ public class UserOperationAuditService {
                 && description.matches("请求(暂停|恢复|取消)")) return description;
         if (action.endsWith("_IMPORT") && description.matches(
                 "预校验(未)?通过|正式导入未通过|正式导入 新增 [0-9]+ 更新 [0-9]+ 重复 [0-9]+")) return description;
+        if (action.equals("STATISTICS_IMPORT") && description.matches(
+                "正式导入 新增 [0-9]+ 匹配 [0-9]+ 变化 [0-9]+ 重复 [0-9]+")) return description;
         if (action.equals("REPAIR_EVENT") && description.matches(
                 "(SUPERSEDED #[0-9]+, )?(PROPOSED|APPROVED|APPLIED|VERIFIED|CANCELLED|COMPENSATED|SUPERSEDED) #[0-9]+")) {
             return description.replace("SUPERSEDED", "替代旧工单").replace("PROPOSED", "提交工单")

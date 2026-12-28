@@ -42,20 +42,95 @@ function printer(ready: Array<boolean | 'pending'>) {
   const images = ready.map((_, index) => ({ id: index + 1, imageUrl: `/synthetic-${index}.jpg` }))
   return { task, scope, win, pages, images, doc }
 }
+function succeed(image: HTMLImageElement) {
+  Object.defineProperty(image, 'complete', { configurable: true, value: true })
+  Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 100 })
+  image.dispatchEvent(new Event('load'))
+}
 beforeEach(() => { vi.useFakeTimers(); vi.clearAllMocks() })
 afterEach(() => {
   scopes.splice(0).forEach(scope => scope.stop())
   document.querySelectorAll('iframe').forEach(frame => frame.remove())
-  vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks()
+  vi.clearAllTimers(); vi.restoreAllMocks(); vi.useRealTimers()
 })
 
 describe('print readiness and cleanup', () => {
+  it('同帧乱序回包只刷新一次等待提示，最后一张就绪不等下一帧', async () => {
+    const p = printer(['pending', 'pending', 'pending', 'pending', 'pending'])
+    const pending = p.task.printSelected(p.images)
+    const start = p.task.printPreparation.value
+    expect(start).toEqual({ state: 'waiting', ready: 0, total: 5, index: 0 })
+    for (const i of [3, 0, 2]) { succeed(p.pages[i]) }
+    expect(p.task.printPreparation.value).toBe(start)
+    vi.advanceTimersToNextFrame()
+    expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 3, total: 5, index: 1 })
+    succeed(p.pages[1])
+    expect(p.win.print).not.toHaveBeenCalled()
+    succeed(p.pages[4])
+    await pending
+    expect(p.win.print).toHaveBeenCalledOnce()
+    expect(p.task.printPreparation.value).toBeNull()
+    vi.advanceTimersToNextFrame()
+    expect(p.task.printPreparation.value).toBeNull()
+  })
+
+  it('未刷新进度时失败立即报告真实数量和来源，旧帧不覆盖错误', async () => {
+    const p = printer(['pending', 'pending', 'pending'])
+    const pending = p.task.printSelected(p.images)
+    succeed(p.pages[1])
+    p.pages[2].dispatchEvent(new Event('error'))
+    const failure = p.task.printPreparation.value
+    expect(failure).toEqual({ state: 'failed', ready: 1, total: 3, index: 2 })
+    await pending
+    vi.advanceTimersToNextFrame()
+    expect(p.task.printPreparation.value).toBe(failure)
+    expect(p.win.print).not.toHaveBeenCalled()
+  })
+
+  it('取消后当帧重试不继承旧进度，销毁时清除排队的刷新', async () => {
+    const p = printer(['pending', 'pending', 'pending'])
+    const request = vi.spyOn(globalThis, 'requestAnimationFrame')
+    const cancel = vi.spyOn(globalThis, 'cancelAnimationFrame')
+    const first = p.task.printSelected(p.images)
+    succeed(p.pages[0])
+    const scheduled = request.mock.results.at(-1)?.value
+    expect(scheduled).toEqual(expect.any(Number))
+    p.task.cancelPrint()
+    expect(cancel).toHaveBeenCalledWith(scheduled)
+    const second = p.task.printSelected(p.images)
+    await first
+    vi.advanceTimersToNextFrame()
+    expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 1, total: 3, index: 1 })
+    succeed(p.pages[2])
+    p.scope.stop()
+    await second
+    vi.advanceTimersToNextFrame()
+    expect(p.task.printPreparation.value).toBeNull()
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(message.error).not.toHaveBeenCalled()
+  })
+
+  it('等待提示还未刷新时超时，以实际未完成项为准', async () => {
+    const p = printer(['pending', 'pending', 'pending'])
+    const pending = p.task.printSelected(p.images)
+    vi.advanceTimersByTime(4999)
+    succeed(p.pages[0])
+    succeed(p.pages[2])
+    vi.advanceTimersByTime(1)
+    await pending
+    expect(p.task.printPreparation.value).toEqual({ state: 'timeout', ready: 2, total: 3, index: 1 })
+    vi.advanceTimersToNextFrame()
+    expect(p.task.printPreparation.value?.state).toBe('timeout')
+    expect(p.win.print).not.toHaveBeenCalled()
+  })
+
   it('识别乱序就绪与超时的具体位置，取消后不保留上次错误', async () => {
     const p = printer(['pending', true, 'pending'])
     const pending = p.task.printSelected(p.images)
     expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 1, total: 3, index: 0 })
     Object.defineProperty(p.pages[2], 'naturalWidth', { value: 100 })
     p.pages[2].dispatchEvent(new Event('load'))
+    vi.advanceTimersToNextFrame()
     expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 2, total: 3, index: 0 })
     await vi.advanceTimersByTimeAsync(5000)
     await pending

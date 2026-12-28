@@ -32,11 +32,13 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       const waiting = new Set<number>()
       const listeners: Array<() => void> = []
       let settled = false
+      let progressFrame: number | undefined
       let timer: ReturnType<typeof setTimeout> | undefined
       const finish = (error?: Error) => {
         if (settled) { return }
         settled = true
         clearTimeout(timer)
+        if (progressFrame !== undefined) { cancelAnimationFrame(progressFrame) }
         listeners.forEach(remove => remove())
         stopWaiting = undefined
         if (error) { reject(error) }
@@ -84,7 +86,14 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
         const loaded = () => {
           if (image.naturalWidth <= 0) { fail(index); return }
           waiting.delete(index)
-          update()
+          // 每张立即核验，只合并等待提示。后台标签页可能暂停动画帧，结束和报错不能等它。
+          if (!waiting.size) { update() }
+          else if (progressFrame === undefined) {
+            progressFrame = requestAnimationFrame(() => {
+              progressFrame = undefined
+              update()
+            })
+          }
         }
         const failed = () => fail(index)
         image.addEventListener('load', loaded, { once: true })

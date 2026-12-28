@@ -21,9 +21,8 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
   let stopWaiting: (() => void) | undefined
   let cleanupPrint: (() => void) | undefined
 
-  function waitForImages(doc: Document, expectedCount: number): Promise<void> {
+  function waitForImages(images: HTMLImageElement[], expectedCount: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      const images = Array.from(doc.images)
       if (images.length !== expectedCount || !images.length) {
         printPreparation.value = { state: 'mismatch', ready: 0, total: expectedCount, index: null }
         reject(new Error('打印清单数量不符'))
@@ -154,11 +153,21 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
         : createPrintPlan(images, { ...defaultPrintSettings(), margins: { top: 0, bottom: 0, left: 0, right: 0 }, pageNumbers: false, borderEnabled: false })
       doc.write(buildPrintDocument(plan))
       doc.close()
-      await waitForImages(doc, plan.images.length)
-      if (disposed || !stillAllowed() || !iframe.isConnected) { cleanup(); return }
+      const pages = Array.from(doc.images)
+      const sources = pages.map(image => image.getAttribute('src'))
+      const current = () => !disposed && cleanupPrint === cleanup && iframe.isConnected && stillAllowed()
+      await waitForImages(pages, plan.images.length)
+      if (!current()) { cleanup(); return }
       preparePrintImages(doc, plan)
       win.addEventListener('afterprint', cleanup, { once: true })
       win.focus()
+      // focus 可能触发页面关闭或权限变化。只允许刚才完成加载的同一批节点按原顺序送印。
+      if (!current()) { cleanup(); return }
+      if (win.document !== doc || doc.images.length !== pages.length || pages.some((page, index) =>
+        doc.images[index] !== page || page.naturalWidth <= 0 || page.getAttribute('src') !== sources[index])) {
+        printPreparation.value = { state: 'mismatch', ready: 0, total: plan.images.length, index: null }
+        throw new Error('送印前影像清单发生变化')
+      }
       // Some native Save-as-PDF dialogs use the top-level title instead
       // of the iframe title. Set it only at the native boundary and restore
       // on every cleanup path, without overriding a later route title.
@@ -176,9 +185,10 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       if (iframe.isConnected) { cleanupTimer = setTimeout(cleanup, 2000) }
     }
     catch (error) {
+      const current = !release || cleanupPrint === release
       if (release) { release() }
       else { printing.value = false }
-      if (!disposed && stillAllowed() && !(error instanceof DOMException && error.name === 'AbortError')) { ElMessage.error('影像未完整加载或打印未完成，请重试或减少选页分批打印') }
+      if (current && !disposed && stillAllowed() && !(error instanceof DOMException && error.name === 'AbortError')) { ElMessage.error('影像未完整加载或打印未完成，请重试或减少选页分批打印') }
     }
   }
 

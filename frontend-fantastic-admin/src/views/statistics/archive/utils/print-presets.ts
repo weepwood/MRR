@@ -64,6 +64,9 @@ export function writePrintPresets(storage: Storage, presets: PrintPreset[]) {
     names.add(name)
     return { name, layout: normalizeLayout(item.layout) }
   })
-  storage.setItem(preferenceKey(PRINT_PRESETS_KEY, storage), JSON.stringify(safe))
+  const key = preferenceKey(PRINT_PRESETS_KEY, storage)
+  const serialized = JSON.stringify(safe)
+  storage.setItem(key, serialized)
+  if (storage.getItem(key) !== serialized) { throw new Error('预设写入结果不一致，请重新核对本机预设') }
   return safe
 }

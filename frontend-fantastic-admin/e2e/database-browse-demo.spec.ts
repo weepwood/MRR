@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('演示数据表浏览共享记录、脱敏字段、分页与精确过滤', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/database-browse')
   await expect(page.getByRole('heading', { name: '数据表浏览', exact: true })).toBeVisible()
   await page.getByRole('combobox').click()
@@ -25,6 +26,19 @@ test('演示数据表浏览共享记录、脱敏字段、分页与精确过滤',
   await page.getByRole('button', { name: '重置', exact: true }).click()
   await expect(page.locator('.mrr-cursor-pagination .el-pager .is-active')).toHaveText('1')
   await expect(page.locator('.mrr-cursor-pagination__summary')).toContainText('本页 50 行')
+
+  const header = page.locator('.result-table .el-table__header-wrapper')
+  const name = header.getByText('migration_status', { exact: true })
+  await expect(name).toBeVisible()
+  const desktopHeight = await header.evaluate(el => el.clientHeight)
+  await page.setViewportSize({ width: 375, height: 900 })
+  await expect(page.locator('body')).toHaveAttribute('data-mode', 'mobile')
+  await expect.poll(() => header.evaluate(el => el.clientWidth < 375 && el.scrollWidth > el.clientWidth)).toBe(true)
+  // 保留完整字段名和表内横滚，不能靠裁切、换行增高表头来吸收列宽变化。
+  await expect.poll(() => name.evaluate(el => ({
+    headerHeight: el.closest('.el-table__header-wrapper')!.clientHeight,
+    fits: el.scrollWidth <= el.clientWidth && el.clientHeight <= Number.parseFloat(getComputedStyle(el).lineHeight) + 1,
+  }))).toEqual({ headerHeight: desktopHeight, fits: true })
 })
 
 test('游标结果刷新期间保留上一页，首次查询使用独立骨架', async ({ page }) => {

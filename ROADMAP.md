@@ -7,6 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [设置、阅片和数据交换复核](docs/engineering/workflow-review-after-settings.md) | 本地静态审查与修复，尚未运行测试。优先补验缺列整批退回、跨档选页、预设冲突和导出失效。 |
 | P1 | [系统设置第二阶段](docs/engineering/settings-phase-two.md) | 核对全院阅片与打印模板、已有个人覆盖、真实打印机方向和边距。 |
 | P1 | [系统设置第一阶段](docs/engineering/settings-phase-one.md) | 核对旧客户端、第三方设置写入方和院内代理的 DELETE 请求体。前后端一起升级，确认后刷新旧页面。 |
 | P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 两项前端任务的三组盲测各通过 36 项。扩大精简范围时先复核领域规则和业务断言，保留打印调度覆盖。 |

@@ -31,10 +31,12 @@ const settingGroups: Partial<Record<SettingsSection, SettingGroup[]>> = {
     { title: '默认浏览方式', keywords: '影像列表 预览模式 缩略图宽度 首批渲染数量 单页 连续滚动', anchor: 'archive-view' },
     { title: '目录路由规则', keywords: '影像目录 目录匹配 精确目录 年月目录 通用节点', anchor: 'directory-routing' },
     { title: '单页小图缩放', keywords: '原始尺寸 图片自适应 自动适应预览区域 适应窗口 放大 适应方向 高度 宽度', anchor: 'archive-auto-fit' },
-    { title: '影像工具栏与阅读偏好', keywords: '影像工具栏 自动隐藏 悬停 收起 全景平铺 全屏 长图 自定义工具栏 本机偏好 跟随默认值 恢复默认 病案阅读设置', anchor: 'archive-tools' },
-    { title: '打印预设与排版 PDF', keywords: '打印设置 打印本页 打印模板 纸张 页边距 打印上限 影像增强 排版PDF', anchor: 'archive-print' },
-    { title: 'ZIP 与 PDF 导出进度', keywords: '下载 选页PDF 选中PDF 选中ZIP 整案ZIP 下载中断 进度中断 重新查询进度 中断恢复 导出失败', anchor: 'archive-export' },
+    { title: '影像工具栏与阅读偏好', keywords: '影像工具栏 阅片布局 标准布局 自动隐藏 悬停 收起 全景平铺 全屏 长图 自定义工具栏 本机偏好 跟随默认值 恢复默认 病案阅读设置 查询焦点 最近查询 紧凑提示', anchor: 'archive-tools' },
     { title: '记住选择状态', keywords: '恢复已选影像页', anchor: 'archive-selection' },
+  ],
+  'print': [
+    { title: '打印预设与排版 PDF', keywords: '打印设置 打印本页 打印模板 默认打印模板 单图 双图 方向 横向 纵向 页码 自动旋转 A4 纸张 页边距 打印上限 影像增强 排版PDF', anchor: 'archive-print' },
+    { title: 'ZIP 与 PDF 导出进度', keywords: '下载 选页PDF 选中PDF 选中ZIP 整案ZIP 下载中断 进度中断 重新查询进度 中断恢复 导出失败', anchor: 'archive-export' },
   ],
   'ocr': [
     { title: '启用本地 OCR', keywords: 'OCR 开关 新扫描自动 OCR 自动归类', anchor: 'ocr-switches' },

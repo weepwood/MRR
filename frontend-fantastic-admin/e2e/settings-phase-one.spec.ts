@@ -40,7 +40,7 @@ test('搜索业务词可聚焦说明。恢复档案浏览保留其他分区草�
   await page.locator('.settings-nav-item').filter({ hasText: '系统信息' }).click()
   await expect(name).toHaveValue('合成草稿')
   await page.getByRole('button', { name: '更多恢复选项' }).click()
-  await page.getByText('恢复六个普通分区的默认值').click()
+  await page.getByText('恢复全部普通分区的默认值').click()
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
   await expect(name).toHaveValue('合成草稿')
   await page.getByRole('button', { name: '放弃本组修改' }).click()

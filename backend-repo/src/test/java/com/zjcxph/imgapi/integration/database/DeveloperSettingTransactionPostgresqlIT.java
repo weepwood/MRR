@@ -78,6 +78,37 @@ class DeveloperSettingTransactionPostgresqlIT extends PostgresqlIntegrationTestS
     }
 
     @Test
+    void activatingAPrintTemplateChecksPreviewedParametersAndRejectsInvalidBatches() {
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            String active = "archivePrintTemplate";
+            String margin = "archivePrintDoubleMargin";
+            var original = Map.of(active, "single", margin, "2", "archivePrintDoubleOrientation", "landscape",
+                    "archivePrintDoubleAutoRotate", "true", "archivePrintDoublePageNumbers", "false");
+            settings.saveSettings(original, "synthetic");
+            settings.changeIfUnchanged(Map.of(margin, "8"), null, original);
+            for (var stale : java.util.List.of(original, Map.of(active, "single"))) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        settings.changeIfUnchanged(Map.of(active, "double"), null, stale))
+                        .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                                failure -> assertThat(failure.getCode()).isEqualTo(409));
+            }
+            assertThat(settings.getSetting(active)).isEqualTo("single");
+            var updated = new java.util.HashMap<>(original);
+            updated.put(margin, "8");
+            settings.changeIfUnchanged(Map.of(active, "double"), null, updated);
+            assertThat(settings.getSetting(active)).isEqualTo("double");
+            for (String invalid : java.util.List.of("-1", "51", "NaN", "3.5", "")) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        settings.saveSettings(Map.of(margin, invalid, active, "single"), "synthetic"))
+                        .hasMessageContaining("模板参数无效");
+            }
+            assertThat(settings.getSetting(margin)).isEqualTo("8");
+            assertThat(settings.getSetting(active)).isEqualTo("double");
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
     void concurrentFirstWritesHaveExactlyOneWinner() throws Exception {
         String key = "archivePreviewMode";
         String before = settings.getSetting(key);

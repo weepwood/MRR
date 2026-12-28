@@ -16,7 +16,7 @@ import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { ARCHIVE_EMPTY_COPY } from '../constants'
 import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
-import { readReaderPreferences } from '../utils/reader-settings'
+import { useReaderBehavior } from '../utils/reader-settings'
 import { createWheelTurnGate } from '../utils/reader-viewport'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
@@ -51,7 +51,6 @@ const props = withDefaults(defineProps<{
   fitMode: 'height',
   previewScale: 100,
 })
-
 const emit = defineEmits<{
   viewerClose: []
   printPage: [image: GalleryImage]
@@ -61,7 +60,7 @@ const emit = defineEmits<{
   select: [index: number]
   viewport: [value: ViewportNavigation | null]
 }>()
-
+const { autoLong } = useReaderBehavior()
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
 const panelRoot = ref<HTMLElement | null>(null)
 const isImageViewerOpen = ref(false)
@@ -347,7 +346,7 @@ watch(() => props.previewList, (urls) => {
                 inline
                 :direction="direction"
                 :collapsed="collapsed"
-                :auto-long="readReaderPreferences().autoLong"
+                :auto-long="autoLong"
                 :active-index="props.index"
                 :total="props.total"
                 :is-long="!!inlineReader?.special"

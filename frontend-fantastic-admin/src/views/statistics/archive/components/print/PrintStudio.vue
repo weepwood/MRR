@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PrintPreparation } from '../../composables/useArchivePrint'
 import type { GalleryImage } from '../../types'
-import type { PrintPlan, PrintSettings } from '../../utils/print-document'
+import type { InitialPrintLayout, PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
 import { useIntersectionObserver, useRefHistory } from '@vueuse/core'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CircleAlert, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
@@ -22,6 +22,7 @@ import PrintImageSettings from './PrintImageSettings.vue'
 import PrintMarginMap from './PrintMarginMap.vue'
 
 const props = defineProps<{
+  initial: InitialPrintLayout
   images: GalleryImage[]
   loadedIndices: () => number[]
   retainedSelection: number | null
@@ -71,7 +72,12 @@ function thumbnailSource(image: GalleryImage) {
 }
 
 const settingsScroll = ref<HTMLElement>()
-const settings = reactive<PrintSettings>(defaultPrintSettings())
+// 编辑与恢复均从打开时的同一份参数复制，不跟随后台更新。
+const initial = props.initial
+function freshSettings(): PrintSettings {
+  return { ...defaultPrintSettings(), ...initial.layout, margins: { ...initial.layout.margins } }
+}
+const settings = reactive<PrintSettings>(freshSettings())
 const defaultSettings = defaultPrintSettings()
 // 每次提交都整体替换增强参数。仅保留本次打印的数值与选项，不记录影像或患者资料。
 const { undo, redo, canUndo, canRedo, clear: clearImageHistory } = useRefHistory(toRef(settings, 'enhancement'), { capacity: 20, flush: 'sync' })
@@ -436,7 +442,7 @@ function setSide(side: keyof PrintSettings['margins'], value: number | undefined
   else { settings.margins[side] = value }
 }
 function reset() {
-  Object.assign(settings, defaultPrintSettings())
+  Object.assign(settings, freshSettings())
   clearImageHistory()
   linked.value = true
   advancedSections.value = []
@@ -632,7 +638,7 @@ function confirm() {
         <el-segmented v-model="settingsTab" aria-label="打印设置分区" :options="[{ label: '排版', value: 'layout' }, { label: '影像', value: 'image' }, { label: '输出', value: 'output' }]" block class="print-settings-tabs" />
         <div ref="settingsScroll" class="print-settings-scroll">
           <div v-show="settingsTab === 'layout'" class="print-settings-section">
-            <h3>纸张与排版</h3>
+            <h3>纸张与排版 <small>初始 · {{ initial.label }}</small></h3>
             <label class="print-field print-paper-size"><span>纸张规格</span><el-select v-model="settings.paper" popper-class="print-studio-popper" aria-label="纸张规格"><el-option v-for="paper in Object.keys(PRINT_PAPERS)" :key="paper" :label="`${paper} · ${PRINT_PAPERS[paper as keyof typeof PRINT_PAPERS].join(' × ')} mm`" :value="paper" /></el-select></label>
             <span class="print-setting-label">方向</span><el-radio-group v-model="settings.orientation" class="print-visual-options" aria-label="打印方向">
               <el-radio-button v-for="direction in (['portrait', 'landscape'] as const)" :key="direction" :value="direction">

@@ -4,6 +4,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { saveSystemSettings } from '@/api/modules/settings'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { printTemplateLayout } from '@/utils/archive-print-template'
 import { getRawRequestErrorMessage, getRequestErrorStatus } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import {
@@ -15,13 +16,14 @@ import {
 import { describeSettingChanges, expectedValues, formatSettingValue, sectionKeys } from '../settings-changes'
 import { settingsValidationError } from '../settings-validation'
 
-export type SettingsSection = 'system' | 'login-support' | 'documentation' | 'archive' | 'ocr' | 'security' | 'runtime' | 'developer' | 'department' | 'external-links' | 'appearance'
+export type SettingsSection = 'system' | 'login-support' | 'documentation' | 'archive' | 'print' | 'ocr' | 'security' | 'runtime' | 'developer' | 'department' | 'external-links' | 'appearance'
 
 export const settingsNavItems = [
   { key: 'system', title: '系统信息', description: '名称、机构与系统简介', icon: 'i-lucide:info' },
   { key: 'login-support', title: '登录与支持', description: '登录展示与管理员联系', icon: 'i-lucide:headset' },
   { key: 'documentation', title: '帮助与文档', description: '用户、开发与运维文档链接', icon: 'i-lucide:book-open' },
   { key: 'archive', title: '档案浏览', description: '图片来源与加载策略', icon: 'i-lucide:image' },
+  { key: 'print', title: '打印与导出', description: 'A4 模板与导出限制', icon: 'i-lucide:printer' },
   { key: 'ocr', title: 'OCR 与智能分类', description: '引擎、词库与分类安全阈值', icon: 'i-lucide:scan' },
   { key: 'security', title: '访问安全', description: '水印、身份证与 IP 限制', icon: 'i-lucide:shield-check' },
   { key: 'runtime', title: '运行参数', description: '限流阈值、会话与日志留存', icon: 'i-lucide:layout-dashboard' },
@@ -61,6 +63,7 @@ export function useUnifiedSettings() {
     'login-support',
     'documentation',
     'archive',
+    'print',
     'security',
     'developer',
   ].includes(activeSection.value))
@@ -143,11 +146,22 @@ export function useUnifiedSettings() {
     }
   }
 
+  function printChangeSummary() {
+    if (!changedItems.value.some(item => item.section === 'print')) { return '' }
+    // 未改动的另一套参数可以被独立保存，不能把旧页面上的值当作本次发布内容。
+    const prefix = settings.value.archivePrintTemplate === 'double' ? 'archivePrintDouble' : 'archivePrintSingle'
+    if (!changedKeys.value.some(key => key === 'archivePrintTemplate' || key.startsWith(prefix))) {
+      return '本次打印设置仅调整备用打印模板，不切换全院默认模板。'
+    }
+    const layout = printTemplateLayout(settings.value)
+    return `跟随全院的新预览将使用 A4 ${layout.perPage === 1 ? '单图' : '双图'}，${layout.orientation === 'portrait' ? '纵向' : '横向'}，四边 ${layout.margins.top} mm，${layout.autoRotate ? '自动旋转' : '不旋转'}，${layout.pageNumbers ? '显示页码' : '无页码'}。已打开的预览保持不变。`
+  }
+
   /** 保存前列出本次修改，确认后才写入系统数据库。 */
   async function confirmSaveChanges(): Promise<boolean> {
     try {
       await actionDialog.confirm(
-        '将保存下列分区的全部修改。其他终端下次读取时应用全院设置，个人阅读偏好继续保留。',
+        `将保存下列分区的全部修改。其他终端下次读取时应用全院设置，个人阅读偏好继续保留。${printChangeSummary()}`,
         '确认保存设置',
         {
           confirmButtonText: '确认保存',
@@ -238,7 +252,7 @@ export function useUnifiedSettings() {
     // Reserve the operation and its exact payload before either confirmation.
     const snapshot = { ...currentSnapshot.value }
     const payload = Object.fromEntries(changedKeys.value.map(key => [key, snapshot[key]]))
-    const expected = expectedValues(changedKeys.value, originals.value)
+    const expected = expectedValues(changedKeys.value, originals.value, snapshot)
     const developerChangeRequested = developerModeChanged.value
     const unchanged = () => Object.keys(snapshot).every(key => currentSnapshot.value[key] === snapshot[key])
     saving.value = true
@@ -286,13 +300,13 @@ export function useUnifiedSettings() {
     const section = activeSection.value
     const all = mode === 'all'
     const discard = mode === 'discard'
-    const target = all ? '全部六个普通分区' : `「${activeMeta.value.title}」`
+    const target = all ? '全部普通分区' : `「${activeMeta.value.title}」`
     const source = discard ? parseSystemSettings(savedSnapshot.value) : createDefaultSystemSettings()
     const keys = all ? Object.keys(source) as (keyof EffectiveSystemSettings)[] : groupKeys.value
     const details = describeSettingChanges(keys, serializeSystemSettings(source), currentSnapshot.value)
-    if (!details.length) { ElMessage.info(all ? '六个分区均为默认值' : '本组已是默认值'); return }
+    if (!details.length) { ElMessage.info(all ? '各分区均为默认值' : '本组已是默认值'); return }
     const summary = all
-      ? '将重置系统信息、登录与支持、帮助与文档、档案浏览、访问安全和开发者模式。目录路由等独立面板保持不变。'
+      ? '将重置系统信息、登录与支持、帮助与文档、档案浏览、打印与导出、访问安全和开发者模式。目录路由等独立面板保持不变。'
       : `仅修改${target}草稿，其他分区和独立设置保持不变。`
     confirmingOtherAction.value = true
     try {

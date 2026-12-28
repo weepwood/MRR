@@ -1,4 +1,6 @@
+import type { ArchivePrintSettings } from '@/utils/archive-print-template'
 import type { LoginBranding } from '@/utils/login-branding'
+import { defaultPrintTemplates, parsePrintTemplates } from '@/utils/archive-print-template'
 import { defaultLoginBranding } from '@/utils/login-branding'
 import { hasKey } from '@/utils/object'
 
@@ -10,7 +12,7 @@ export type ArchivePreviewMode = 'single' | 'scroll'
 export type ImageSource = 'local' | 'oss'
 export type SettingsSource = 'server' | 'local' | 'default'
 
-export interface EffectiveSystemSettings extends LoginBranding {
+export interface EffectiveSystemSettings extends LoginBranding, ArchivePrintSettings {
   systemAdminContactEnabled: boolean
   systemAdminPublicVisible: boolean
   systemAdminDisplayName: string
@@ -24,6 +26,9 @@ export interface EffectiveSystemSettings extends LoginBranding {
   documentationDeveloperUrl: string
   documentationOperationsUrl: string
   imageSource: ImageSource
+  archiveLayoutMode: 'standard' | 'wall'
+  archiveFullscreenAutoLong: boolean
+  archiveToolbarAutoHide: boolean
   archiveDefaultView: ArchiveDefaultView
   archivePreviewMode: ArchivePreviewMode
   archiveThumbnailSize: number
@@ -43,6 +48,10 @@ export interface EffectiveSystemSettings extends LoginBranding {
 export function createDefaultSystemSettings(): EffectiveSystemSettings {
   return {
     ...defaultLoginBranding,
+    ...defaultPrintTemplates,
+    archiveLayoutMode: 'standard',
+    archiveFullscreenAutoLong: false,
+    archiveToolbarAutoHide: true,
     systemAdminContactEnabled: false,
     systemAdminPublicVisible: false,
     systemAdminDisplayName: '系统管理员',
@@ -161,6 +170,10 @@ export function parseSystemSettings(values?: Record<string, unknown> | null): Ef
       defaults.documentationOperationsUrl,
     ),
     imageSource,
+    ...parsePrintTemplates(source),
+    archiveLayoutMode: source.archiveLayoutMode === 'wall' ? 'wall' : 'standard',
+    archiveFullscreenAutoLong: parseBoolean(source.archiveFullscreenAutoLong, defaults.archiveFullscreenAutoLong),
+    archiveToolbarAutoHide: parseBoolean(source.archiveToolbarAutoHide, defaults.archiveToolbarAutoHide),
     archiveDefaultView,
     archivePreviewMode,
     archiveThumbnailSize: parseNumber(source.archiveThumbnailSize, defaults.archiveThumbnailSize, 160, 320),
@@ -302,6 +315,9 @@ export async function loadEffectiveSystemSettings(afterWrite = false): Promise<{
 }
 
 const archiveDefaultKeys = [
+  'archiveLayoutMode',
+  'archiveFullscreenAutoLong',
+  'archiveToolbarAutoHide',
   'archiveDefaultView',
   'archivePreviewMode',
   'archiveThumbnailSize',
@@ -310,7 +326,7 @@ const archiveDefaultKeys = [
   'archiveRememberSelection',
 ] as const
 
-/** 普通阅片者只读六项默认值。局部响应不能发布成整份管理配置。 */
+/** 普通阅片者只读阅片和打印默认值。局部响应不能发布成整份管理配置。 */
 export async function loadArchiveDefaults(canReadSystem: boolean): Promise<{ settings: EffectiveSystemSettings, source: SettingsSource }> {
   if (canReadSystem) {
     const result = await loadEffectiveSystemSettings()
@@ -327,7 +343,7 @@ export async function loadArchiveDefaults(canReadSystem: boolean): Promise<{ set
     const parsed = parseSystemSettings(data)
     const display = Object.fromEntries(archiveDefaultKeys.map(key => [key, parsed[key]]))
     return {
-      settings: { ...(cached ?? createDefaultSystemSettings()), ...display },
+      settings: { ...(cached ?? createDefaultSystemSettings()), ...display, ...parsePrintTemplates(data ?? {}) },
       source: archiveDefaultKeys.some(key => data?.[key] !== undefined) ? 'server' : 'default',
     }
   }

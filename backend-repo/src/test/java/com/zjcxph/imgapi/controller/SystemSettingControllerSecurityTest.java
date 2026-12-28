@@ -48,10 +48,12 @@ class SystemSettingControllerSecurityTest {
         var service = mock(SystemSettingService.class);
         org.mockito.Mockito.when(service.getAllSettings()).thenReturn(Map.of(
                 "archiveThumbnailSize", "220", "archivePreviewMode", "scroll",
+                "archiveLayoutMode", "wall", "archivePrintDoubleMargin", "8",
+                "archivePrintSingleOrientation", "invalid", "archivePrintFooter", "never",
                 "developerModeEnabled", "false", "archiveWatermarkEnabled", "true",
                 "patientIdCardRevealEnabled", "false", "systemName", "example"));
         assertThat(controller(service).getArchiveSettings().getData())
-                .containsOnlyKeys("archiveThumbnailSize", "archivePreviewMode");
+                .containsOnlyKeys("archiveThumbnailSize", "archivePreviewMode", "archiveLayoutMode", "archivePrintDoubleMargin");
     }
 
     @Test

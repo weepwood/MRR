@@ -3,11 +3,11 @@ import type { createWheelTurnGate, ReaderViewportSession } from '../utils/reader
 import type { ToolCommand } from './ReaderToolbarTool.vue'
 import { useEventListener } from '@vueuse/core'
 import { ElImageViewer } from 'element-plus'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { isLoadedImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
-import { READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { readingSettingsOpen, useReaderBehavior, writeReaderPreferences } from '../utils/reader-settings'
 import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
 import LongImageReader from './LongImageReader.vue'
 import PreviewViewerToolbar from './PreviewViewerToolbar.vue'
@@ -24,16 +24,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [], switch: [index: number], navigate: [delta: number] }>()
 const nativeViewer = ref<{ setActiveItem: (index: number) => void } | null>(null)
-// Whole-image preview is the safe default: geometry alone cannot determine
-// whether a scanned report should be read as a scrollable strip.
-const autoLong = ref(readReaderPreferences().autoLong)
+const { autoLong } = useReaderBehavior()
 const pageMode = ref<boolean | null>(null)
-function syncReaderPreferences(event: Event) {
-  const value = (event as CustomEvent<{ autoLong?: boolean }>).detail?.autoLong
-  if (value !== undefined) { autoLong.value = value; pageMode.value = null }
-}
-onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
-onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
+watch(autoLong, () => { pageMode.value = null })
 function toggleAutoLong() { writeReaderPreferences({ autoLong: !autoLong.value }) }
 const adjustmentsOpen = ref(false)
 const magnifier = ref(false)

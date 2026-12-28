@@ -47,7 +47,13 @@ function focusRecordNumber() {
   recordInput.value.focus()
   recordInput.value.select()
 }
-defineExpose({ focusRecordNumber })
+const shelfInput = ref<InputInstance>()
+const idCardInput = ref<InputInstance>()
+function focusField(field: 'bah' | 'sjh' | 'idCard') {
+  const target = { bah: recordInput, sjh: shelfInput, idCard: idCardInput }[field]
+  if (!props.disabled) { target.value?.focus() }
+}
+defineExpose({ focusRecordNumber, focusField })
 
 const showSearchCard = computed(() => shouldShowArchiveSearchCard(archiveAccessMode.value))
 const hintId = `archive-search-hint-${useId()}`
@@ -132,6 +138,7 @@ function onFieldBlur() {
               上架号<em v-if="sjhRequired">（必填）</em>
             </span>
             <el-input
+              ref="shelfInput"
               v-model="searchSjh"
               name="archive-sjh"
               class="archive-identifier-input"
@@ -156,6 +163,7 @@ function onFieldBlur() {
           <component :is="fieldTag" class="search-field">
             <span v-if="props.labelled" class="search-field__label">身份证号</span>
             <el-input
+              ref="idCardInput"
               v-model="searchIdCard"
               name="archive-id-card"
               class="archive-identifier-input"

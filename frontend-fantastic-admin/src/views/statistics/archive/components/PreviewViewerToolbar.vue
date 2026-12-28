@@ -6,7 +6,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Exp
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
-import { openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, useReaderBehavior, writeReaderPreferences } from '../utils/reader-settings'
 import { normalizeToolbarItems, splitToolbarItems, toolbarSpace } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 import ReaderToolbarTool from './ReaderToolbarTool.vue'
@@ -34,11 +34,10 @@ const props = defineProps<{
 const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [], fullscreen: [] }>()
 const defaults = readReaderPreferences()
 const configured = ref<ToolbarItemId[]>(defaults.items)
-const autoHide = ref(defaults.autoHide)
+const { autoHide } = useReaderBehavior()
 function syncReaderPreferences(event: Event) {
   const patch = (event as CustomEvent<Partial<typeof defaults>>).detail
   if (patch?.items) { configured.value = normalizeToolbarItems(patch.items) }
-  if (patch?.autoHide !== undefined) { autoHide.value = patch.autoHide }
 }
 onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
 onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))

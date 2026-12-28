@@ -5,8 +5,9 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { switchTiming } from '@/utils/motion-preference'
 import { useToolbarAutoHide } from '../composables/useToolbarAutoHide'
 import { INLINE_TOOLBAR_POSITION_KEY, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarGripSide, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
+import { preferenceKey } from '../utils/preference-key'
 import { focusReadingSurface } from '../utils/reader-focus'
-import { READER_PREFERENCES_CHANGED, readReaderPreferences, useToolbarAppearance } from '../utils/reader-settings'
+import { READER_PREFERENCES_CHANGED, readReaderPreferences, useReaderBehavior, useToolbarAppearance } from '../utils/reader-settings'
 
 const props = defineProps<{ inline?: boolean }>()
 const emit = defineEmits<{ collapse: [collapsed: boolean] }>()
@@ -16,7 +17,7 @@ const dragging = ref(false)
 const gripSide = ref<ToolbarGripSide>('left')
 const initial = readReaderPreferences()
 const preference = props.inline ? initial.inlineToolbar : initial.toolbar
-const autoHide = ref(initial.autoHide)
+const { autoHide } = useReaderBehavior()
 const collapsed = ref(autoHide.value || preference.collapsed)
 const direction = ref(initial.toolbar.direction)
 const { surfaceStyle } = useToolbarAppearance()
@@ -60,10 +61,12 @@ function onResize() {
 }
 function persist() {
   // 悬停展开只影响本次展示，拖动或换方向也不能保存临时收起状态。
-  const manualCollapse = !autoHide.value && collapsed.value
+  const manualCollapse = autoHide.value
+    ? (props.inline ? readReaderPreferences().inlineToolbar : readReaderPreferences().toolbar).collapsed
+    : collapsed.value
   try {
-    if (!saved && !manualCollapse && direction.value === 'horizontal') { localStorage.removeItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY) }
-    else { localStorage.setItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY, JSON.stringify({ position: saved, direction: direction.value, collapsed: manualCollapse })) }
+    if (!saved && !manualCollapse && direction.value === 'horizontal') { localStorage.removeItem(preferenceKey(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY)) }
+    else { localStorage.setItem(preferenceKey(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY), JSON.stringify({ position: saved, direction: direction.value, collapsed: manualCollapse })) }
   }
   catch { /* storage may be unavailable */ }
 }
@@ -147,8 +150,8 @@ function toggleDirection() {
     direction.value = direction.value === 'horizontal' ? 'vertical' : 'horizontal'
     const preferences = readReaderPreferences()
     try {
-      localStorage.setItem(TOOLBAR_POSITION_KEY, JSON.stringify({ ...preferences.toolbar, direction: direction.value }))
-      localStorage.setItem(INLINE_TOOLBAR_POSITION_KEY, JSON.stringify({ ...preferences.inlineToolbar, direction: direction.value }))
+      localStorage.setItem(preferenceKey(TOOLBAR_POSITION_KEY), JSON.stringify({ ...preferences.toolbar, direction: direction.value }))
+      localStorage.setItem(preferenceKey(INLINE_TOOLBAR_POSITION_KEY), JSON.stringify({ ...preferences.inlineToolbar, direction: direction.value }))
     }
     catch { /* storage unavailable */ }
   })
@@ -228,20 +231,23 @@ function keyboard(event: KeyboardEvent) {
   persist()
   layout()
 }
+watch(autoHide, (hide) => {
+  cancelMorph()
+  cancelAutoHide()
+  const current = readReaderPreferences()
+  collapsed.value = hide || (props.inline ? current.inlineToolbar : current.toolbar).collapsed
+  emit('collapse', collapsed.value)
+  if (collapsed.value && bar?.contains(document.activeElement)) {
+    void nextTick(() => expandButton.value?.focus({ preventScroll: true }))
+  }
+  bar?.classList.toggle('is-toolbar-collapsed', collapsed.value)
+  void nextTick(layout)
+})
 function syncReaderPreferences(event: Event) {
   const patch = (event as CustomEvent<Partial<typeof initial>>).detail
   const value = props.inline ? patch?.inlineToolbar : patch?.toolbar
-  if (!value && !patch?.toolbar && patch?.autoHide === undefined) { return }
+  if (!value && !patch?.toolbar) { return }
   cancelMorph()
-  if (patch.autoHide !== undefined) {
-    cancelAutoHide()
-    autoHide.value = patch.autoHide
-    collapsed.value = autoHide.value
-    emit('collapse', collapsed.value)
-    if (collapsed.value && bar?.contains(document.activeElement)) {
-      void nextTick(() => expandButton.value?.focus({ preventScroll: true }))
-    }
-  }
   if (value) {
     saved = value.position
     if (!autoHide.value) { collapsed.value = value.collapsed }

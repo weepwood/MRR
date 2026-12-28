@@ -1,5 +1,7 @@
 import type { ViewMode } from '../types'
+import type { LocalPrintLayout } from '@/utils/archive-print-template'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
+import { preferenceKey } from '../utils/preference-key'
 
 export const ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY = 'MRR-ADMIN:archive-local-preferences'
 
@@ -11,6 +13,10 @@ export type ArchiveWallArrangement = 'uniform' | 'adaptive'
 export type ArchiveWallDensity = 'compact' | 'comfortable' | 'spacious'
 
 export interface ArchiveLocalPreferences {
+  archivePrintLayout?: LocalPrintLayout
+  archiveSearchFocus?: 'bah' | 'sjh' | 'idCard'
+  archiveRecentCollapsed?: boolean
+  archiveCompactExport?: boolean
   archiveViewMode?: ViewMode
   archivePreviewMode?: ArchivePreviewMode
   archiveTypeDisplayMode?: ArchiveTypeDisplayMode
@@ -58,6 +64,10 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
   const wallCardWidth = Number(source.archiveWallCardWidth)
   const legacyAutoFit = typeof source.archiveAutoFit === 'boolean' ? source.archiveAutoFit : undefined
   return {
+    archivePrintLayout: source.archivePrintLayout === 'single' || source.archivePrintLayout === 'double' || source.archivePrintLayout === 'four' ? source.archivePrintLayout : undefined,
+    archiveSearchFocus: source.archiveSearchFocus === 'bah' || source.archiveSearchFocus === 'sjh' || source.archiveSearchFocus === 'idCard' ? source.archiveSearchFocus : undefined,
+    archiveRecentCollapsed: source.archiveRecentCollapsed === true || undefined,
+    archiveCompactExport: source.archiveCompactExport === true || undefined,
     archiveViewMode: source.archiveViewMode === 'thumb' || source.archiveViewMode === 'list' ? source.archiveViewMode : undefined,
     archivePreviewMode: source.archivePreviewMode === 'scroll' || source.archivePreviewMode === 'single'
       ? source.archivePreviewMode
@@ -111,7 +121,7 @@ function parsePreferences(value: unknown): ArchiveLocalPreferences {
 
 export function readArchiveLocalPreferences(): ArchiveLocalPreferences {
   try {
-    const raw = localStorage.getItem(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY)
+    const raw = localStorage.getItem(preferenceKey(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY))
     return raw ? parsePreferences(JSON.parse(raw)) : {}
   }
   catch {
@@ -121,7 +131,7 @@ export function readArchiveLocalPreferences(): ArchiveLocalPreferences {
 
 export function writeArchiveLocalPreferences(preferences: ArchiveLocalPreferences): void {
   try {
-    localStorage.setItem(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY, JSON.stringify(parsePreferences(preferences)))
+    localStorage.setItem(preferenceKey(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY), JSON.stringify(parsePreferences(preferences)))
   }
   catch {
     // 浏览器禁用本地存储时，仍可在本次打开期间调整显示方式。
@@ -130,7 +140,7 @@ export function writeArchiveLocalPreferences(preferences: ArchiveLocalPreference
 
 export function clearArchiveLocalPreferences(): void {
   try {
-    localStorage.removeItem(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY)
+    localStorage.removeItem(preferenceKey(ARCHIVE_LOCAL_PREFERENCES_STORAGE_KEY))
   }
   catch {
     // 忽略受限浏览器环境中的本地存储异常。
@@ -150,7 +160,7 @@ export function resolveArchiveDisplayPreferences(
     archivePreviewScale: preferences.archivePreviewScale ?? 100,
     archiveScrollbarMode: preferences.archiveScrollbarMode ?? 'hidden',
     archiveDepartmentColorsEnabled: preferences.archiveDepartmentColorsEnabled ?? false,
-    archiveLayoutMode: preferences.archiveLayoutMode ?? 'standard',
+    archiveLayoutMode: preferences.archiveLayoutMode ?? settings.archiveLayoutMode,
     archiveWallCardWidth: preferences.archiveWallCardWidth ?? 240,
     archiveWallArrangement: preferences.archiveWallArrangement ?? 'adaptive',
     archiveWallDensity: preferences.archiveWallDensity ?? 'comfortable',

@@ -50,6 +50,8 @@ export const workspacePages: ReviewPage[] = routes.map(([path, heading, destinat
 
 export const uiPages: ReviewPage[] = [
   ...workspacePages,
+  { key: 'print-settings', entry: '/settings?section=print', path: '/settings', heading: '系统设置' },
+  { key: 'archive-settings', entry: '/settings?section=archive', path: '/settings', heading: '系统设置' },
   { key: 'login', path: '/login', heading: 'MRR 病案文件管理系统', anonymous: true },
   { key: 'status', path: '/status', heading: '所有服务正常运行', anonymous: true },
   { key: 'idcard', path: '/idcard', heading: '病案图像查询' },

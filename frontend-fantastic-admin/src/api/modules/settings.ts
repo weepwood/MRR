@@ -6,8 +6,8 @@ export function getSystemSettings() {
   return getRequest<Record<string, string>>('/api/v1/settings').then(validateSettings)
 }
 
-export function getArchiveSettings() {
-  return getRequest<Record<string, string>>('/api/v1/settings/archive').then(validateSettings)
+export function getArchiveSettings(signal?: AbortSignal) {
+  return getRequest<Record<string, string>>('/api/v1/settings/archive', signal ? { signal, timeout: 1800, retry: false, skipGlobalError: true } : undefined).then(validateSettings)
 }
 
 function validateSettings(response: ApiResult<Record<string, string>>) {

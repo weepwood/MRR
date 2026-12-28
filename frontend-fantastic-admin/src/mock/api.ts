@@ -12,6 +12,7 @@ import { demoError, demoOk } from '../mock-support/response'
 import { registeredRuntimeSetting, runtimeSchema, validateRuntimeSetting } from '../mock-support/runtime-settings'
 import { calendarDay, demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
 import { createAdditionalMockUsers, createBaseMockUsers, filterMockUsers, orderMockUsers } from '../mock-support/users'
+import { defaultPrintTemplates, includePrintOriginals } from '../utils/archive-print-template'
 
 type QueryValue = string | string[] | undefined
 
@@ -59,6 +60,19 @@ let settings: Record<string, string> = {
   'oss.enabled': 'true',
   'oss.bucket': 'mrr-mock',
 }
+
+const archiveKeys = new Set([
+  ...Object.keys(defaultPrintTemplates),
+  'archiveLayoutMode',
+  'archiveFullscreenAutoLong',
+  'archiveToolbarAutoHide',
+  'archiveDefaultView',
+  'archivePreviewMode',
+  'archiveThumbnailSize',
+  'archivePreloadCount',
+  'archiveAutoFit',
+  'archiveRememberSelection',
+])
 
 function matchesSettings(expected: unknown, keys: string[]) {
   if (!expected || typeof expected !== 'object' || Array.isArray(expected) || !keys.length) { return false }
@@ -989,15 +1003,16 @@ export default defineFakeRoute([
     response: ({ body }) => {
       const { _expected, ...changes } = body ?? {}
       if (!Object.entries(changes).every(([key, value]) => validateRuntimeSetting(key, value))) { return demoError(400, '无效演示设置值') }
-      if (!matchesSettings(_expected, Object.keys(changes))) { return demoError(409, '设置已变化，请重新核对') }
+      const keys = new Set(Object.keys(changes))
+      includePrintOriginals(keys, changes.archivePrintTemplate)
+      if (!matchesSettings(_expected, [...keys])) { return demoError(409, '设置已变化，请重新核对') }
       settings = { ...settings, ...changes }
       return ok(null, '设置保存成功')
     },
   },
   {
     url: '/api/v1/settings/archive',
-    response: () => ok(Object.fromEntries(Object.entries(settings).filter(([key]) =>
-      ['archiveDefaultView', 'archivePreviewMode', 'archiveThumbnailSize', 'archivePreloadCount', 'archiveAutoFit', 'archiveRememberSelection'].includes(key)))),
+    response: () => ok(Object.fromEntries(Object.entries(settings).filter(([key]) => archiveKeys.has(key)))),
   },
   {
     url: '/api/v1/settings/ui',
@@ -1012,8 +1027,10 @@ export default defineFakeRoute([
     method: 'DELETE',
     response: ({ params, body }) => {
       const key = decodeURIComponent(String(params.key))
-      if (!matchesSettings(body?._expected, [key])) { return demoError(409, '设置已变化，请重新核对') }
-      if (!registeredRuntimeSetting(key)) { return demoError(400, '仅支持恢复已登记的演示运行参数') }
+      const keys = new Set([key])
+      includePrintOriginals(keys, defaultPrintTemplates.archivePrintTemplate)
+      if (!matchesSettings(body?._expected, [...keys])) { return demoError(409, '设置已变化，请重新核对') }
+      if (!archiveKeys.has(key) && !registeredRuntimeSetting(key)) { return demoError(400, '仅支持恢复已登记的演示参数') }
       delete settings[key]
       return ok(null, '演示参数已恢复默认')
     },
@@ -1028,7 +1045,9 @@ export default defineFakeRoute([
     response: ({ params, body }) => {
       const key = decodeURIComponent(String(params.key))
       const value = String(body.value ?? '')
-      if (!matchesSettings(body?._expected, [key])) { return demoError(409, '设置已变化，请重新核对') }
+      const keys = new Set([key])
+      includePrintOriginals(keys, value)
+      if (!matchesSettings(body?._expected, [...keys])) { return demoError(409, '设置已变化，请重新核对') }
       if (!validateRuntimeSetting(key, value)) { return demoError(400, '无效演示设置值') }
       settings[key] = value
       return ok(null, '设置保存成功')

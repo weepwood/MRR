@@ -179,7 +179,14 @@ test('全景按身份证切换后仍可核对本次关联住院，关闭弹窗�
 
 for (const useWall of [true, false]) {
   test(`外调有影像时保持原有范围，不开放换档、历史和打印 ${useWall ? '全景' : '单页'}`, async ({ page }) => {
-    if (useWall) { await wall(page) }
+    // 外调不沿用内部人员的布局，即使这台工作站已保存了相反的偏好。
+    await page.addInitScript((useWall) => {
+      const key = 'MRR-ADMIN:archive-local-preferences'
+      localStorage.setItem(key, JSON.stringify({ archiveLayoutMode: useWall ? 'standard' : 'wall' }))
+      if (useWall) {
+        localStorage.setItem(`${key}:external`, JSON.stringify({ archiveLayoutMode: 'wall' }))
+      }
+    }, useWall)
     const queries = await prepareReader(page)
     await page.route('**/api/v1/external/archive/context**', route => route.fulfill({ json: {
       code: 200,

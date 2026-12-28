@@ -6,6 +6,7 @@ import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.service.SystemSettingService;
 import com.zjcxph.imgapi.setting.RuntimeSettingStore;
 import com.zjcxph.imgapi.setting.SettingDefinition;
+import com.zjcxph.imgapi.setting.ArchiveDefaults;
 import com.zjcxph.imgapi.setting.SettingRegistry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -68,7 +69,7 @@ public class SystemSettingController {
             "classificationAutoApplyEnabled");
 
     private boolean managedKey(String key) {
-        return key != null && (FORM_KEYS.contains(key) || settingRegistry.find(key).isPresent());
+        return key != null && (FORM_KEYS.contains(key) || ArchiveDefaults.manages(key) || settingRegistry.find(key).isPresent());
     }
 
     private static final Logger logger = LoggerFactory.getLogger(SystemSettingController.class);
@@ -160,7 +161,7 @@ public class SystemSettingController {
     }
 
     /** 仅提供档案袋消费的展示默认值，避免要求普通阅片者读取整份管理配置。 */
-    @Operation(summary = "获取影像档案袋阅读默认值")
+    @Operation(summary = "获取影像档案袋阅读与打印默认值")
     @GetMapping("/settings/archive")
     @RequirePermissions("record:read")
     public Result<Map<String, String>> getArchiveSettings() {
@@ -170,6 +171,7 @@ public class SystemSettingController {
                 "archivePreloadCount", "archiveAutoFit", "archiveRememberSelection")) {
             if (stored.containsKey(key)) defaults.put(key, stored.get(key));
         }
+        ArchiveDefaults.addVisible(stored, defaults);
         return Result.success(defaults);
     }
 

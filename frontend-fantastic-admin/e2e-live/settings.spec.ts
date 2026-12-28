@@ -36,6 +36,14 @@ test('真实设置表单与另一个旧会话分别提交，冲突后核对并�
   const latest = (await (await request.get(endpoint, { headers })).json()).data
   expect(latest.systemShortName).toBe('Draft')
   expect(latest.archiveThumbnailSize).toBe('240')
+  await page.locator('.settings-nav-item').filter({ hasText: '打印与导出' }).click()
+  await page.locator('.print-section .el-segmented').first().getByText('A4 双图').click()
+  await page.getByRole('switch', { name: 'A4 双图页码' }).press('Space')
+  await page.locator('.settings-nav-item').filter({ hasText: '档案浏览' }).click()
+  await page.getByRole('switch', { name: '全屏自动长图' }).press('Space')
+  await page.getByRole('switch', { name: '工具栏自动隐藏' }).press('Space')
+  await submit()
+  await expect(page.locator('.section-save-summary')).toContainText('已与服务器同步')
   // A clean browser with record:read only must see the actual reading default.
   const viewer = await browser.newPage({ baseURL: new URL(page.url()).origin })
   try {
@@ -44,12 +52,20 @@ test('真实设置表单与另一个旧会话分别提交，冲突后核对并�
     const response = viewer.waitForResponse(r => r.url().endsWith('/api/v1/settings/archive'))
     await viewer.goto('/archive?bah=7654300')
     const projection = (await (await response).json()).data
-    expect(projection.archiveThumbnailSize).toBe('240')
+    expect(projection).toMatchObject({
+      archiveThumbnailSize: '240',
+      archivePrintTemplate: 'double',
+      archivePrintDoublePageNumbers: 'true',
+      archiveToolbarAutoHide: 'false',
+      archiveFullscreenAutoLong: 'true',
+    })
     expect(projection).not.toHaveProperty('systemShortName')
     await viewer.getByRole('button', { name: '更多显示设置' }).click()
     const panel = viewer.locator('.archive-reading-settings-dialog')
     await expect(panel.locator('.reading-source')).toContainText('全院设置')
     await expect(panel.getByRole('slider', { name: '缩略图宽度' })).toHaveAttribute('aria-valuenow', '240')
+    await expect(panel.getByRole('switch', { name: '自动隐藏工具栏' })).not.toBeChecked()
+    await expect(panel.getByRole('radio', { name: '自动长图阅读' })).toBeChecked()
   }
   finally { await viewer.close() }
   const restore = await request.delete(`${endpoint}/archiveThumbnailSize`, { headers, data: { _expected: { archiveThumbnailSize: '240' } } })
@@ -64,4 +80,8 @@ test('只读管理账号可以查看生效范围，不能修改或恢复普通�
   await expect(page.getByRole('textbox', { name: '系统名称', exact: true })).not.toBeEditable()
   await expect(page.getByRole('button', { name: '恢复默认', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: '保存设置', exact: true })).toBeDisabled()
+  await page.locator('.settings-nav-item').filter({ hasText: '打印与导出' }).click()
+  await expect(page.locator('.print-section svg[role=img]')).toHaveCount(2)
+  await expect(page.getByRole('switch', { name: 'A4 双图页码' })).toBeDisabled()
+  await expect(page.getByRole('spinbutton', { name: 'A4 单图页边距' })).toBeDisabled()
 })

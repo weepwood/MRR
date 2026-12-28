@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
 import { ref } from 'vue'
-import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES, ARCHIVE_PRINT_MAX_IMAGES } from '@/utils/archive-export-budget'
 import ImageDirectoryRoutingSettings from './ImageDirectoryRoutingSettings.vue'
 
 const settings = defineModel<EffectiveSystemSettings>({ required: true })
@@ -58,18 +57,21 @@ defineExpose({ routing })
         <div><strong data-settings-search-target="archive-selection" tabindex="-1">记住选择状态</strong><p>再次进入同一档案时恢复已选影像页。</p></div><el-switch v-model="settings.archiveRememberSelection" aria-label="记住选择状态" />
       </div>
     </div>
-    <div class="setting-group archive-guidance">
+    <div class="setting-group">
       <div class="group-heading">
         <strong data-settings-search-target="archive-tools" tabindex="-1">影像工具栏与阅读偏好</strong>
-        <p>在「影像档案袋 → 病案阅读设置」调整自动隐藏、按钮顺序、全景平铺与全屏长图。这些偏好仅保存在当前浏览器。</p>
+        <p>进入档案袋时应用全院默认值。在「病案阅读设置」可单独调整，按钮顺序、位置、查询焦点和导出提示仅保存在本机。</p>
       </div>
-      <div class="group-heading">
-        <strong data-settings-search-target="archive-print" tabindex="-1">打印预设与排版 PDF</strong>
-        <p>在打印预览中管理本机预设。每次打印最多 {{ ARCHIVE_PRINT_MAX_IMAGES }} 张，排版 PDF 最多 {{ ARCHIVE_LAYOUT_PDF_MAX_IMAGES }} 张，还需符合导出计划。阅读器的显示增强不会自动用于打印。</p>
+      <el-form-item label="阅片布局">
+        <el-segmented v-model="settings.archiveLayoutMode" :options="[{ label: '标准布局', value: 'standard' }, { label: '全景平铺', value: 'wall' }]" class="full-width image-source-select" />
+      </el-form-item>
+      <div class="switch-row">
+        <div><strong>全屏自动长图</strong><p>进入全屏时自动按宽度展开长图，关闭后默认显示整图。</p></div>
+        <el-switch v-model="settings.archiveFullscreenAutoLong" aria-label="全屏自动长图" />
       </div>
-      <div class="group-heading">
-        <strong data-settings-search-target="archive-export" tabindex="-1">ZIP 与 PDF 导出进度</strong>
-        <p>在档案袋左下角核对任务。进度中断时点「重新查询进度」查看原任务，避免重复创建。普通选中 PDF 按导出计划生成。</p>
+      <div class="switch-row">
+        <div><strong>工具栏自动隐藏</strong><p>默认收起，悬停时展开。保留手动收起状态。</p></div>
+        <el-switch v-model="settings.archiveToolbarAutoHide" aria-label="工具栏自动隐藏" />
       </div>
     </div>
   </section>
@@ -80,7 +82,6 @@ defineExpose({ routing })
 .switch-list { padding: var(--mrr-space-5); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-card); }
 .group-heading { margin-bottom: var(--mrr-space-4); }
 .image-source-select { max-width: 360px; }
-.archive-guidance .group-heading:last-child { margin-bottom: 0; }
 .image-source-hint { margin-top: var(--mrr-space-3); }
 .control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--mrr-space-4); }
 .full-width { width: 100%; }

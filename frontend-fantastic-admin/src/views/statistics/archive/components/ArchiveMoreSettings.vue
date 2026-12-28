@@ -2,6 +2,7 @@
 import type {
   ArchiveFitMode,
   ArchiveLayoutMode,
+  ArchiveLocalPreferences,
   ArchiveScrollbarMode,
   ArchiveTypeDisplayMode,
   ArchiveWallArrangement,
@@ -12,16 +13,17 @@ import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ReadingSettingsTab, ToolbarAppearance } from '../utils/reader-settings'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ArchivePreviewMode, SettingsSource } from '@/utils/system-settings'
-import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop } from 'lucide-vue-next'
+import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop, Printer } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
-import { DEFAULT_TOOLBAR_APPEARANCE, normalizeToolbarAppearance, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { DEFAULT_TOOLBAR_APPEARANCE, normalizeToolbarAppearance, readingSettingsOpen, readReaderPreferences, useReaderBehavior, writeReaderPreferences } from '../utils/reader-settings'
 import { normalizeToolbarItems } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 
 const props = defineProps<{
+  local: ArchiveLocalPreferences
   readingSource?: SettingsSource
   overriddenFields?: string
   viewMode: ViewMode
@@ -44,6 +46,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'localChange': [patch: ArchiveLocalPreferences]
   'followDefaults': []
   'update:viewMode': [mode: ViewMode]
   'update:previewMode': [mode: ArchivePreviewMode]
@@ -83,6 +86,7 @@ function updateWallShowMeta(value: unknown) {
 
 type Detail = 'toolbar' | 'shortcuts'
 const detail = ref<Detail | null>(null)
+const { autoHide, autoLong, hideOverride, longOverride, follow } = useReaderBehavior()
 const readerPrefs = ref(readReaderPreferences())
 const content = ref<HTMLElement | null>(null)
 const backButton = ref<HTMLButtonElement | null>(null)
@@ -156,13 +160,13 @@ function applyItems(items: ToolbarItemId[]) {
   backToOverview()
 }
 function resetCategory(tab: ReadingSettingsTab) {
-  if (tab === 'image') { updateAutoLong('whole') }
+  if (tab === 'image') { follow('autoLong') }
   if (tab === 'toolbar') {
-    readerPrefs.value.autoHide = true
+    follow('autoHide')
     readerPrefs.value.toolbar = { position: null, direction: 'horizontal', collapsed: false }
     readerPrefs.value.items = normalizeToolbarItems(null)
     readerPrefs.value.appearance = { ...DEFAULT_TOOLBAR_APPEARANCE }
-    writeReaderPreferences({ autoHide: true, toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
+    writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
   }
   emit('resetCategory', tab)
 }
@@ -228,7 +232,9 @@ const mouseGestures: { keys: string[], label: string }[] = [
             </header>
             <div class="settings-group">
               <div class="settings-row settings-row--stacked">
-                <span>工作区布局</span>
+                <span>工作区布局
+                  <el-button v-if="props.local.archiveLayoutMode" link type="primary" size="small" aria-label="布局跟随全院" @click="emit('localChange', { archiveLayoutMode: undefined })">跟随全院</el-button>
+                </span>
                 <el-radio-group class="settings-layout-cards" :model-value="props.layoutMode" aria-label="工作区布局" @update:model-value="emit('update:layoutMode', $event as ArchiveLayoutMode)">
                   <el-radio v-for="option in [{ value: 'standard', label: '标准浏览', description: '分类、缩略图与单页阅读' }, { value: 'wall', label: '全景平铺', description: '集中浏览多张影像' }] as const" :key="option.value" :value="option.value" class="settings-layout-card">
                     <MrrIllustration :variant="option.value" />
@@ -423,8 +429,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 单页及连续滚动设置适用于标准浏览布局。
               </p>
               <div class="settings-row settings-row--wide-choice">
-                <span>默认全屏阅读方式</span>
-                <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" @update:model-value="updateAutoLong">
+                <span>默认全屏阅读方式
+                  <el-button v-if="longOverride !== undefined" link type="primary" size="small" aria-label="全屏阅读跟随全院" @click="follow('autoLong')">跟随全院</el-button>
+                </span>
+                <el-radio-group class="reader-settings-radio" :model-value="autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" @update:model-value="updateAutoLong">
                   <el-radio value="whole">
                     整图预览
                   </el-radio>
@@ -434,7 +442,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 </el-radio-group>
               </div>
               <p class="settings-note settings-context-note">
-                {{ readerPrefs.autoLong ? '特殊比例影像自动进入长图滚动阅读。' : '优先显示完整影像，可按需切换长图阅读。' }}
+                {{ autoLong ? '特殊比例影像自动进入长图滚动阅读。' : '优先显示完整影像，可按需切换长图阅读。' }}
               </p>
             </div>
           </section>
@@ -448,8 +456,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
             </header>
             <div class="settings-group settings-group--navigation">
               <div class="settings-row">
-                <span>自动隐藏工具栏</span>
-                <el-switch :model-value="readerPrefs.autoHide" aria-label="自动隐藏工具栏" @update:model-value="updateAutoHide($event === true)" />
+                <span>自动隐藏工具栏
+                  <el-button v-if="hideOverride !== undefined" link type="primary" size="small" aria-label="工具栏自动隐藏跟随全院" @click="follow('autoHide')">跟随全院</el-button>
+                </span>
+                <el-switch :model-value="autoHide" aria-label="自动隐藏工具栏" @update:model-value="updateAutoHide($event === true)" />
               </div>
               <div class="settings-row">
                 <span>排列方向</span>
@@ -484,6 +494,46 @@ const mouseGestures: { keys: string[], label: string }[] = [
                 <span class="settings-entry-label">自定义工具栏</span>
                 <span class="settings-entry-meta">{{ readerPrefs.items.length }} 项常驻<ChevronRight :size="16" class="settings-entry-chevron" aria-hidden="true" /></span>
               </button>
+            </div>
+          </section>
+          <section v-if="props.selectionEnabled" class="settings-category" aria-label="查询与输出">
+            <header class="settings-category-header">
+              <Printer :size="17" aria-hidden="true" />
+              <h3>查询与输出</h3>
+              <el-button text size="small" aria-label="恢复查询与输出默认" @click="resetCategory('workflow')">
+                恢复默认
+              </el-button>
+            </header>
+            <div class="settings-group">
+              <div class="settings-row">
+                <span>初始打印排版</span>
+                <el-select class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.local.archivePrintLayout ?? 'follow'" aria-label="初始打印排版" @update:model-value="emit('localChange', { archivePrintLayout: $event === 'follow' ? undefined : $event })">
+                  <el-option label="跟随全院" value="follow" />
+                  <el-option label="本机 A4 单图" value="single" />
+                  <el-option label="本机 A4 双图" value="double" />
+                  <el-option label="本机 A4 四图" value="four" />
+                </el-select>
+              </div>
+              <p class="settings-note settings-context-note">
+                本机排版使用内置参数。已保存的打印预设可在预览中手动应用。
+              </p>
+              <div class="settings-row">
+                <span>空白页默认折叠最近查询</span>
+                <el-switch :model-value="!!props.local.archiveRecentCollapsed" aria-label="空白页默认折叠最近查询" @update:model-value="emit('localChange', { archiveRecentCollapsed: $event === true })" />
+              </div>
+              <div class="settings-row">
+                <span>空白页初始焦点</span>
+                <el-select class="mrr-single-select reader-settings-select" size="small" popper-class="reader-settings-select-popper" :model-value="props.local.archiveSearchFocus ?? 'none'" aria-label="空白页初始焦点" @update:model-value="emit('localChange', { archiveSearchFocus: $event === 'none' ? undefined : $event })">
+                  <el-option label="不自动聚焦" value="none" />
+                  <el-option label="病案号" value="bah" />
+                  <el-option label="上架号" value="sjh" />
+                  <el-option label="身份证号" value="idCard" />
+                </el-select>
+              </div>
+              <div class="settings-row">
+                <span>紧凑导出提示</span>
+                <el-switch :model-value="!!props.local.archiveCompactExport" aria-label="紧凑导出提示" @update:model-value="emit('localChange', { archiveCompactExport: $event === true })" />
+              </div>
             </div>
           </section>
           <section class="settings-category" aria-label="操作反馈">

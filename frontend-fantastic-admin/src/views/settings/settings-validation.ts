@@ -59,6 +59,10 @@ export function settingsValidationError(value: EffectiveSystemSettings): string 
     return '每日 IP 切换次数必须是 0 到 20 之间的整数'
   }
 
+  if ([value.archivePrintSingleMargin, value.archivePrintDoubleMargin].some(margin => !Number.isInteger(margin) || margin < 0 || margin > 50)) {
+    return '打印模板页边距必须是 0 到 50 之间的整数'
+  }
+
   const developerSources = splitDeveloperSources(value.developerModeAllowedSources)
   if (value.developerModeEnabled && developerSources.length === 0) {
     return '启用开发者模式前，至少配置一个允许访问的 IP 或网段'

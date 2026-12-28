@@ -1,4 +1,6 @@
 import type { SettingSchemaItem } from '@/api/modules/settings'
+import { defaultPrintTemplates, parsePrintTemplates } from '@/utils/archive-print-template'
+import { hasKey } from '@/utils/object'
 import { DIRECTORY_ROUTING_KEY, parseDirectoryRules } from '@/views/settings/components/image-directory-routing'
 
 const definitions = [
@@ -78,6 +80,11 @@ export function runtimeSchema(overrides: Record<string, string>) {
 
 export function validateRuntimeSetting(key: string, value: unknown) {
   if (typeof value !== 'string' || value.length > 65536 || ['__proto__', 'constructor', 'prototype'].includes(key)) { return false }
+  if (key === 'archiveLayoutMode') { return value === 'wall' || value === 'standard' }
+  if (key === 'archiveToolbarAutoHide' || key === 'archiveFullscreenAutoLong') { return value === 'true' || value === 'false' }
+  if (key.startsWith('archivePrint')) {
+    return hasKey(defaultPrintTemplates, key) && String(parsePrintTemplates({ [key]: value })[key as keyof typeof defaultPrintTemplates]) === value
+  }
   const item = items.find(item => item.key === key)
   if (!item || value === '') { return true }
   if (key === DIRECTORY_ROUTING_KEY) {

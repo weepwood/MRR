@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.mapper.SystemSettingMapper;
 import com.zjcxph.imgapi.service.DeveloperApiAccessService;
 import com.zjcxph.imgapi.service.DeveloperModeService;
 import com.zjcxph.imgapi.service.SystemSettingService;
+import com.zjcxph.imgapi.setting.ArchiveDefaults;
 import com.zjcxph.imgapi.setting.SettingRegistry;
 import com.zjcxph.imgapi.utils.AuthContext;
 import org.slf4j.Logger;
@@ -89,7 +90,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
             throw new BusinessException(400, "请指定一组修改或一个待恢复的设置");
         }
         Set<String> keys = deleteKey == null ? changes.keySet() : Set.of(deleteKey);
-        if (!expected.keySet().containsAll(keys) || RELATED_KEYS.stream()
+        if (!expected.keySet().containsAll(keys)
+                || ArchiveDefaults.missingOriginals(changes, deleteKey, expected.keySet())
+                || RELATED_KEYS.stream()
                 .anyMatch(group -> group.stream().anyMatch(keys::contains) && !expected.keySet().containsAll(group))) {
             throw new BusinessException(409, "设置缺少原值，请刷新页面后重新核对");
         }
@@ -150,6 +153,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         // 注册表驱动的校验：负责类型与安全值域，未注册的键不受约束（保持既有设置键行为）。
         for (Map.Entry<String, String> entry : settings.entrySet()) {
             settingRegistry.validate(entry.getKey(), entry.getValue());
+            ArchiveDefaults.validate(entry.getKey(), entry.getValue());
             if (ImageDirectoryRoutingRules.KEY.equals(entry.getKey())) {
                 var routing = ImageDirectoryRoutingRules.parse(entry.getValue());
                 if (!routing.inherited()) {

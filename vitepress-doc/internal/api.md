@@ -38,12 +38,24 @@ OpenAPI YAML：/v3/api-docs.yaml
 | 系统监控 | 数据库、连接池、运行指标 | `system:read` |
 | 数据质量 | 手动执行、批次和问题明细 | 摘要 system:read；异常样本 system:read + record:read；检查写入 system:manage；工单与人工决策 system:manage + record:manage |
 | 系统设置 | 读取、保存和删除运行时设置 | 读 `system:read`，写与删 `system:manage` |
-| 阅片默认值 | 影像列表、预览模式、缩略图宽度、首批渲染数量、小图缩放和记住选择 | `record:read`（`GET /api/v1/settings/archive`） |
+| 阅片与打印默认值 | 影像列表、预览模式、缩略图宽度、首批渲染数量、小图缩放、记住选择、工作区布局、全屏长图、工具栏自动隐藏和 A4 模板 | `record:read`（`GET /api/v1/settings/archive`） |
 | 界面外观设置 | 全局外观与导航外链 | 仅需登录（`GET /api/v1/settings/ui`） |
 | 文档会话 | 签发用户或内部文档 Cookie | 按目标文档校验 |
 | 公开状态 | 当前状态、每日可用率、异常区间 | 公开且脱敏 |
 
-阅片接口只返回上述六项中已配置的键，未配置的项使用内置默认值。它不会返回水印、身份证策略、目录规则或运维参数。另一个独立接口 `GET /api/v1/settings/ui` 只返回已配置的 `adminAppSettings`，不要求 `system:read`。前端仅为有管理权限的账号同步全局外观与外链。
+阅片接口只返回白名单内已配置的键，未配置的项使用内置默认值。它不会返回水印、身份证策略、目录规则或运维参数。另一个独立接口 `GET /api/v1/settings/ui` 只返回已配置的 `adminAppSettings`，不要求 `system:read`。前端仅为有管理权限的账号同步全局外观与外链。
+
+下表列出新增白名单。所有值以字符串传输。打印预览在每次跟随全院打开时读取一次，服务端校验取值，投影时过滤不合规的新字段。
+
+| 键 | 值与内置默认 |
+| --- | --- |
+| `archiveLayoutMode` | `standard`（默认）或 `wall` |
+| `archiveFullscreenAutoLong`、`archiveToolbarAutoHide` | `true` 或 `false`，分别默认关闭和开启 |
+| `archivePrintTemplate` | `single`（默认）或 `double` |
+| `archivePrintSingleOrientation`、`archivePrintDoubleOrientation` | `portrait` 或 `landscape`，分别默认纵向和横向 |
+| `archivePrintSingleMargin`、`archivePrintDoubleMargin` | 0 至 50 的十进制整数，默认 2 mm |
+| `archivePrintSingleAutoRotate`、`archivePrintDoubleAutoRotate` | `true`（默认）或 `false` |
+| `archivePrintSinglePageNumbers`、`archivePrintDoublePageNumbers` | `true` 或 `false`（默认） |
 
 ### 系统设置的条件写入
 
@@ -60,6 +72,8 @@ OpenAPI YAML：/v3/api-docs.yaml
 - `systemAdminContactEnabled`、`systemAdminPublicVisible`、`systemAdminPhone`、`systemAdminEmail`。
 - `developerModeEnabled`、`developerModeAllowedSources`、`developerModeApiAccessEnabled`。
 - `ocrEnabled`、`ocrProfile`。
+
+编辑或删除某套模板的任一排版参数，需核对该套全部四项和 `archivePrintTemplate`。切换默认模板时核对选择器和目标套的四项，删除选择器时核对单图。一次涉及多套时合并应核对的键。模板之外的阅读默认值仍独立核对。
 
 比较和写入在同一事务中完成。缺少原值或原值已变化时返回业务码 `409`，本批不落库。重新读取后核对差异，再确认保存。响应丢失时先查最新值，避免重复提交。
 

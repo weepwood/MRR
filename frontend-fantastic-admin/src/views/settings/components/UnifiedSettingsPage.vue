@@ -18,6 +18,7 @@ import DocumentationSettings from './DocumentationSettings.vue'
 import ExternalLinksSettings from './ExternalLinksSettings.vue'
 import LoginSupportSettings from './LoginSupportSettings.vue'
 import OcrClassificationSettings from './OcrClassificationSettings.vue'
+import PrintSettings from './PrintSettings.vue'
 import RuntimeSettings from './RuntimeSettings.vue'
 import SecuritySettings from './SecuritySettings.vue'
 import SettingsSearch from './SettingsSearch.vue'
@@ -117,7 +118,7 @@ const {
 
 const navGroups = [
   { title: '常规', keys: ['system', 'login-support', 'documentation', 'external-links'] },
-  { title: '业务与档案', keys: ['archive', 'ocr', 'department'] },
+  { title: '业务与档案', keys: ['archive', 'print', 'ocr', 'department'] },
   { title: '安全与运行', keys: ['security', 'runtime', 'developer'] },
   { title: '个性化', keys: ['appearance'] },
 ].map(group => ({ title: group.title, items: settingsNavItems.filter(item => group.keys.includes(item.key)) }))
@@ -126,6 +127,7 @@ const scopeHints: Partial<Record<SettingsSection, string>> = {
   'system': '登录页和工作区下次读取时使用新的系统标识。',
   'login-support': '登录页下次加载时更新。对外显示联系方式还需开启公开展示。',
   'documentation': '帮助中心下次读取时更新。留空表示未配置。',
+  'print': '全院默认排版在下次打开打印预览时生效。本机预设保持独立。',
   'archive': '阅读默认值可被本机偏好覆盖。目录路由单独保存。',
   'security': '全院策略，具体操作仍按账号权限校验。',
   'developer': '影响后续请求，仍受部署配置和来源限制。',
@@ -679,7 +681,7 @@ onUnmounted(() => {
                   <template #dropdown>
                     <el-dropdown-menu>
                       <el-dropdown-item command="all">
-                        恢复六个普通分区的默认值
+                        恢复全部普通分区的默认值
                       </el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
@@ -721,6 +723,7 @@ onUnmounted(() => {
               <LoginSupportSettings v-else-if="activeSection === 'login-support'" v-model="settings" />
               <DocumentationSettings v-else-if="activeSection === 'documentation'" v-model="settings" />
               <ArchiveSettings v-else-if="activeSection === 'archive'" ref="archiveRef" v-model="settings" />
+              <PrintSettings v-else-if="activeSection === 'print'" v-model="settings" />
               <SecuritySettings v-else-if="activeSection === 'security'" v-model="settings" />
               <DeveloperSettings v-else v-model="settings" />
             </el-form>

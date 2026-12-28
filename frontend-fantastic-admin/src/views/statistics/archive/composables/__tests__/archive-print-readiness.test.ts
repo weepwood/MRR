@@ -60,7 +60,9 @@ describe('print readiness and cleanup', () => {
     const pending = p.task.printSelected(p.images)
     const start = p.task.printPreparation.value
     expect(start).toEqual({ state: 'waiting', ready: 0, total: 5, index: 0 })
+    const schedule = vi.spyOn(globalThis, 'requestAnimationFrame')
     for (const i of [3, 0, 2]) { succeed(p.pages[i]) }
+    expect(schedule).toHaveBeenCalledOnce()
     expect(p.task.printPreparation.value).toBe(start)
     vi.advanceTimersToNextFrame()
     expect(p.task.printPreparation.value).toEqual({ state: 'waiting', ready: 3, total: 5, index: 1 })

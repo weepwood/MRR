@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { GalleryImage } from '../types'
+import { CircleMinus } from 'lucide-vue-next'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getTypeLabel } from '../constants'
 import { focusReadingSurface } from '../utils/reader-focus'
 
@@ -88,12 +90,14 @@ function onClosed() {
             <strong>{{ getTypeLabel(image.btype, showTypeCode) }}</strong>
             <span v-if="image.pages != null" class="review-page">P{{ image.pages }}</span>
             <span v-if="image === currentImage" class="review-current">当前</span>
-            <span v-else-if="selectedType !== 'all' && Number(image.btype) !== selectedType" class="other-type">其他分类</span>
+            <span v-else-if="selectedType !== 'all' && Number(image.btype) !== selectedType" class="sr-only">其他分类，定位后显示全部影像</span>
           </span>
         </button>
-        <el-button text size="small" class="remove-selection" :aria-label="`取消勾选原档第 ${position} 张`" @click="remove(image, index)">
-          取消勾选
-        </el-button>
+        <MrrTooltip content="取消勾选" placement="left" :enterable="false">
+          <button type="button" class="remove-selection" :aria-label="`取消勾选原档第 ${position} 张`" @click="remove(image, index)">
+            <CircleMinus :size="17" aria-hidden="true" />
+          </button>
+        </MrrTooltip>
       </li>
     </ol>
     <el-pagination v-if="rows.length > pageSize" v-model:current-page="page" size="small" layout="prev, pager, next" :pager-count="5" :page-size="pageSize" :total="rows.length" />
@@ -111,8 +115,7 @@ function onClosed() {
 }
 
 .review-count,
-.review-current,
-.other-type {
+.review-current {
   padding: 0 var(--mrr-space-2);
   font-size: var(--mrr-font-size-xs);
   font-weight: 600;
@@ -177,7 +180,8 @@ function onClosed() {
   border-radius: var(--mrr-radius-md);
 }
 
-.review-jump:focus-visible {
+.review-jump:focus-visible,
+.remove-selection:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: -2px;
 }
@@ -188,8 +192,7 @@ function onClosed() {
 }
 
 .review-position,
-.review-page,
-.review-items .remove-selection {
+.review-page {
   font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);
 }
@@ -215,12 +218,24 @@ function onClosed() {
   background: var(--mrr-card);
 }
 
-.other-type {
-  color: var(--mrr-tone-neutral-ink);
-  background: var(--mrr-tone-neutral-soft);
+.remove-selection {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--mrr-space-8);
+  height: var(--mrr-space-8);
+  padding: 0;
+  color: var(--mrr-muted-foreground);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mrr-control-radius);
+  transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
-.review-items .remove-selection:hover {
-  color: var(--mrr-foreground);
+.remove-selection:hover,
+.remove-selection:focus-visible {
+  color: var(--mrr-tone-primary-ink);
+  background: var(--mrr-card);
 }
 </style>

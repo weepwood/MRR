@@ -7,6 +7,45 @@ const identity = '[name=archive-id-card]'
 const field = '.patient-field--record-number'
 const download = '.archive-download-all'
 
+test('超长姓名和科室限制两行，可核对全文，切档后旧资料提示消失', async ({ page }) => {
+  await prepareReader(page)
+  const name = '合成姓名·阿依古丽·测试用例'.repeat(4)
+  const department = `多学科联合诊疗中心${'SYNTHETICDEPARTMENT'.repeat(4)}`
+  const longBah = firstBah.padStart(40, '0')
+  const admissionTime = '2026-12-28 20:35:19'
+  await page.route(`**/api/v1/search/patient/${firstBah}`, route => route.fulfill({
+    json: { code: 200, data: [{ bah: longBah, name, department, admissionTime }] },
+  }))
+  await page.goto(`/archive?bah=${firstBah}`)
+  const card = page.locator('.patient-card')
+  await expect(card.locator('.patient-field--name .field-value')).toHaveText(name)
+  for (const width of [1366, 768, 320]) {
+    await page.setViewportSize({ width, height: 768 })
+    expect(await card.locator('.field-value').evaluateAll(values => values.every(el =>
+      el.scrollWidth <= el.clientWidth + 1 && el.clientHeight <= 2 * Number.parseFloat(getComputedStyle(el).lineHeight) + 1))).toBe(true)
+    await expect(card.locator('.patient-field--admission-time .field-value')).toHaveText(admissionTime)
+    await expect(card.locator('.patient-field--record-number .field-value')).toHaveText(longBah)
+  }
+  const full = page.locator('.mrr-info-tip-content:visible')
+  await card.getByRole('button', { name: '查看完整姓名' }).focus()
+  await expect(full).toHaveText(name)
+  await page.keyboard.press('Escape')
+  await expect(full).toBeHidden()
+  await card.getByRole('button', { name: '查看完整病案号' }).focus()
+  await expect(full).toHaveText(longBah)
+  await card.getByRole('button', { name: '病案号', exact: true }).click()
+  await expect(full).toBeHidden()
+  await expect(card.getByRole('button', { name: '查看完整病案号' })).toHaveCount(0)
+  await card.getByRole('button', { name: '上架号', exact: true }).click()
+  await card.getByRole('button', { name: '查看完整科室' }).click()
+  await expect(full).toHaveText(department)
+  await page.locator(bah).fill(nextBah)
+  await page.locator(bah).press('Enter')
+  await expect(card.locator('.patient-field--record-number .field-value')).toHaveText(nextBah)
+  await expect(card.locator('.mrr-info-tip')).toHaveCount(0)
+  await expect(full).toHaveCount(0)
+})
+
 test('换号草稿不覆盖资料卡，恢复后仍在原页并保留选择', async ({ page }) => {
   const queries = await prepareReader(page)
   await page.goto(`/archive?bah=${firstBah}&page=3`)

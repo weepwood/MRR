@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ArchiveExportControl } from '../utils/export-presentation'
+import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { ChevronRight, FileText as Document, Download, Printer } from 'lucide-vue-next'
 import { computed } from 'vue'
@@ -21,6 +22,8 @@ const props = defineProps<{
   pdf: ArchiveExportControl
 }>()
 const emit = defineEmits<{ print: [], review: [], restore: [] }>()
+const narrow = useMediaQuery('(max-width: 720px)')
+const wideWall = computed(() => props.wall && !narrow.value)
 const active = computed(() => [props.whole, props.zip, props.pdf].filter(isExportActive))
 const selectionBusy = computed(() => active.value.some(item => item.requiresSelection))
 const printLabel = computed(() => `打印选中页面（${props.selectedCount}）`)
@@ -91,7 +94,7 @@ async function activate(item: ArchiveExportControl) {
       <span v-if="selectionBusy" role="status">修改选页将停止本次导出</span>
     </div>
     <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
-    <div v-if="internal" class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
+    <div v-if="internal" class="archive-selection-actions" :class="{ 'is-compact': !wideWall }" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
       <button
         type="button"
         class="selection-review-trigger"
@@ -106,23 +109,23 @@ async function activate(item: ArchiveExportControl) {
         <ChevronRight :size="14" aria-hidden="true" />
       </button>
       <el-button
-        :icon="wall || !zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
+        :icon="wideWall || !zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
         :aria-label="zipLabel" :title="zipLabel" @click="activate(zip)"
       >
-        {{ wall ? zipLabel : zip.busy ? 'ZIP' : zipShortLabel }}
+        {{ wideWall ? zipLabel : zip.busy ? 'ZIP' : zipShortLabel }}
       </el-button>
       <el-button
-        :icon="Printer" :loading="printing" :disabled="!selectedCount || blocked"
+        :icon="Printer" :auto-insert-space="false" :loading="printing" :disabled="!selectedCount || blocked"
         :aria-label="printLabel" :title="printLabel" @click="emit('print')"
       >
-        {{ wall ? printLabel : '打印' }}
+        {{ wideWall ? printLabel : '打印' }}
       </el-button>
       <el-button
         :type="resolveExportButtonType(pdf.job, '') || undefined"
-        :icon="wall || !pdf.job ? Document : undefined" :loading="pdf.busy" :disabled="unavailable(pdf)"
+        :icon="wideWall || !pdf.job ? Document : undefined" :loading="pdf.busy" :disabled="unavailable(pdf)"
         :aria-label="pdfLabel" :title="pdfLabel" @click="activate(pdf)"
       >
-        {{ wall ? pdfLabel : pdf.busy ? 'PDF' : pdfCompactLabel(pdf.job) }}
+        {{ wideWall ? pdfLabel : pdf.busy ? 'PDF' : pdfCompactLabel(pdf.job) }}
       </el-button>
     </div>
     <el-button
@@ -189,24 +192,19 @@ async function activate(item: ArchiveExportControl) {
   margin-top: auto;
 }
 
-/* flex 而非固定列：外部 / 兼容模式下按钮数量不同，余下按钮平分宽度。 */
 .archive-selection-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--mrr-space-2);
   align-items: center;
   min-width: 0;
 }
 
-.archive-bottom-actions .archive-selection-actions :deep(.el-button) {
+/* 保留计数与操作名称。取消、重新下载等较长文案放不下时，按钮整体换行。 */
+.archive-selection-actions.is-compact :deep(.el-button) {
   flex: 1 1 0;
+  min-width: max-content;
   padding-inline: var(--mrr-space-1);
-}
-
-.archive-selection-actions :deep(.el-button > span) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .archive-bottom-actions .archive-download-all {
@@ -227,10 +225,6 @@ async function activate(item: ArchiveExportControl) {
   align-items: center;
   min-width: 0;
   max-width: 100%;
-}
-
-.archive-wall-toolbar-actions .archive-selection-actions {
-  flex-wrap: wrap;
 }
 
 .export-progress {
@@ -279,8 +273,22 @@ async function activate(item: ArchiveExportControl) {
 }
 
 @media (max-width: 720px) {
-  .archive-wall-toolbar-actions {
+  .archive-wall-toolbar-actions,
+  .archive-wall-toolbar-actions .archive-selection-actions {
     flex-basis: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .archive-selection-actions {
+    --mrr-button-icon-gap: var(--mrr-space-1);
+
+    gap: var(--mrr-space-1);
+  }
+
+  .archive-wall-selected-count {
+    gap: 0;
+    padding-inline: var(--mrr-space-1);
   }
 }
 </style>

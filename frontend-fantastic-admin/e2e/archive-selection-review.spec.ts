@@ -18,7 +18,7 @@ test('筛选外选页可以定位和单独移除，清单保持原档顺序', as
   await selectTwoCategories(page)
   const actions = page.locator('.archive-bottom-actions')
   await expect(page.locator('.type-tabs input').first()).toHaveJSProperty('indeterminate', true)
-  await expect(actions).toContainText('另含其他分类 1 张')
+  await expect(actions).not.toContainText('另含其他分类')
   const open = page.getByRole('button', { name: '查看已选 2 张影像' })
   await open.click()
   const list = page.getByRole('dialog', { name: '已选影像' })
@@ -26,7 +26,7 @@ test('筛选外选页可以定位和单独移除，清单保持原档顺序', as
   await expect(jumps).toHaveCount(2)
   await expect(jumps.first()).toHaveAccessibleName('定位原档第 1 张')
   await expect(jumps.last()).toHaveAccessibleName('定位原档第 6 张')
-  await expect(jumps.last()).toContainText('其他分类')
+  await expect(jumps.last()).toHaveAccessibleDescription(/其他分类/)
   await jumps.first().click()
   await expect(list).toBeHidden()
   await expect(page.locator('.thumb-item')).toHaveCount(3)
@@ -36,19 +36,49 @@ test('筛选外选页可以定位和单独移除，清单保持原档顺序', as
   await expect(page.locator('.thumb-item.active .thumb-check')).toHaveAttribute('aria-checked', 'true')
   await open.click()
   // 两张影像的原始页码相同，只有刚刚定位的那张可以标为当前。
-  await expect(list.locator('[aria-current="true"]')).toHaveAccessibleName('定位原档第 6 张')
+  await expect(list.locator('button[aria-current="true"]')).toHaveAccessibleName('定位原档第 6 张')
   await jumps.first().hover()
   const separation = await list.getByRole('listitem').evaluateAll(([first, current]) =>
     current.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
   expect(separation, '悬停行和当前行之间应有留白').toBeGreaterThan(0)
-  await list.getByRole('button', { name: '取消勾选原档第 1 张' }).click()
+  const remove = list.getByRole('button', { name: '取消勾选原档第 1 张' })
+  await expect(remove).toHaveText('')
+  await expect(remove.locator('svg')).toBeVisible()
+  await remove.hover()
+  await expect(page.getByRole('tooltip', { name: '取消勾选', exact: true })).toBeVisible()
+  await remove.click()
   await expect(jumps).toHaveCount(1)
+  await expect(list.getByRole('button', { name: '取消勾选原档第 6 张' })).toBeFocused()
   await expect(jumps.first()).toHaveAttribute('aria-current', 'true')
   await page.keyboard.press('Escape')
   await expect(list).toBeHidden()
   await expect(actions).toContainText('已选 1 张')
   await page.locator('.preview-panel').press('Control+z')
   await expect(open).toBeEnabled()
+})
+
+test('四位数选页量切换分类后保留总数和打印限制，紧凑操作栏不裁切', async ({ page }) => {
+  await prepareReader(page, { count: 1000 })
+  await page.goto(`/archive?bah=${firstBah}`)
+  await page.locator('.type-tabs .el-checkbox').first().click()
+  // 切到三张的小分类，避免窄屏布局挂载整份目录。
+  await page.locator('button.type-tab:enabled').nth(1).click()
+  await expect(page.locator('.thumb-item')).toHaveCount(3)
+  const actions = page.locator('.archive-bottom-actions')
+  await expect(actions.locator('.archive-selection-notice')).toHaveText('每次最多打印 50 张')
+  const group = actions.locator('.archive-selection-actions')
+  for (const count of [1000, 999]) {
+    if (count === 999) { await page.locator('.thumb-check').first().click() }
+    await expect(group.locator('.archive-selection-count')).toHaveText(`已选 ${count} 张`)
+    for (const width of [1366, 320]) {
+      await page.setViewportSize({ width, height: 768 })
+      await expect.poll(() => group.evaluate((el) => {
+        const controls = [...el.querySelectorAll('button')]
+        return controls.length === 4 && [el, ...controls, ...el.querySelectorAll('button > span')]
+          .every(node => node.scrollWidth <= node.clientWidth + 1)
+      })).toBe(true)
+    }
+  }
 })
 
 test('重复原始页值使用选图序号消歧，排序与移除仅修改打印副本', async ({ page }) => {

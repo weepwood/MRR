@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { PatientInfo, PatientReadState } from '../types'
+import { useResizeObserver } from '@vueuse/core'
+import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
 
 defineOptions({ name: 'PatientCard' })
 
@@ -36,6 +38,21 @@ const fields = computed(() => [
   { key: 'admission-time', label: '入院时间', value: props.patient?.admissionTime || '-' },
 ])
 
+const fieldGrid = ref<HTMLElement>()
+const clipped = shallowRef<string[]>([])
+
+// 两行能容纳的中英文长度不同。只在资料或卡片尺寸变化时读取四个字段，提示按钮不占值列宽度。
+function checkClipping() {
+  if (!fieldGrid.value) { return }
+  const values = fieldGrid.value.querySelectorAll<HTMLElement>('.field-value')
+  clipped.value = Array.from(values)
+    .filter(el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)
+    .map(el => el.dataset.field!)
+}
+
+useResizeObserver(fieldGrid, checkClipping)
+watch(fields, checkClipping, { flush: 'post' })
+
 function toggleRecordNumber() {
   showShelfNumber.value = !showShelfNumber.value
 }
@@ -43,26 +60,33 @@ function toggleRecordNumber() {
 
 <template>
   <section v-if="props.patient || loading || stateMessage" v-loading="loading" class="patient-card">
-    <div v-if="props.patient || loading" class="patient-card-body">
+    <div v-if="props.patient || loading" ref="fieldGrid" class="patient-card-body">
       <div v-for="field in fields" :key="field.key" class="patient-field" :class="`patient-field--${field.key}`">
-        <button
-          v-if="field.switchable"
-          type="button"
-          class="field-label field-label--switchable"
-          :title="`点击切换为${showShelfNumber ? '病案号' : '上架号'}`"
-          @click="toggleRecordNumber"
-        >
-          {{ field.label }}
-          <FaIcon
-            name="i-lucide:repeat"
-            class="field-switch-icon"
-            :class="{ 'is-switched': showShelfNumber }"
+        <div class="field-heading">
+          <button
+            v-if="field.switchable"
+            type="button"
+            class="field-label field-label--switchable"
+            :title="`点击切换为${showShelfNumber ? '病案号' : '上架号'}`"
+            @click="toggleRecordNumber"
+          >
+            {{ field.label }}
+            <FaIcon
+              name="i-lucide:repeat"
+              class="field-switch-icon"
+              :class="{ 'is-switched': showShelfNumber }"
+            />
+          </button>
+          <span v-else class="field-label">{{ field.label }}</span>
+          <MrrInfoTip
+            v-if="clipped.includes(field.key)" :key="field.value"
+            :label="`查看完整${field.label}`" :content="field.value" placement="top"
           />
-        </button>
-        <span v-else class="field-label">{{ field.label }}</span>
+        </div>
         <span
           :key="field.switchable ? (showShelfNumber ? 'sjh' : 'bah') : field.key"
           class="field-value"
+          :data-field="field.key"
           :class="{ 'mrr-content-enter': field.switchable }"
           :title="field.value"
         >
@@ -78,6 +102,7 @@ function toggleRecordNumber() {
 
 <style scoped>
 .patient-card {
+  min-width: 0;
   padding: var(--mrr-space-3);
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
@@ -106,6 +131,14 @@ function toggleRecordNumber() {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.field-heading {
+  display: flex;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  height: 1.5em;
+  font-size: var(--mrr-font-size-xs);
 }
 
 .field-label {
@@ -155,8 +188,11 @@ function toggleRecordNumber() {
 }
 
 .field-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
+  -webkit-line-clamp: 2;
   font-size: var(--mrr-font-size-md);
   font-weight: 400;
   line-height: 1.5;
@@ -176,6 +212,7 @@ function toggleRecordNumber() {
 }
 
 .patient-field--admission-time .field-value {
+  font-size: var(--mrr-font-size-sm);
   font-variant-numeric: tabular-nums;
 }
 </style>

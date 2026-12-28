@@ -701,13 +701,6 @@ function selectType(value: number | 'all') {
 }
 
 const selectionReviewOpen = ref(false)
-const selectionNotice = computed(() => {
-  const otherCount = selectedType.value === 'all' ? 0 : selectedItems.value.filter(image => Number(image.btype) !== selectedType.value).length
-  return [
-    otherCount ? `另含其他分类 ${otherCount} 张` : '',
-    selectedCount.value > ARCHIVE_PRINT_MAX_IMAGES ? `每次最多打印 ${ARCHIVE_PRINT_MAX_IMAGES} 张` : '',
-  ].filter(Boolean).join(' · ')
-})
 
 function locateSelected(image: GalleryImage) {
   if (!canSelect.value || !isSelected(image)) { return }
@@ -885,7 +878,7 @@ watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.i
 const outputControls = computed(() => ({
   internal: showSelectionStatus.value,
   selectedCount: selectedCount.value,
-  selectionNotice: selectionNotice.value,
+  selectionNotice: selectedCount.value > ARCHIVE_PRINT_MAX_IMAGES ? `每次最多打印 ${ARCHIVE_PRINT_MAX_IMAGES} 张` : '',
   pending: pendingResult.value,
   changed: draftChanged.value,
   blocked: outputBlocked.value,

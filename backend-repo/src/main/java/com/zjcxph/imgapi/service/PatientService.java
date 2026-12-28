@@ -67,6 +67,8 @@ public class PatientService {
 
     @Transactional
     public Patient update(Integer id, PatientUpdateRequest request) {
+        // 与导入按相同顺序取锁。等待其他写事务提交后再检查权限、版本和登记冲突。
+        searchMapper.lockPatientRegistrations();
         medicalAccess.requireCurrentWrite("record:edit");
         if (id == null || id <= 0) {
             throw new IllegalArgumentException("患者 ID 无效");
@@ -109,7 +111,11 @@ public class PatientService {
         patient.setBingqu(normalizeText(request.getBingqu()));
         patient.setChuangwei(normalizeText(request.getChuangwei()));
 
-        if (searchMapper.existsDuplicatePatient(patient)) {
+        var conflict = searchMapper.patientRegistrationConflict(patient);
+        if (conflict == SearchMapper.RegistrationConflict.MISSING_SHELF) {
+            throw new IllegalArgumentException("相同登记信息一方缺少上架号，可能重复，请核实来源");
+        }
+        if (conflict == SearchMapper.RegistrationConflict.DUPLICATE) {
             throw new IllegalArgumentException("保存后将与现有患者记录完全重复，请核对后再修改");
         }
 

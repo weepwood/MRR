@@ -301,3 +301,28 @@ test('扫描导入保留已有分类并在类型冲突时退回整批', async ({
   expect(exported.status()).toBe(200)
   expect((await exported.text()).trim().split(/\r?\n/).slice(1)).toEqual([`${key},5,10`])
 })
+
+test('同次登记的两个上架号可并存，编辑清空一个被拒且保留原记录', async ({ page, request }) => {
+  const token = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${token}` }
+  const bah = '10073111'
+  const row = `${bah},Synthetic,,,,,,,`
+  const file = {
+    name: 'registration.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh\n${row}411\n${row}412\n`),
+  }
+  const imported = await request.post(`${apiPrefix}/api/v1/data-exchange/patients/import?dryRun=false`, { headers, multipart: { file } })
+  expect((await imported.json()).data.insertedRows).toBe(2)
+  const url = `${apiPrefix}/api/v1/patients`
+  const query = async () => {
+    const response = await request.post(`${url}/query`, { headers, data: { page: 1, size: 10, keyword: bah } })
+    return (await response.json()).data.list
+  }
+  const original = await query()
+  expect(original).toHaveLength(2)
+  const { id, editVersion } = original[0]
+  const edit = await request.put(`${url}/${id}`, { headers, data: { bah, name: 'Synthetic', sjh: '', expectedVersion: editVersion } })
+  expect((await edit.json()).message).toContain('缺少上架号')
+  expect(await query()).toEqual(original)
+})

@@ -2,7 +2,7 @@
 import type { ArchiveDepartmentTheme, ArchiveDepartmentThemeHistory } from '@/utils/archive-department-theme'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { getSystemSettings, setSetting } from '@/api/modules/settings'
 import { getDepartments } from '@/api/modules/statistics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -77,6 +77,12 @@ const isDirty = computed(() => {
 })
 const needsReload = computed(() => loaded.value && original.value === undefined)
 const canSave = computed(() => !controlsDisabled.value && !needsReload.value && isDirty.value)
+watch(isDirty, (dirty) => {
+  // 手动撤回草稿后清理可重试的错误。原值已经失效时仍须显式重新读取。
+  if (dirty || needsReload.value || syncState.value !== 'save-failed') { return }
+  syncState.value = original.value === null ? 'local' : 'server'
+  feedback.value = ''
+})
 const statusLabel = computed(() => {
   if (!loaded.value || loading.value) { return '正在读取科室配色' }
   if (saving.value) { return '正在保存科室配色' }
@@ -179,10 +185,6 @@ function normalizedRows() {
   })))
 }
 
-function refreshHistory() {
-  history.value = loadArchiveDepartmentThemeHistoryFromLocal()
-}
-
 function formatHistoryTime(value: string) {
   return dayjs(value).format('YYYY-MM-DD HH:mm')
 }
@@ -199,13 +201,13 @@ async function readServerThemes() {
   return response.data?.[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY] ?? null
 }
 
-function applyThemes(themes: ArchiveDepartmentTheme[], source: string | null | undefined) {
+function applyThemes(themes: ArchiveDepartmentTheme[], source: string | null | undefined, nextHistory = loadArchiveDepartmentThemeHistoryFromLocal()) {
   original.value = source
   persistedThemes.value = themes
   setRows(themes)
   syncState.value = source == null ? 'local' : 'server'
   if (source != null) { saveArchiveDepartmentThemesToLocal(themes) }
-  refreshHistory()
+  history.value = nextHistory
   loaded.value = true
 }
 
@@ -307,8 +309,8 @@ async function saveThemes() {
       requireReload('当前编辑权限已变更，请重新读取配色核对结果。')
       return false
     }
-    addArchiveDepartmentThemeHistoryToLocal(persistedThemes.value)
-    applyThemes(themes, snapshot)
+    const nextHistory = addArchiveDepartmentThemeHistoryToLocal(persistedThemes.value)
+    applyThemes(themes, snapshot, nextHistory)
     feedback.value = ''
     ElMessage.success('科室档案袋配色已保存到服务器')
     return true

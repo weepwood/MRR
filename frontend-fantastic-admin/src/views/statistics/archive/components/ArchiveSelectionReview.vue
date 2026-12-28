@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { GalleryImage } from '../types'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { getTypeLabel } from '../constants'
 import { focusReadingSurface } from '../utils/reader-focus'
 
 const props = defineProps<{
   images: GalleryImage[]
+  currentImage: GalleryImage | null
   isSelected: (image: GalleryImage) => boolean
   selectedType: number | 'all'
   showTypeCode: boolean
@@ -15,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{ jump: [image: GalleryImage], remove: [image: GalleryImage] }>()
 const open = defineModel<boolean>({ required: true })
 const list = ref<HTMLElement>()
+const detailId = useId()
 const page = ref(1)
 const pageSize = 20
 const rows = computed(() => props.images
@@ -60,19 +62,34 @@ function onClosed() {
 
 <template>
   <MrrDialog v-model="open" title="已选影像" width="min(480px, 94vw)" :footer="false" @closed="onClosed">
-    <p class="review-summary" role="status">
-      共 {{ rows.length }} 张，按原档顺序排列。点击定位，跨分类时显示全部。
+    <template #header>
+      <div class="review-heading">
+        <h2 class="mrr-overlay-title">
+          已选影像
+        </h2>
+        <span class="review-count" role="status">{{ rows.length }} 张</span>
+      </div>
+    </template>
+    <p class="review-summary">
+      按原档顺序排列，点击条目定位<span v-if="selectedType !== 'all'">。跨分类定位时显示全部影像</span>
     </p>
-    <p v-if="exportRunning" class="review-summary" role="status">
+    <p v-if="exportRunning" class="review-summary review-warning" role="status">
       修改选页将停止本次导出
     </p>
     <ol ref="list" class="review-items archive-scroll-region" :start="(page - 1) * pageSize + 1">
-      <li v-for="({ image, position }, index) in visible" :key="position">
-        <button type="button" class="review-jump" :aria-label="`定位原档第 ${position} 张`" @click="locate(image)">
-          <strong>第 {{ position }} 张</strong>
-          <span v-if="image.pages != null">P{{ image.pages }}</span>
-          <span>{{ getTypeLabel(image.btype, showTypeCode) }}</span>
-          <span v-if="selectedType !== 'all' && Number(image.btype) !== selectedType" class="other-type">其他分类</span>
+      <li v-for="({ image, position }, index) in visible" :key="position" :class="{ 'is-current': image === currentImage }">
+        <button
+          type="button" class="review-jump" :aria-label="`定位原档第 ${position} 张`"
+          :aria-current="image === currentImage ? 'true' : undefined"
+          :aria-describedby="`${detailId}-${position}`" @click="locate(image)"
+        >
+          <span class="review-position">第 {{ position }} 张</span>
+          <span :id="`${detailId}-${position}`" class="review-detail">
+            <strong>{{ getTypeLabel(image.btype, showTypeCode) }}</strong>
+            <span v-if="image.pages != null" class="review-page">P{{ image.pages }}</span>
+            <span v-if="image === currentImage" class="review-current">当前</span>
+            <span v-else-if="selectedType !== 'all' && Number(image.btype) !== selectedType" class="other-type">其他分类</span>
+          </span>
         </button>
         <el-button text size="small" class="remove-selection" :aria-label="`取消勾选原档第 ${position} 张`" @click="remove(image, index)">
           取消勾选
@@ -84,57 +101,126 @@ function onClosed() {
 </template>
 
 <style scoped>
+.review-heading,
+.review-items li,
+.review-jump,
+.review-detail {
+  display: flex;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+.review-count,
+.review-current,
+.other-type {
+  padding: 0 var(--mrr-space-2);
+  font-size: var(--mrr-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--mrr-space-5);
+  color: var(--mrr-tone-primary-ink);
+  white-space: nowrap;
+  background: var(--mrr-tone-primary-soft);
+  border-radius: var(--mrr-radius-sm);
+}
+
 .review-summary {
   margin: 0 0 var(--mrr-space-2);
   font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);
 }
 
+.review-warning {
+  color: var(--mrr-tone-warning-ink);
+}
+
 .review-items {
-  max-height: min(52vh, 440px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mrr-space-2);
+  max-height: min(58vh, 440px);
   padding: 0;
-  margin: 0 0 var(--mrr-space-2);
+  margin: 0;
   overflow-y: auto;
   list-style: none;
 }
 
-.review-items li,
-.review-jump {
-  display: flex;
-  gap: var(--mrr-space-2);
-  align-items: center;
+.review-items + .el-pagination {
+  margin-top: var(--mrr-space-3);
 }
 
 .review-items li {
-  border-bottom: 1px solid var(--divider);
+  padding-right: var(--mrr-space-1);
+  border-radius: var(--mrr-radius-md);
+}
+
+.review-items li:hover {
+  background: var(--mrr-muted);
+}
+
+.review-items li.is-current {
+  background: var(--mrr-tone-primary-soft);
 }
 
 .review-jump {
   flex: 1;
-  flex-wrap: wrap;
   min-width: 0;
-  padding: var(--mrr-space-3) var(--mrr-space-1);
+  min-height: 44px;
+  padding: var(--mrr-space-2) 0 var(--mrr-space-2) var(--mrr-space-3);
   font-size: var(--mrr-font-size-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  text-align: left;
   cursor: pointer;
   background: transparent;
   border: 0;
   border-radius: var(--mrr-radius-md);
 }
 
-.review-jump:hover,
 .review-jump:focus-visible {
+  outline: 2px solid var(--mrr-ring);
   outline-offset: -2px;
-  background: var(--surface-muted);
 }
 
-.review-jump strong {
-  color: var(--el-color-primary);
+.review-jump:hover strong,
+.is-current .review-position {
+  color: var(--mrr-tone-primary-ink);
+}
+
+.review-position,
+.review-page,
+.review-items .remove-selection {
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
+}
+
+.review-position {
+  flex: none;
+  min-width: 5em;
+  white-space: nowrap;
+}
+
+.review-detail {
+  flex-wrap: wrap;
+  row-gap: var(--mrr-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-detail strong {
+  font-weight: 600;
+}
+
+.review-current {
+  background: var(--mrr-card);
 }
 
 .other-type {
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-secondary);
+  color: var(--mrr-tone-neutral-ink);
+  background: var(--mrr-tone-neutral-soft);
+}
+
+.review-items .remove-selection:hover {
+  color: var(--mrr-foreground);
 }
 </style>

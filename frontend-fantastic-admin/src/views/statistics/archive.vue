@@ -1144,6 +1144,7 @@ onUnmounted(() => {
       v-model="selectionReviewOpen"
       :export-running="isSelectionExportBusy()"
       :images="images"
+      :current-image="currentImage"
       :is-selected="isSelected"
       :selected-type="selectedType"
       :show-type-code="archiveDisplaySettings.archiveShowTypeCode"

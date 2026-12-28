@@ -541,7 +541,12 @@ watch(() => props.previewList, (urls) => {
   height: auto;
   margin: 0 auto;
   background: var(--el-bg-color);
-  box-shadow: var(--mrr-shadow-xs);
+}
+
+/* 单页与连续阅读共用纸张外沿，不占用视口或改变原图尺寸。 */
+.preview-panel :deep(.preview-image.is-loaded) {
+  outline: 1px solid var(--mrr-border-strong);
+  box-shadow: var(--mrr-shadow-sm);
 }
 
 /* 滚动模式：每页图片按容器最大宽度显示（乘以缩放设置），高度随比例自适应——不裁切不变形 */

@@ -2,7 +2,7 @@
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, ListFilter, Maximize, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Expand, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { openReadingSettings, READER_PREFERENCES_CHANGED, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
@@ -252,7 +252,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
     </div>
     <span v-if="props.inline" class="reader-inline-scale" title="当前影像缩放比例">{{ props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—' }}</span>
     <button v-if="props.inline" type="button" class="viewer-action" title="全屏预览" aria-label="全屏" :disabled="!props.ready" @click="emit('fullscreen')" @keydown.space.stop @keydown.enter.stop>
-      <Maximize :size="18" />
+      <Expand :size="18" aria-hidden="true" />
     </button>
     <button ref="moreButton" type="button" class="viewer-action reader-more-trigger" title="更多工具" aria-label="更多工具" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen" @keydown.space.stop @keydown.enter.stop @keydown.esc="escapeMore">
       <Ellipsis :size="20" />
@@ -398,6 +398,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 }
 
 .reader-inline-scale {
+  position: relative;
   flex: none;
   width: 44px;
   font-size: var(--mrr-font-size-xs);
@@ -406,9 +407,28 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   text-align: center;
 }
 
+.reader-inline-scale::before {
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  width: 1px;
+  height: var(--mrr-space-4);
+  content: "";
+  background: var(--mrr-border-strong);
+  transform: translateY(-50%);
+}
+
 .reader-unified-tools--vertical .reader-inline-scale {
   width: 32px;
   font-size: 10px;
+}
+
+.reader-unified-tools--vertical .reader-inline-scale::before {
+  top: -2px;
+  left: 50%;
+  width: var(--mrr-space-4);
+  height: 1px;
+  transform: translateX(-50%);
 }
 
 .reader-more-trigger {

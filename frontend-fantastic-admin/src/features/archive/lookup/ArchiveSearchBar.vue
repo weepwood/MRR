@@ -260,13 +260,34 @@ function onFieldBlur() {
   gap: 8px;
 }
 
-/* 查询按钮收窄左右内边距，把侧栏里最紧的十几像素让给 18 位身份证号。 */
+/* 嵌入式表单沿用宿主的按钮宽度。 */
 .id-card-search-fields :deep(.el-button) {
   padding-right: 6px;
   padding-left: 6px;
 }
 
-/* 完整空态表单使用正常主操作宽度；已查询的窄侧栏和首页嵌入卡片保持原布局。 */
+/* 阅读侧栏为 18 位号码、位数提示和清除键至少预留 212px。空间不足时两者各占一行。 */
+.search-card:not(.is-labelled) .id-card-search-fields {
+  --query-width: 72px;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+}
+
+.search-card:not(.is-labelled) .id-card-search-fields .el-input {
+  flex: 1 1 max(212px, 100% - var(--query-width) - var(--mrr-space-2));
+  min-width: 0;
+}
+
+.search-card:not(.is-labelled) .id-card-search-fields :deep(.el-button) {
+  flex: 1 0 var(--query-width);
+}
+
+.search-card:not(.is-labelled) .id-card-search-fields :deep(.el-input__inner) {
+  letter-spacing: 0.02em;
+}
+
 .is-labelled:not(.is-embedded) .id-card-search-fields :deep(.el-button) {
   min-width: 96px;
   padding-right: var(--mrr-space-3);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
-import { Check, Fullscreen, Image, Printer, RotateCcw, RotateCw, Scan, ScanSearch, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-vue-next'
+import { Check, Fullscreen as FitWindow, Image, Printer, RotateCcw, RotateCw, Scaling, ScanSearch, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { toolbarItemSize } from '../utils/toolbar-registry'
 
@@ -31,7 +31,10 @@ const commands = computed<{ id: ToolCommand, label: string, icon: Component, dis
       { id: 'zoomOut' as const, label: props.inline ? '缩小影像' : '缩小', icon: ZoomOut, disabled: props.inline && (!props.ready || !props.canZoomOut) },
       { id: 'zoomIn' as const, label: props.inline ? '放大影像' : '放大', icon: ZoomIn, disabled: props.inline && (!props.ready || !props.canZoomIn) },
     ]
-    case 'fit': return [{ id: 'fit' as const, label: props.inline || props.original ? '适应窗口' : '按原始尺寸查看', icon: props.inline || props.original ? Scan : Fullscreen, disabled: props.inline && !props.ready }]
+    case 'fit': {
+      const fit = props.inline || props.original
+      return [{ id: 'fit' as const, label: fit ? '适应窗口' : '按原始尺寸查看', icon: fit ? FitWindow : Scaling, disabled: props.inline && !props.ready }]
+    }
     case 'printPage': return [{ id: 'printPage' as const, label: '打印本页', icon: Printer, disabled: !props.ready || props.pagePrint !== 'enabled' }]
     case 'rotate': return [
       { id: 'anticlockwise' as const, label: props.inline ? '向左旋转（全屏可用）' : '向左旋转', icon: RotateCcw, disabled: props.longMode || props.inline },

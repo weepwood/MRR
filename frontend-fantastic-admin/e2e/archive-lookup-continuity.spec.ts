@@ -23,7 +23,10 @@ test('换号草稿不覆盖资料卡，恢复后仍在原页并保留选择', as
   for (const button of await outputs.all()) {
     await expect(button).toBeDisabled()
   }
-  await page.getByRole('button', { name: '恢复条件' }).click()
+  const notice = page.locator('.archive-lookup-notice')
+  await expect(notice.getByRole('status')).toContainText('仍显示上次结果')
+  await notice.getByRole('button', { name: '恢复条件' }).press('Enter')
+  await expect(notice).toBeHidden()
   await expect(page.locator(bah)).toHaveValue(firstBah)
   await expect(page.locator(sjh)).toHaveValue('')
   await expect(page.locator('.thumb-item.active .thumb-check')).toHaveAttribute('aria-checked', 'true')

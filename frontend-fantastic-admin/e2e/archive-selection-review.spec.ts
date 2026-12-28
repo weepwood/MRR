@@ -26,6 +26,7 @@ test('筛选外选页可以定位和单独移除，清单保持原档顺序', as
   await expect(jumps).toHaveCount(2)
   await expect(jumps.first()).toHaveAccessibleName('定位原档第 1 张')
   await expect(jumps.last()).toHaveAccessibleName('定位原档第 6 张')
+  await expect(jumps.last()).toContainText('其他分类')
   await jumps.first().click()
   await expect(list).toBeHidden()
   await expect(page.locator('.thumb-item')).toHaveCount(3)
@@ -34,8 +35,15 @@ test('筛选外选页可以定位和单独移除，清单保持原档顺序', as
   await expect(page.locator('.archive-image-position')).toHaveText('6 / 6 张')
   await expect(page.locator('.thumb-item.active .thumb-check')).toHaveAttribute('aria-checked', 'true')
   await open.click()
+  // 两张影像的原始页码相同，只有刚刚定位的那张可以标为当前。
+  await expect(list.locator('[aria-current="true"]')).toHaveAccessibleName('定位原档第 6 张')
+  await jumps.first().hover()
+  const separation = await list.getByRole('listitem').evaluateAll(([first, current]) =>
+    current.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
+  expect(separation, '悬停行和当前行之间应有留白').toBeGreaterThan(0)
   await list.getByRole('button', { name: '取消勾选原档第 1 张' }).click()
   await expect(jumps).toHaveCount(1)
+  await expect(jumps.first()).toHaveAttribute('aria-current', 'true')
   await page.keyboard.press('Escape')
   await expect(list).toBeHidden()
   await expect(actions).toContainText('已选 1 张')

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ArchiveExportControl } from '../utils/export-presentation'
 import { ElMessage } from 'element-plus'
-import { FileText as Document, Download, Printer } from 'lucide-vue-next'
+import { ChevronRight, FileText as Document, Download, Printer } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { archiveDownloadLabel, exportProgress, isExportActive, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from '../utils/export-presentation'
@@ -94,13 +94,16 @@ async function activate(item: ArchiveExportControl) {
     <div v-if="internal" class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
       <button
         type="button"
-        :class="[wall ? 'archive-wall-selected-count' : 'archive-selection-count', { 'is-empty': !selectedCount }]"
+        class="selection-review-trigger"
+        :class="wall ? 'archive-wall-selected-count' : 'archive-selection-count'"
         aria-live="polite"
+        aria-haspopup="dialog"
         :disabled="!selectedCount || pending"
         :aria-label="`查看已选 ${selectedCount} 张影像`"
         @click="emit('review')"
       >
-        已选 <b>{{ selectedCount }}</b> 张
+        <span>已选 <b>{{ selectedCount }}</b> 张</span>
+        <ChevronRight :size="14" aria-hidden="true" />
       </button>
       <el-button
         :icon="wall || !zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
@@ -139,17 +142,43 @@ async function activate(item: ArchiveExportControl) {
   color: var(--text-primary);
 }
 
-.archive-selection-count,
-.archive-wall-selected-count {
+.selection-review-trigger {
+  display: inline-flex;
   flex: none;
-  padding: var(--mrr-space-1) 0;
+  gap: var(--mrr-space-1);
+  align-items: center;
+  justify-content: center;
+  min-height: var(--mrr-control-height);
+  padding-inline: var(--mrr-space-2) var(--mrr-space-1);
   font-size: var(--mrr-font-size-xs);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  color: var(--mrr-tone-primary-ink);
   white-space: nowrap;
-  background: transparent;
-  border: 0;
-  border-radius: var(--mrr-radius-sm);
+  cursor: pointer;
+  background: var(--mrr-tone-primary-soft);
+  border: 1px solid var(--mrr-tone-primary-border);
+  border-radius: var(--mrr-control-radius);
+}
+
+.selection-review-trigger b {
+  font-size: var(--mrr-font-size-sm);
+}
+
+.selection-review-trigger:enabled:hover {
+  border-color: currentcolor;
+}
+
+.selection-review-trigger:focus-visible {
+  outline: 2px solid var(--mrr-ring);
+  outline-offset: -2px;
+}
+
+.selection-review-trigger:disabled {
+  color: var(--mrr-muted-foreground);
+  cursor: default;
+  background: var(--mrr-control-bg-disabled);
+  border-color: var(--mrr-border);
 }
 
 .archive-bottom-actions {
@@ -178,25 +207,6 @@ async function activate(item: ArchiveExportControl) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.archive-selection-count:enabled,
-.archive-wall-selected-count:enabled {
-  color: var(--el-color-primary);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.archive-selection-count b {
-  font-family: var(--mrr-font-mono);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--mrr-foreground);
-}
-
-.archive-selection-count.is-empty b {
-  color: var(--mrr-muted-foreground);
 }
 
 .archive-bottom-actions .archive-download-all {

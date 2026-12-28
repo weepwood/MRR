@@ -2,7 +2,7 @@
 import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, ListFilter, Square, SquareCheck } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Pencil, Square, SquareCheck } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
@@ -104,7 +104,7 @@ watch([() => props.image, canEdit], () => {
 
 <template>
   <div :class="{ 'preview-toolbar': !props.item, 'preview-toolbar--inline': props.inline, 'preview-toolbar--single-item': props.item, 'preview-toolbar--navigation-only': !props.showSelectionStatus, 'preview-toolbar--compact': props.compact, 'preview-toolbar--menu': props.menu }" :style="props.inline && props.item ? { '--reader-category-width': `${categorySize.trigger}px` } : undefined">
-    <span v-if="props.menu && props.item === 'category'" class="reader-menu-category-label">影像分类</span>
+    <span v-if="props.menu && props.item === 'category'" class="reader-menu-category-label">{{ canEdit ? '修改本页分类' : '本页分类' }}</span>
     <el-select
       v-if="!props.item || props.item === 'category'"
       v-model="pendingType"
@@ -113,7 +113,7 @@ watch([() => props.image, canEdit], () => {
       :popper-style="props.inline && props.item ? categoryPopperStyle : undefined"
       :offset="props.inline && props.item ? 16 : 12"
       :aria-label="props.compact ? `影像分类：${getTypeLabel(currentType, props.showTypeCode)}` : '影像分类'"
-      :title="getTypeLabel(currentType, props.showTypeCode)"
+      :title="`${canEdit ? '修改本页分类' : '本页分类'} · ${getTypeLabel(currentType, props.showTypeCode)}`"
       :placement="props.compact ? 'right-start' : 'bottom-start'"
       :fallback-placements="props.compact ? ['left-start', 'bottom-start', 'top-start'] : ['top-start', 'right-start', 'left-start']"
       :disabled="!canEdit" :loading="props.savingType"
@@ -121,7 +121,7 @@ watch([() => props.image, canEdit], () => {
       @change="confirmType"
     >
       <template v-if="props.compact" #prefix>
-        <ListFilter :size="18" />
+        <Pencil :size="16" aria-hidden="true" />
       </template>
       <el-option v-for="option in TYPE_OPTIONS" :key="option.value" :label="getTypeLabel(option.value, props.showTypeCode)" :value="option.value" />
     </el-select>

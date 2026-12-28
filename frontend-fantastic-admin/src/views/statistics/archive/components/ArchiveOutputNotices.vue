@@ -13,7 +13,7 @@ const props = defineProps<{
   blocked: boolean
   selectedCount: number
 }>()
-defineEmits<{ restore: [] }>()
+defineEmits<{ restore: [], review: [] }>()
 
 const selectionBusy = computed(() => props.active.some(item => item.requiresSelection))
 const overLimit = computed(() => props.selectedCount > ARCHIVE_PRINT_MAX_IMAGES)
@@ -60,6 +60,9 @@ function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
     <div v-if="overLimit" class="notice-row is-info archive-selection-notice" role="status">
       <Info :size="16" aria-hidden="true" />
       <span>每次最多打印 <strong>{{ ARCHIVE_PRINT_MAX_IMAGES }} 张</strong></span>
+      <button type="button" class="review-limit" aria-haspopup="dialog" :disabled="pending" @click="$emit('review')">
+        调整选页
+      </button>
     </div>
   </div>
 </template>
@@ -140,7 +143,8 @@ function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
   border-radius: var(--mrr-radius-sm);
 }
 
-.notice-row .retry-progress {
+.notice-row .retry-progress,
+.notice-row .review-limit {
   color: var(--mrr-tone-primary-ink);
   background: var(--mrr-tone-primary-soft);
   border-color: transparent;

@@ -29,10 +29,20 @@ let returnToReader = false
 watch(open, (value) => {
   if (value) {
     returnToReader = false
-    page.value = 1
+    const index = rows.value.findIndex(row => row.image === props.currentImage)
+    page.value = index < 0 ? 1 : Math.floor(index / pageSize) + 1
   }
 })
 watch(page, () => { if (list.value) { list.value.scrollTop = 0 } })
+
+function revealCurrent() {
+  const container = list.value
+  if (!container) { return }
+  const current = container.querySelector('.is-current')
+  container.scrollTop = current
+    ? container.scrollTop + current.getBoundingClientRect().top - container.getBoundingClientRect().top
+    : 0
+}
 
 function locate(image: GalleryImage) {
   returnToReader = true
@@ -60,7 +70,7 @@ function onClosed() {
 </script>
 
 <template>
-  <MrrDialog v-model="open" title="已选影像" width="min(480px, 94vw)" :footer="false" @closed="onClosed">
+  <MrrDialog v-model="open" title="已选影像" width="min(480px, 94vw)" :footer="false" @opened="revealCurrent" @closed="onClosed">
     <template #header>
       <div class="review-heading">
         <h2 class="mrr-overlay-title">

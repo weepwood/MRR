@@ -2,7 +2,7 @@
 import type { ArchiveExportControl } from '../utils/export-presentation'
 import { ElMessage } from 'element-plus'
 import { ChevronRight, FileText as Document, Download, Printer } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { archiveDownloadLabel, isExportActive, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from '../utils/export-presentation'
 import ArchiveOutputNotices from './ArchiveOutputNotices.vue'
@@ -20,6 +20,7 @@ const props = defineProps<{
   pdf: ArchiveExportControl
 }>()
 const emit = defineEmits<{ print: [], review: [], restore: [] }>()
+const reviewTrigger = ref<HTMLButtonElement>()
 const active = computed(() => [props.whole, props.zip, props.pdf].filter(isExportActive))
 const printLabel = computed(() => `打印选中页面（${props.selectedCount}）`)
 const wholeLabel = computed(() => archiveDownloadLabel(props.whole.job))
@@ -32,6 +33,12 @@ const zipShortLabel = computed(() => {
   if (isJobRunning(props.zip.job)) { return '取消 ZIP' }
   return props.zip.job?.status === 'SUCCESS' ? '下载 ZIP' : 'ZIP'
 })
+
+function adjustSelection() {
+  // 减到打印上限时提示会消失，弹窗关闭后应回到常驻的已选按钮。
+  reviewTrigger.value?.focus({ preventScroll: true })
+  emit('review')
+}
 
 function unavailable(item: ArchiveExportControl) {
   // 有未提交输入时仍允许停止旧任务，但不能生成、恢复或交付文件。
@@ -73,10 +80,11 @@ async function activate(item: ArchiveExportControl) {
     <ArchiveOutputNotices
       :wall="wall" :pending="internal && pending" :changed="internal && changed"
       :active="active" :blocked="blocked" :selected-count="selectedCount"
-      @restore="emit('restore')"
+      @restore="emit('restore')" @review="adjustSelection"
     />
     <div v-if="internal" class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
       <button
+        ref="reviewTrigger"
         type="button"
         class="selection-review-trigger"
         :class="wall ? 'archive-wall-selected-count' : 'archive-selection-count'"

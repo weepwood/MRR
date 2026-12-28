@@ -100,23 +100,30 @@ useViewerImageShape(
   recordShape,
 )
 
-function layoutShape(image: GalleryImage, index: number) {
-  return props.arrangement === 'uniform' ? 'normal' : imageShapes.value[imageKey(image, index)] || 'normal'
-}
-
-function cardStyle(image: GalleryImage, index: number) {
-  const shape = layoutShape(image, index)
-  const ratio = imageRatios.value[imageKey(image, index)]
+// 卡片内容、选页和图片挂载窗口分别更新。仅移动焦点时复用其他卡片，
+// 换档、筛选或分类变化时重新派生内容，不能只按可复用的影像编号缓存。
+const cards = computed(() => displayedImages.value.map((image, index) => {
+  const key = imageKey(image, index)
+  const shape = props.arrangement === 'uniform' ? 'normal' : imageShapes.value[key] || 'normal'
+  const ratio = (shape === 'wide' || shape === 'ultrawide') && imageRatios.value[key]
   return {
-    'gridColumn': shape === 'wide' ? `span ${Math.min(2, columnCount.value)}` : undefined,
-    '--wall-image-ratio': (shape === 'wide' || shape === 'ultrawide') && ratio ? String(ratio) : undefined,
-    '--wall-image-padding': (shape === 'wide' || shape === 'ultrawide') && ratio ? `${100 / ratio}%` : undefined,
+    image,
+    src: image.imageUrl,
+    page: image.pages ?? index + 1,
+    type: getTypeLabel(image.btype, props.showTypeCode),
+    shape,
+    style: {
+      'gridColumn': shape === 'wide' ? `span ${Math.min(2, columnCount.value)}` : undefined,
+      '--wall-image-ratio': ratio ? String(ratio) : undefined,
+      '--wall-image-padding': ratio ? `${100 / ratio}%` : undefined,
+    },
   }
-}
-
-function isImageFailed(image: GalleryImage, index: number) {
-  return !image.imageUrl || failedImageKeys.value.has(imageKey(image, index))
-}
+}))
+const checked = computed(() => displayedImages.value.map(image => props.selectionEnabled && props.isSelected(image)))
+const imageState = computed(() => displayedImages.value.map((image, index) => {
+  if (!image.imageUrl || failedImageKeys.value.has(imageKey(image, index))) { return 'failed' }
+  return shouldMountImage(cardRefs.value[index]) ? 'mounted' : 'pending'
+}))
 
 function retryImage(image: GalleryImage, index: number) {
   if (index === props.selectedIndex) { cardRefs.value[index]?.focus({ preventScroll: true }) }
@@ -329,19 +336,31 @@ function focusCard(index: number) {
   if (nextIndex === props.selectedIndex) { revealCurrent(true) }
 }
 
-/** Use actual grid geometry: spanning images must not break vertical navigation. */
-function adjacentRow(index: number, direction: number) {
+// 网格按源顺序逐行排列，宽图可跨列。只读取本行到相邻行的实际位置，
+// 越过相邻行即停止，避免缓存过期或对整档测量和排序。
+function adjacentRow(index: number, direction: -1 | 1) {
   const current = cardRefs.value[index]?.getBoundingClientRect()
   if (!current) { return index }
   const center = current.left + current.width / 2
-  const candidates = cardRefs.value.flatMap((card, i) => {
-    if (!card) { return [] }
-    const rect = card.getBoundingClientRect()
+  const cards = cardRefs.value
+  let row: number | undefined
+  let nearest: number | undefined
+  let distance = Infinity
+  for (let i = index + direction; i >= 0 && i < cards.length; i += direction) {
+    const rect = cards[i]?.getBoundingClientRect()
+    if (!rect) { continue }
     const delta = (rect.top - current.top) * direction
-    return delta > 2 ? [{ i, delta, distance: Math.abs(rect.left + rect.width / 2 - center) }] : []
-  })
-  candidates.sort((a, b) => Math.abs(a.delta - b.delta) > 2 ? a.delta - b.delta : a.distance - b.distance)
-  return candidates[0]?.i ?? Math.min(props.images.length - 1, Math.max(0, index + direction * columnCount.value))
+    if (delta <= 2) { continue }
+    row ??= delta
+    if (delta > row + 2) { break }
+    const offset = Math.abs(rect.left + rect.width / 2 - center)
+    // 等距时仍取原档顺序靠前的卡片，包括向上逆序扫描。
+    if (offset < distance || (offset === distance && direction < 0)) {
+      distance = offset
+      nearest = i
+    }
+  }
+  return nearest ?? Math.min(props.images.length - 1, Math.max(0, index + direction * columnCount.value))
 }
 
 function onItemKeydown(index: number, event: KeyboardEvent) {
@@ -427,21 +446,22 @@ onUnmounted(() => {
   >
     <div v-if="props.images.length" class="archive-wall-grid">
       <article
-        v-for="(image, index) in displayedImages"
-        :key="image.id || image.filename || index"
+        v-for="(card, index) in cards"
+        :key="card.image.id || card.image.filename || index"
         :ref="(element: Element | ComponentPublicInstance | null) => setCardRef(index, element)"
+        v-memo="[card, index === props.selectedIndex, checked[index], imageState[index], props.selectionEnabled, props.showMeta]"
         class="archive-wall-card"
         :class="{
           active: index === props.selectedIndex,
-          [`shape-${layoutShape(image, index)}`]: true,
-          checked: props.selectionEnabled && props.isSelected(image),
+          [`shape-${card.shape}`]: true,
+          checked: checked[index],
         }"
-        :style="cardStyle(image, index)"
+        :style="card.style"
         role="button"
         :aria-current="index === props.selectedIndex ? 'true' : undefined"
-        :aria-pressed="props.selectionEnabled ? props.isSelected(image) : undefined"
-        :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(image.btype, props.showTypeCode)}。${cardActionHint}`"
-        tabindex="0"
+        :aria-pressed="props.selectionEnabled ? checked[index] : undefined"
+        :aria-label="`第 ${index + 1} 张影像，${card.type}。${cardActionHint}`"
+        :tabindex="index === props.selectedIndex ? 0 : -1"
         @focus="onCardFocus(index)"
         @click="onCardClick(index, $event)"
         @contextmenu="onCardContextMenu(index, $event)"
@@ -449,7 +469,7 @@ onUnmounted(() => {
       >
         <div class="archive-wall-image-stage">
           <div
-            v-if="isImageFailed(image, index)"
+            v-if="imageState[index] === 'failed'"
             class="archive-wall-placeholder"
             role="group"
             :aria-label="`第 ${index + 1} 张影像加载失败`"
@@ -458,20 +478,20 @@ onUnmounted(() => {
               <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
             </svg>
             <strong>加载失败</strong>
-            <el-button v-if="image.imageUrl" size="small" @click.stop="retryImage(image, index)" @keydown.stop>
+            <el-button v-if="card.src" size="small" :tabindex="index === props.selectedIndex ? 0 : -1" @click.stop="retryImage(card.image, index)" @keydown.stop>
               重试
             </el-button>
           </div>
           <img
-            v-else-if="shouldMountImage(cardRefs[index])"
-            :key="image.imageUrl"
-            :src="image.imageUrl"
+            v-else-if="imageState[index] === 'mounted'"
+            :key="card.src"
+            :src="card.src"
             :alt="`第 ${index + 1} 张影像`"
             draggable="false"
             loading="lazy"
             decoding="async"
-            @load="onImgLoad($event, image, index)"
-            @error="markImageFailed(image, index)"
+            @load="onImgLoad($event, card.image, index)"
+            @error="markImageFailed(card.image, index)"
           >
         </div>
 
@@ -480,26 +500,27 @@ onUnmounted(() => {
           v-if="props.showMeta || props.selectionEnabled"
           class="archive-wall-meta"
           :class="{ 'wall-meta--interactive': props.selectionEnabled }"
-          @click="onMetaClick(image, index, $event)"
+          @click="onMetaClick(card.image, index, $event)"
         >
           <button
             v-if="props.selectionEnabled"
             type="button"
             class="archive-wall-check"
+            :tabindex="index === props.selectedIndex ? 0 : -1"
             aria-keyshortcuts="Enter Shift+Enter Space"
-            :class="{ checked: props.isSelected(image) }"
-            :aria-label="props.isSelected(image) ? `取消选择第 ${index + 1} 张影像` : `选择第 ${index + 1} 张影像`"
-            :aria-pressed="props.isSelected(image)"
-            @keydown="handleSelectionControlKey($event, intent => toggleImage(image, index, intent))"
-            @click.stop="toggleImage(image, index)"
+            :class="{ checked: checked[index] }"
+            :aria-label="checked[index] ? `取消选择第 ${index + 1} 张影像` : `选择第 ${index + 1} 张影像`"
+            :aria-pressed="checked[index]"
+            @keydown="handleSelectionControlKey($event, intent => toggleImage(card.image, index, intent))"
+            @click.stop="toggleImage(card.image, index)"
           >
-            <svg v-if="props.isSelected(image)" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
+            <svg v-if="checked[index]" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
               <path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" />
             </svg>
           </button>
           <template v-if="props.showMeta">
-            <strong>P{{ image.pages ?? index + 1 }}</strong>
-            <span>{{ getTypeLabel(image.btype, props.showTypeCode) }}</span>
+            <strong>P{{ card.page }}</strong>
+            <span>{{ card.type }}</span>
           </template>
         </footer>
       </article>

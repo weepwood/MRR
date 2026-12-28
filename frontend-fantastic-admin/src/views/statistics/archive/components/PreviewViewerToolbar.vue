@@ -57,7 +57,9 @@ const available = computed(() => toolbarAvailableSpace(hostSize.value, props.dir
 const items = computed(() => {
   // 先过滤不适用于当前阅读模式的操作，避免占用常驻栏或在更多菜单中重复出现。
   const applicable = (id: ToolbarItemId) => id !== 'printPage' || !!(props.inline && props.pagePrint)
-  const { pinned, overflow } = splitToolbarItems(configured.value.filter(applicable), props.direction, available.value, 4, props.showTypeCode)
+  // 单页没有旋转和长图模式切换，保留在更多菜单中提示全屏可用。
+  const candidates = configured.value.filter(id => applicable(id) && !(props.inline && (id === 'rotate' || id === 'mode')))
+  const { pinned, overflow } = splitToolbarItems(candidates, props.direction, available.value, 4, props.showTypeCode)
   return { pinned, overflow: overflow.filter(applicable) }
 })
 const hiddenActiveTools = computed(() =>
@@ -111,14 +113,28 @@ function startSeek() {
 function finishSeek(commit = false, restoreFocus = false) {
   if (!editingPage.value) { return }
   const page = Number(pageInput.value)
+  if (commit && (!/^\d+$/.test(pageInput.value.trim()) || !Number.isInteger(page) || page < 1 || page > props.total)) {
+    const field = pageField.value
+    field?.setCustomValidity(`请输入 1 至 ${props.total} 之间的页码`)
+    field?.reportValidity()
+    field?.select()
+    return
+  }
   editingPage.value = false
-  if (commit && /^\d+$/.test(pageInput.value.trim()) && Number.isInteger(page) && page >= 1 && page <= props.total) { emit('seek', page - 1) }
+  if (commit) { emit('seek', page - 1) }
   if (restoreFocus) { void nextTick(() => pageButton.value?.focus({ preventScroll: true })) }
 }
-function turn(delta: number, event: MouseEvent) {
+function stepPage(event: KeyboardEvent) {
+  // 全屏保留查看器的方向键处理。页码输入中左右键只移动光标。
+  if (!props.inline || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) { return }
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') { return }
+  event.preventDefault()
+  turn(event.key === 'ArrowLeft' ? -1 : 1)
+}
+function turn(delta: number, event?: MouseEvent) {
   const target = props.activeIndex + delta
   if (target >= 0 && target < props.total) { emit('seek', target) }
-  restoreReaderFocusAfterPointer(event)
+  if (event) { restoreReaderFocusAfterPointer(event) }
 }
 
 const moreOpen = ref(false)
@@ -234,8 +250,8 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         <component :is="vertical ? ChevronUp : ChevronLeft" :size="20" />
       </button>
       <span class="viewer-progress">
-        <input v-if="editingPage" ref="pageField" v-model="pageInput" class="viewer-page-input" inputmode="numeric" aria-label="跳转页码" @keydown.enter.stop.prevent="finishSeek(true, true)" @keydown.esc.stop.prevent="finishSeek(false, true)" @keydown.stop @blur="finishSeek()">
-        <button v-else ref="pageButton" type="button" class="viewer-page-button" title="跳转页码" @click="startSeek" @keydown.space.stop @keydown.enter.stop>
+        <input v-if="editingPage" ref="pageField" v-model="pageInput" class="viewer-page-input" inputmode="numeric" aria-label="跳转页码" @input="pageField?.setCustomValidity('')" @keydown.enter.stop.prevent="finishSeek(true, true)" @keydown.esc.stop.prevent="finishSeek(false, true)" @keydown.stop @blur="finishSeek()">
+        <button v-else ref="pageButton" type="button" class="viewer-page-button" title="跳转页码" @click="startSeek" @keydown="stepPage" @keydown.space.stop @keydown.enter.stop>
           <span>{{ props.activeIndex + 1 }}</span><span class="reader-page-separator"> / </span><span>{{ props.total }}</span>
         </button>
       </span>

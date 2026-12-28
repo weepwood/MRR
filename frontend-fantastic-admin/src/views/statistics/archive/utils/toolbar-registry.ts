@@ -16,7 +16,9 @@ export const TOOLBAR_ITEMS = [
   { id: 'mode', label: '普通 / 长图阅读', horizontal: 32, vertical: 32 },
 ] as const
 export type ToolbarItemId = typeof TOOLBAR_ITEMS[number]['id']
+const printLayout: ToolbarItemId[] = ['selection', 'zoom', 'fit', 'printPage', 'category']
 export const TOOLBAR_PRESETS: { name: string, items: ToolbarItemId[] }[] = [
+  { name: '查阅打印', items: printLayout },
   { name: '标准阅读', items: ['selection', 'zoom', 'fit', 'category', 'printPage'] },
   { name: '极简阅读', items: ['selection'] },
   { name: '影像整理', items: ['selection', 'category', 'rotate'] },
@@ -46,20 +48,25 @@ export function toolbarItemSize(id: ToolbarItemId, direction: 'horizontal' | 've
     : TOOLBAR_ITEMS.find(tool => tool.id === id)![direction]
 }
 
-/**
- * Allocate a deterministic prefix of the configured tools to available space.
- * Only explicit configuration and host space enter this calculation.
- */
+// 仅查阅打印预设为打印留位。自定义布局按原顺序整组收起，翻页和加载状态不参与分配。
 export function splitToolbarItems(items: ToolbarItemId[], direction: 'horizontal' | 'vertical', available: number, gap = 4, showTypeCode = false) {
   const pinned: ToolbarItemId[] = []
+  const preferPrint = items.join(',') === printLayout.join(',')
+  const printCost = toolbarItemSize('printPage', direction) + gap
   let remaining = Math.max(0, available)
   for (const id of items) {
     const cost = toolbarItemSize(id, direction, showTypeCode) + gap
+    if (preferPrint && (id === 'zoom' || id === 'fit') && remaining < cost + printCost) { continue }
     if (remaining < cost) { break }
     pinned.push(id)
     remaining -= cost
   }
-  return { pinned, overflow: TOOLBAR_ITEMS.map(item => item.id).filter(id => !pinned.includes(id)) }
+  const overflow = TOOLBAR_ITEMS.map(item => item.id).filter(id => !pinned.includes(id))
+  if (preferPrint && overflow.includes('printPage')) {
+    overflow.splice(overflow.indexOf('printPage'), 1)
+    overflow.unshift('printPage')
+  }
+  return { pinned, overflow }
 }
 export function reorderToolbarItems(items: ToolbarItemId[], from: number, to: number) {
   if (from < 0 || to < 0 || from >= items.length || to >= items.length) { return [...items] }

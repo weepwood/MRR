@@ -11,7 +11,7 @@ import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArch
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
 import { useElementSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { Settings } from 'lucide-vue-next'
+import { ListFilter, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
@@ -1249,8 +1249,12 @@ onUnmounted(() => {
               class="archive-wall-type-select"
               size="small"
               aria-label="筛选影像分类"
+              title="按分类筛选影像"
               @update:model-value="selectType($event as number | 'all')"
             >
+              <template #prefix>
+                <ListFilter :size="15" aria-hidden="true" />
+              </template>
               <el-option :label="`全部类型 (${images.length})`" value="all" />
               <el-option
                 v-for="item in typeStats"

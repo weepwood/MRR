@@ -25,6 +25,16 @@ describe('reader toolbar registry', () => {
     const available = toolbarAvailableSpace({ width: 558, height: 500 }, 'horizontal', 44, true)
     expect(splitToolbarItems(TOOLBAR_PRESETS[0].items, 'horizontal', available).pinned).toEqual(TOOLBAR_PRESETS[0].items)
   })
+  it('reserves room for single-page print only in the print preset', () => {
+    const [print, standard] = TOOLBAR_PRESETS
+    for (const direction of ['horizontal', 'vertical'] as const) {
+      expect(splitToolbarItems(print.items, direction, 71).overflow[0]).toBe('printPage')
+      expect(splitToolbarItems(print.items, direction, 72).pinned).toEqual(['selection', 'printPage'])
+      expect(splitToolbarItems(print.items, direction, 108).pinned).toEqual(['selection', 'fit', 'printPage'])
+      expect(splitToolbarItems(print.items, direction, 144).pinned).toEqual(['selection', 'zoom', 'printPage'])
+      expect(splitToolbarItems(standard.items, direction, 144).pinned).toEqual(['selection', 'zoom', 'fit'])
+    }
+  })
   it('uses the same compact category width for allocation and rendering, independent of image label', () => {
     const plain = categoryWidths()
     const coded = categoryWidths(true)

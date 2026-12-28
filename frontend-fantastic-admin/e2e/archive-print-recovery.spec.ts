@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { firstBah, holdRequest, prepareReader } from './helpers/reader-sample'
+import { settleGeometry } from './helpers/settled-geometry'
 
 // Record only the synthetic image order emitted to the system frame. No device is used.
 async function observeOutputFrame(page: Page) {
@@ -130,6 +131,55 @@ test('打印本页只创建当前影像的预览快照，其他分类的选页�
   await expect(previews).toHaveCount(2)
   await expect(previews.first()).toHaveAttribute('src', /-0\.svg$/)
   await expect(previews.last()).toHaveAttribute('src', /-4\.svg$/)
+})
+
+test('查阅打印按阅读区宽度保留本页入口，四位数选页不改变打印对象', async ({ page }) => {
+  await prepareReader(page, { count: 1000 })
+  await page.goto(`/archive?bah=${firstBah}&page=3`)
+  await expect(page.locator('.archive-download-all')).toBeEnabled()
+  await page.locator('.type-tabs .el-checkbox').first().click()
+  const selected = page.getByRole('button', { name: '查看已选 1000 张影像' })
+  await expect(selected).toBeVisible()
+  const bar = page.locator('.mrr-inline-toolbar')
+  const print = bar.getByRole('button', { name: '打印本页', exact: true })
+  const more = bar.getByRole('button', { name: '更多工具', exact: true })
+  for (const width of [1366, 1140, 1101, 1100, 390, 320]) {
+    await page.setViewportSize({ width, height: 768 })
+    const pinned = bar.locator('.reader-pinned-tools')
+    await expect(pinned.locator('[data-tool-id=category]')).toHaveCount([1366, 1100].includes(width) ? 1 : 0)
+    await expect(pinned.locator('[data-tool-id=printPage]')).toHaveCount(width === 320 ? 0 : 1)
+    await expect.poll(() => bar.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const host = el.closest('.preview-panel')!.getBoundingClientRect()
+      return box.left >= host.left && box.right <= host.right && el.scrollWidth <= el.clientWidth + 1
+    })).toBe(true)
+    if (width <= 390) {
+      // 聚焦保持回顶按钮可见，避免自动隐藏后点击才通过。
+      const back = page.getByRole('button', { name: '回到顶部' })
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await back.focus()
+      await expect(back).toBeInViewport({ ratio: 0.99 })
+      await settleGeometry(back)
+      for (const offset of [0, 32]) {
+        await page.evaluate(d => window.scrollTo(0, document.documentElement.scrollHeight - innerHeight - d), offset)
+        await expect.poll(() => more.evaluate((button) => {
+          const box = button.getBoundingClientRect()
+          return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+        }), { timeout: 2000 }).toBe(true)
+      }
+    }
+    await more.click()
+    await expect(print).toHaveCount(1)
+    await expect(bar.locator('.preview-type-select')).toHaveCount(1)
+    await more.click()
+  }
+  await page.setViewportSize({ width: 1101, height: 768 })
+  await print.click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  await expect(dialog).toContainText('仅本页，原已选 1000 张保留')
+  await expect(dialog.locator('.print-thumbnail img')).toHaveAttribute('src', /-2\.svg$/)
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(selected).toBeVisible()
 })
 
 test('打印本页等待显示原图和资料核对，有未提交的换号时禁用', async ({ page }) => {

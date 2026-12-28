@@ -2,8 +2,9 @@
 import type { SettingsSection } from '../composables/useUnifiedSettings'
 import type { SettingsSearchResult } from '../settings-search'
 import { until, useMediaQuery } from '@vueuse/core'
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { computed, nextTick, onDeactivated, onUnmounted, ref, useId, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
@@ -11,6 +12,7 @@ import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import AppConfigPanel from '@/features/settings/AppConfigPanel.vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { useUnifiedSettings } from '../composables/useUnifiedSettings'
+import { settingsValidationError } from '../settings-validation'
 import ArchiveSettings from './ArchiveSettings.vue'
 import DepartmentThemeSettings from './DepartmentThemeSettings.vue'
 import DeveloperSettings from './DeveloperSettings.vue'
@@ -98,6 +100,7 @@ const {
   settings,
   changedKeys,
   changedItems,
+  printChangeSummary,
   canManage,
   saveBlocked,
   needsCheck,
@@ -154,6 +157,11 @@ async function openSearchResult(result: SettingsSearchResult) {
     await until(loading).toBe(false, { timeout: 15000 })
     await nextTick()
   }
+  if (result.section === 'ocr' && ocrSettingsRef.value?.loading) {
+    const panel = ocrSettingsRef.value
+    await until(() => panel.loading && ocrSettingsRef.value === panel).toBe(false, { timeout: 15000 })
+    await nextTick()
+  }
   if (navigationId !== searchNavigationId || activeSection.value !== result.section) { return }
 
   if (result.section === 'appearance' && result.anchor) {
@@ -167,7 +175,7 @@ async function openSearchResult(result: SettingsSearchResult) {
     ? content.querySelector<HTMLElement>(`[data-settings-search-target="${result.anchor}"]`)
     : undefined
   const target = anchor?.closest<HTMLElement>('[role="tab"]') ?? anchor ?? sectionHeadingRef.value
-  if (!target) { return }
+  if (!target?.isConnected || navigationId !== searchNavigationId) { return }
 
   target.focus({ preventScroll: true })
   const bounds = target.getBoundingClientRect()
@@ -360,13 +368,31 @@ async function confirmLeavingUnsavedChanges(context: 'section' | 'page'): Promis
   const consequence = context === 'section'
     ? '切换分类后该分类的配置修改会丢失'
     : '离开本页后这些修改会丢失'
+  const details = context === 'page' ? changedItems.value : undefined
+  const includeSettings = context === 'page' && isDirty.value
+  const issue = includeSettings && (saveBlocked.value ? '当前无法保存，请核对服务器配置' : settingsValidationError(settings.value))
+  const message = `${unsavedSummary(context)}，${consequence}。`
+  if (issue) {
+    try {
+      await actionDialog.confirm(`${message}${issue}。`, '有未保存的设置', {
+        type: 'warning',
+        confirmButtonText: '放弃修改',
+        confirmButtonType: 'danger',
+        cancelButtonText: '返回核对',
+        details: changedItems.value,
+      })
+    }
+    catch { return false }
+    discardUnsavedChangesFor(context)
+    return true
+  }
   const choice = await actionDialog.choose(
-    `${unsavedSummary(context)}，${consequence}。是否先保存？`,
+    `${message}${includeSettings ? printChangeSummary() : ''}是否先保存？`,
     '有未保存的设置',
     {
       type: 'warning',
       confirmButtonText: context === 'section' ? '保存并继续' : '保存并离开',
-      details: context === 'page' ? changedItems.value : undefined,
+      details,
       extraButtonText: '放弃修改',
       cancelButtonText: '取消',
     },
@@ -376,15 +402,23 @@ async function confirmLeavingUnsavedChanges(context: 'section' | 'page'): Promis
     discardUnsavedChangesFor(context)
     return true
   }
+  if (details && details !== changedItems.value) {
+    ElMessage.warning('确认期间设置已变化，请重新确认后保存')
+    return false
+  }
   return saveUnsavedChanges(context)
 }
+
+const navigationBusy = computed(() => sectionSwitching.value || actionPending.value || (loaded.value && loading.value)
+  || archiveRef.value?.routing?.busy || ocrSettingsRef.value?.saving
+  || runtimeSettingsRef.value?.saving || departmentThemeRef.value?.saving)
 
 /**
  * 切换设置分类：服务器配置共用同一份表单状态，切换分类不会丢修改，因此只在
  * 当前分类由面板自管保存且存在未保存修改时提示，避免每次换分类都弹窗。
  */
 async function requestSection(section: SettingsSection) {
-  if (section === activeSection.value || sectionSwitching.value || actionPending.value || archiveRef.value?.routing?.busy) { return }
+  if (section === activeSection.value || navigationBusy.value) { return }
   sectionSwitching.value = true
   try {
     if (activePanelDirty() && !await confirmLeavingUnsavedChanges('section')) { return }
@@ -420,12 +454,26 @@ function handleNavKey(event: KeyboardEvent) {
   buttons[next].focus()
 }
 
+// 同路由的历史导航和深链接也会卸载独立面板。页内导航已经确认并设置了 activeSection。
+onBeforeRouteUpdate(async (to) => {
+  const target = settingsNavItems.find(item => item.key === to.query.section)?.key
+  if (!target || target === activeSection.value) { return true }
+  if (navigationBusy.value) { return false }
+  searchNavigationId++
+  if (!activePanelDirty()) { return true }
+  sectionSwitching.value = true
+  try { return await confirmLeavingUnsavedChanges('section') }
+  finally { sectionSwitching.value = false }
+})
+
 onBeforeRouteLeave(async (to) => {
   // 会话失效后跳登录页时不拦截：此时保存请求大概率会 401，拦下来只会卡住跳转。
   if (to.name === 'login' || to.path.startsWith('/login')) { return true }
-  if (actionPending.value || archiveRef.value?.routing?.busy) { return false }
+  if (navigationBusy.value) { return false }
   if (!hasUnsavedChanges.value) { return true }
-  return confirmLeavingUnsavedChanges('page')
+  sectionSwitching.value = true
+  try { return await confirmLeavingUnsavedChanges('page') }
+  finally { sectionSwitching.value = false }
 })
 
 watch(isDirty, (dirty) => {
@@ -455,6 +503,8 @@ watch(() => runtimeSettingsRef.value?.isDirty, (dirty) => {
     clearRuntimeSavedFeedback()
   }
 })
+
+onDeactivated(() => { searchNavigationId++ })
 
 onUnmounted(() => {
   searchNavigationId++

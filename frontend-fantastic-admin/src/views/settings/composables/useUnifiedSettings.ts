@@ -388,6 +388,7 @@ export function useUnifiedSettings() {
     isDirty,
     isServerSettingSection,
     selectSection,
+    printChangeSummary,
     handleSave,
     handleReload,
     handleReset,

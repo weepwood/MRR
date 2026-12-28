@@ -34,14 +34,19 @@ function isValidEmailAddress(value: string): boolean {
   return labels.length >= 2 && labels.every(label => label.length > 0)
 }
 
+export function missingPublicContact(value: EffectiveSystemSettings) {
+  return value.systemAdminContactEnabled && value.systemAdminPublicVisible
+    && !value.systemAdminPhone.trim() && !value.systemAdminEmail.trim()
+}
+
 export function settingsValidationError(value: EffectiveSystemSettings): string | undefined {
   if (!value.systemName.trim() || !value.systemShortName.trim() || !value.systemEnglishName.trim()) {
     return '系统名称、简称和英文名称不能为空'
   }
-  if (value.systemAdminEmail && !isValidEmailAddress(value.systemAdminEmail)) {
+  if (value.systemAdminEmail.trim() && !isValidEmailAddress(value.systemAdminEmail)) {
     return '系统管理员邮箱格式不正确'
   }
-  if (value.systemAdminContactEnabled && value.systemAdminPublicVisible && !value.systemAdminPhone && !value.systemAdminEmail) {
+  if (missingPublicContact(value)) {
     return '公开管理员信息时至少填写联系电话或联系邮箱'
   }
 

@@ -72,6 +72,13 @@ public interface SearchMapper {
             """;
     String MISSING_ONE_SHELF = "(p.sjh IS NULL) <> (s.sjh IS NULL)";
     String SAME_SHELF = "p.sjh IS NOT DISTINCT FROM s.sjh";
+    // 固定快照等待事务锁后仍看不到上一写入者的提交。使用当前连接的实际隔离级别。
+    String PATIENT_INCOMPATIBLE_ISOLATION = "select current_setting('transaction_isolation') != 'read committed'";
+
+    @Options(useCache = false)
+    @Select(PATIENT_INCOMPATIBLE_ISOLATION)
+    boolean hasIncompatiblePatientIsolation();
+
     String PATIENT_WRITE_LOCK = "select 1 from pg_advisory_xact_lock(hashtext('mrr.patient.import'))";
 
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)

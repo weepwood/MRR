@@ -55,7 +55,7 @@ bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh
 规则：
 
 - `bah` 必填。
-- `ruyuan` 使用 `YYYY-MM-DD`。
+- `ruyuan` 使用 `YYYY-MM-DD`。如文件附带时间，时间也须有效。
 - `admissiontime` 使用 `YYYY-MM-DD HH:MM` 或 `YYYY-MM-DD HH:MM:SS`。
 - 病案号和身份证号疑似被 Excel 转为科学计数法时拒绝导入。
 - 文件内或与数据库中完全重复的记录会跳过。同次登记的其他字段一致时，两个不同的非空上架号可分别保留。若一方缺少上架号，整批退回。编辑患者时也会检查这一冲突。
@@ -76,6 +76,7 @@ bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,d
 - 数字病案号达到 `10000000` 时必须提供上架号。
 - 非空 `sjh` 用于匹配已有记录。只有内容变化时才更新。同一文件中相同上架号对应不同内容时，整批退回核实。
 - 无上架号记录按完整业务字段精确去重。
+- 归档、出院日期按 `YYYY-MM-DD` 填写。若日期附有时间，系统会先完整校验，再取填写的日期。若空日期与已有登记中无法识别的日期冲突，整批退回。请按错误行号核对原始资料，不要猜填日期。
 - 新增或实际更新时才同步病案主档。提示「统计同步将覆盖主档已有差异」时，按错误行号回到原始资料核对，即使只修改页数也要检查其他字段。不要用旧文件直接覆盖。
 - 病案号和上架号只去除首尾空格，不补零、不改变原始长度。
 

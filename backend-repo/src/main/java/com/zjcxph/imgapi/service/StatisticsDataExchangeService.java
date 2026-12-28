@@ -204,7 +204,7 @@ public class StatisticsDataExchangeService {
     // The legacy trigger republishes all non-null fields, even on a one-column edit.
     // Lock registrations before masters in stable order. Preview only writes the temp table.
     private int checkStatisticsProjection(boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
-        int unchanged = jdbcTemplate.update("""
+        int flagged = jdbcTemplate.update("""
                 with matched as materialized (
                     select s.source_row,
                            row(t.bah,t.cid,t.openerno,t.date,t.type,t.pages,
@@ -212,14 +212,26 @@ public class StatisticsDataExchangeService {
                            is not distinct from
                            row(s.bah,s.cid,s.openerno,to_char(s.archive_date,'YYYY-MM-DD'),s.archive_type,
                                s.pages,s.patientname,s.inpatientdepartment,s.patientid,to_char(s.dischargedate,'YYYY-MM-DD'))
-                           as replay
+                           as replay,
+                           ((s.archive_date is null and nullif(btrim(t.date), '') is not null
+                                and app.try_parse_date(t.date) is null)
+                            or (s.dischargedate is null and nullif(btrim(t.dischargedate), '') is not null
+                                and app.try_parse_date(t.dischargedate) is null)) as invalid_date
                     from pg_temp.mrr_statistics_import_stage s
                     join app.mr_statistics t on t.sjh=s.sjh
                     %s
                 )
-                update pg_temp.mrr_statistics_import_stage s set unchanged=true
-                from matched m where m.replay and m.source_row=s.source_row
+                update pg_temp.mrr_statistics_import_stage s set unchanged=m.replay, invalid_date=m.invalid_date
+                from matched m where (m.replay or m.invalid_date) and m.source_row=s.source_row
                 """.formatted(dryRun ? "" : "order by t.id for update of t"));
+
+        // 有号登记不能把无法解析的历史日期直接清空，无号登记也不能把它当作空值重放。
+        jdbcTemplate.query("""
+                select source_row from pg_temp.mrr_statistics_import_stage
+                where invalid_date order by source_row
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                errors.add(row.getInt(1), "date/dischargedate", "已有登记的归档或出院日期无法解析，请先核实原始登记", ""));
+        if (errors.hasErrors()) return 0;
 
         // A null input leaves the master untouched (COALESCE). Replacing a populated
         // value requires the previous registration to agree with the master.
@@ -248,7 +260,52 @@ public class StatisticsDataExchangeService {
                 """.formatted(dryRun ? "" : "order by a.id for update of a"),
                 (org.springframework.jdbc.core.RowCallbackHandler) row ->
                         errors.add(row.getInt(1), "sjh", "统计同步将覆盖主档已有差异，请先核实登记来源", ""));
-        return unchanged;
+        // 异常日期已整批退回，剩下被标记的有号登记均为未变化行。
+        return flagged;
+    }
+
+    private int markExistingAnchors() {
+        // 无号记录已校验必须有病案号。先按原始编号等值连接，再逐字段判等。
+        // try_parse_date 将异常和空白都转换成 NULL。任一匹配行有异常都要核对，不能据此新增或跳过。
+        return jdbcTemplate.update("""
+                with candidates as (
+                    select s.source_row,
+                           bool_or((s.archive_date is null and nullif(btrim(t.date), '') is not null)
+                                or (s.dischargedate is null and nullif(btrim(t.dischargedate), '') is not null))
+                               as invalid_date
+                    from pg_temp.mrr_statistics_import_stage s
+                    join app.mr_statistics t on t.bah = s.bah and t.sjh is null
+                    where s.sjh is null
+                      and t.cid is not distinct from s.cid
+                      and t.openerno is not distinct from s.openerno
+                      and app.try_parse_date(t.date) is not distinct from s.archive_date
+                      and coalesce(nullif(btrim(t.type), ''), '未扫描') = s.archive_type
+                      and t.pages is not distinct from s.pages
+                      and t.patientname is not distinct from s.patientname
+                      and t.inpatientdepartment is not distinct from s.inpatientdepartment
+                      and t.patientid is not distinct from s.patientid
+                      and app.try_parse_date(t.dischargedate) is not distinct from s.dischargedate
+                    group by s.source_row
+                )
+                update pg_temp.mrr_statistics_import_stage s
+                set existing_anchor=true, invalid_date=c.invalid_date
+                from candidates c where c.source_row=s.source_row
+                """);
+    }
+
+    private void checkPendingAnchors(DataExchangeImportSupport.ErrorCollector errors) {
+        jdbcTemplate.query("""
+                WITH pending AS (
+                    SELECT source_row,bah,count(*) OVER (PARTITION BY app.numeric_code_key(bah)) AS claims
+                    FROM pg_temp.mrr_statistics_import_stage
+                    WHERE sjh IS NULL AND NOT existing_anchor
+                )
+                SELECT p.source_row FROM pending p
+                CROSS JOIN LATERAL app.resolve_archive_identity_v1(p.bah,NULL) r
+                WHERE p.claims>1 OR r.resolution_state<>'NO_MATCH'
+                ORDER BY p.source_row
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                errors.add(row.getInt(1), "bah", "无上架号登记存在重复或身份冲突，请先核实主档", ""));
     }
 
     private ImportOutcome stageAndImport(List<StatisticsImportRow> rows, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
@@ -256,13 +313,13 @@ public class StatisticsDataExchangeService {
             return ImportOutcome.EMPTY;
         }
 
-        jdbcTemplate.execute("select pg_advisory_xact_lock(hashtext('mrr.statistics.import'))");
         jdbcTemplate.execute("drop table if exists pg_temp.mrr_statistics_import_stage");
         jdbcTemplate.execute("""
                 create temporary table mrr_statistics_import_stage (
                     source_row integer not null,
                     existing_anchor boolean not null default false,
                     unchanged boolean not null default false,
+                    invalid_date boolean not null default false,
                     bah text,
                     cid text,
                     openerno text,
@@ -290,6 +347,8 @@ public class StatisticsDataExchangeService {
                 this::bindRow
         );
 
+        // 仅暂存本连接的文件内容时无需排队。比对正式记录前仍按统计、主档的顺序取锁。
+        jdbcTemplate.execute("select pg_advisory_xact_lock(hashtext('mrr.statistics.import'))");
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.STATISTICS, dryRun, errors);
         if (errors.hasErrors()) return ImportOutcome.EMPTY;
         int matchedRows = queryCount("""
@@ -300,40 +359,12 @@ public class StatisticsDataExchangeService {
                       select 1 from mr_statistics t where t.sjh = s.sjh
                   )
                 """);
-        int databaseDuplicates = jdbcTemplate.update("""
-                update pg_temp.mrr_statistics_import_stage s set existing_anchor=true
-                where s.sjh is null
-                  and exists (
-                      select 1
-                      from mr_statistics t
-                      where t.sjh is null
-                        and t.bah is not distinct from s.bah
-                        and t.cid is not distinct from s.cid
-                        and t.openerno is not distinct from s.openerno
-                        and app.try_parse_date(t.date) is not distinct from s.archive_date
-                        and coalesce(nullif(btrim(t.type), ''), '未扫描') is not distinct from s.archive_type
-                        and t.pages is not distinct from s.pages
-                        and t.patientname is not distinct from s.patientname
-                        and t.inpatientdepartment is not distinct from s.inpatientdepartment
-                        and t.patientid is not distinct from s.patientid
-                        and app.try_parse_date(t.dischargedate) is not distinct from s.dischargedate
-                  )
-                """);
-        // Only a byte-for-byte equivalent normalized registration is a replay. A new
-        // anchor must never create a second master for an existing effective shelf.
-        jdbcTemplate.query("""
-                WITH pending AS (
-                    SELECT source_row,bah,count(*) OVER (PARTITION BY app.numeric_code_key(bah)) AS claims
-                    FROM pg_temp.mrr_statistics_import_stage
-                    WHERE sjh IS NULL AND NOT existing_anchor
-                )
-                SELECT p.source_row FROM pending p
-                CROSS JOIN LATERAL app.resolve_archive_identity_v1(p.bah,NULL) r
-                WHERE p.claims>1 OR r.resolution_state<>'NO_MATCH'
-                ORDER BY p.source_row
-                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
-                errors.add(row.getInt(1), "bah", "无上架号登记存在重复或身份冲突，请先核实主档", ""));
-        if (errors.hasErrors()) return ImportOutcome.EMPTY;
+        int databaseDuplicates = 0;
+        if (rows.stream().anyMatch(row -> row.registration().sjh() == null)) {
+            databaseDuplicates = markExistingAnchors();
+            checkPendingAnchors(errors);
+            if (errors.hasErrors()) return ImportOutcome.EMPTY;
+        }
         int insertedRows = rows.size() - matchedRows - databaseDuplicates;
 
         if (!dryRun) {

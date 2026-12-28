@@ -188,7 +188,7 @@ test('全景清单分页，末页移除后不改变其余选页或原图定位',
 
 test('全景直达后切换分类、跨类定位与退出全屏，下一键接着当前卡片移动', async ({ page }) => {
   await prepareReader(page, { count: 120 })
-  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' })))
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall', archiveShowTypeCode: true })))
   await page.goto(`/archive?bah=${firstBah}&page=119`)
   await expect(page.getByRole('button', { name: '全选当前类型' })).toBeEnabled()
   await expectWallTarget(page, 119)
@@ -204,8 +204,21 @@ test('全景直达后切换分类、跨类定位与退出全屏，下一键接�
   await expect(page.locator('.archive-selection-notice')).toBeVisible()
   await expectWallTarget(page, 120)
   await page.locator('.archive-wall-type-select').click()
-  await page.getByRole('option', { name: /\(117\)/ }).click()
+  await page.getByRole('option', { name: '04-术后病程录 (117)' }).click()
   await expectWallTarget(page, 1)
+  const label = page.locator('.archive-wall-type-select .el-select__placeholder')
+  await expect(label).toContainText('04-术后病程录')
+  await expect(page.locator('.archive-wall-total')).toHaveText('117 张影像')
+  const originalSize = page.viewportSize()!
+  for (const width of [1101, 320]) {
+    await page.setViewportSize({ width, height: 768 })
+    await expect.poll(() => label.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getBoundingClientRect().width <= el.getBoundingClientRect().width
+    }), { message: `${width}px 下分类编号及名称完整` }).toBe(true)
+  }
+  await page.setViewportSize(originalSize)
   await wall.press('End')
   await expectWallTarget(page, 117)
   await page.getByRole('button', { name: '查看已选 120 张影像' }).click()

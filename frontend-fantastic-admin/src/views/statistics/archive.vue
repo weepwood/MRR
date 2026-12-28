@@ -61,7 +61,7 @@ import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useArchiveSelectionStorage } from './archive/composables/useArchiveSelectionStorage'
 import { useSelection } from './archive/composables/useSelection'
-import { buildTypeStats, LARGE_ARCHIVE_THRESHOLD, TYPE_OPTION_MAP } from './archive/constants'
+import { buildTypeStats, getTypeLabel, LARGE_ARCHIVE_THRESHOLD, TYPE_OPTION_MAP } from './archive/constants'
 import { isExportActive } from './archive/utils/export-presentation'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
@@ -1255,6 +1255,10 @@ onUnmounted(() => {
               <template #prefix>
                 <ListFilter :size="15" aria-hidden="true" />
               </template>
+              <!-- 同一工具栏的摘要已显示筛选后张数，触发器把宽度留给分类编号和名称。 -->
+              <template #label>
+                {{ selectedType === 'all' ? '全部类型' : getTypeLabel(selectedType, archiveDisplaySettings.archiveShowTypeCode) }}
+              </template>
               <el-option :label="`全部类型 (${images.length})`" value="all" />
               <el-option
                 v-for="item in typeStats"
@@ -1560,8 +1564,14 @@ onUnmounted(() => {
 }
 
 .archive-wall-type-select {
+  --mrr-field-padding-x-sm: 6px;
+
   width: clamp(144px, 12vw, 168px);
   min-width: 0;
+}
+
+.archive-wall-type-select :deep(.el-select__wrapper) {
+  gap: var(--mrr-space-1);
 }
 
 .archive-wall-toolbar :deep(.el-button),

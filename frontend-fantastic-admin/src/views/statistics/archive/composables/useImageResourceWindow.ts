@@ -1,69 +1,62 @@
 import type { Ref } from 'vue'
-import { onBeforeUnmount, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, shallowReactive, watch } from 'vue'
 
-/**
- * Window the expensive image nodes, not the ordered card/page shells.
- * The latter retain keyboard targets, selection, geometry and scroll anchors.
- * Small dossiers keep native lazy loading to avoid needless observer churn.
- */
+/** 保留有序的页面和卡片外壳，仅挂载接近视口的原图。小档案使用浏览器原生懒加载。 */
 export function useImageResourceWindow(root: Ref<HTMLElement | null>, enabled: () => boolean, selector: string, margin = '400px') {
-  const visible = shallowRef<Set<Element>>(new Set())
-  let observer: IntersectionObserver | undefined
-  let mutations: MutationObserver | undefined
-  let observed = new Set<Element>()
-  let generation = 0
+  // 按元素追踪可见性。单张进出视口时，无需替换整个集合或通知其他连续页分组。
+  const visible = shallowReactive(new Set<Element>())
   const supported = typeof IntersectionObserver !== 'undefined' && typeof MutationObserver !== 'undefined'
-  function disconnect() {
-    generation++
-    observer?.disconnect()
-    mutations?.disconnect()
-    observer = undefined
-    mutations = undefined
-    observed = new Set()
-    visible.value = new Set()
-  }
-  function sync() {
-    if (!root.value || !observer) { return }
-    const next = new Set(root.value.querySelectorAll(selector))
-    const active = new Set(visible.value)
-    let changed = false
-    for (const el of observed) {
-      if (!next.has(el)) {
-        observer.unobserve(el)
-        if (active.delete(el)) { changed = true }
-      }
-    }
-    for (const el of next) {
-      if (!observed.has(el)) { observer.observe(el) }
-    }
-    observed = next
-    if (changed) { visible.value = active }
-  }
-  watch([root, enabled], ([container, active]) => {
-    disconnect()
+
+  const stop = watch([root, enabled], ([container, active], _, onCleanup) => {
     if (!container || !active || !supported) { return }
-    const epoch = generation
-    observer = new IntersectionObserver((entries) => {
-      if (epoch !== generation) { return }
-      const next = new Set(visible.value)
-      let changed = false
+    let current = true
+    const observed = new Set<Element>()
+    const observer = new IntersectionObserver((entries) => {
+      if (!current) { return }
       for (const entry of entries) {
         if (!observed.has(entry.target)) { continue }
-        if (entry.isIntersecting) {
-          if (!next.has(entry.target)) { next.add(entry.target); changed = true }
-        }
-        else if (next.delete(entry.target)) { changed = true }
+        if (entry.isIntersecting) { visible.add(entry.target) }
+        else { visible.delete(entry.target) }
       }
-      if (changed) { visible.value = next }
     }, { root: container, rootMargin: margin })
-    sync()
-    // Watch only shell additions/removals, not mounting the image within one.
-    mutations = new MutationObserver((records) => {
-      if (epoch !== generation) { return }
-      if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches(selector) || node.querySelector(selector))))) { sync() }
+
+    function observe(element: Element) {
+      if (observed.has(element)) { return }
+      observed.add(element)
+      observer.observe(element)
+    }
+    container.querySelectorAll(selector).forEach(observe)
+
+    // 只处理新增和移除的子树。同一批内移动的卡片按最终归属判断，避免先卸载再加载。
+    const mutations = new MutationObserver((records) => {
+      if (!current) { return }
+      const changed = new Set<Element>()
+      function collect(node: Node) {
+        if (!(node instanceof Element)) { return }
+        if (node.matches(selector)) { changed.add(node) }
+        else if (node.childElementCount) { node.querySelectorAll(selector).forEach(el => changed.add(el)) }
+      }
+      for (const record of records) {
+        record.addedNodes.forEach(collect)
+        record.removedNodes.forEach(collect)
+      }
+      for (const element of changed) {
+        if (container.contains(element)) { observe(element) }
+        else if (observed.delete(element)) {
+          observer.unobserve(element)
+          visible.delete(element)
+        }
+      }
     })
     mutations.observe(container, { childList: true, subtree: true })
+    onCleanup(() => {
+      current = false
+      mutations.disconnect()
+      observer.disconnect()
+      observed.clear()
+      visible.clear()
+    })
   }, { flush: 'post', immediate: true })
-  onBeforeUnmount(disconnect)
-  return (element: HTMLElement | null | undefined) => !enabled() || !supported || (!!element && visible.value.has(element))
+  onBeforeUnmount(stop)
+  return (element: HTMLElement | null | undefined) => !enabled() || !supported || (!!element && visible.has(element))
 }

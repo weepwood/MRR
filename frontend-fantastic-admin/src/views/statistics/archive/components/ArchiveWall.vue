@@ -9,7 +9,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useArchiveWallPages } from '../composables/useArchiveWallPages'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
-import { getTypeLabel } from '../constants'
+import { getTypeLabel, LARGE_ARCHIVE_THRESHOLD } from '../constants'
 import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { createWheelTurnGate } from '../utils/reader-viewport'
@@ -57,7 +57,7 @@ const cardRefs = ref<(HTMLElement | null)[]>([])
 function setCardRef(index: number, element: Element | ComponentPublicInstance | null) {
   cardRefs.value[index] = element instanceof HTMLElement ? element : null
 }
-const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= 100, '.archive-wall-card')
+const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= LARGE_ARCHIVE_THRESHOLD, '.archive-wall-card')
 const failedImageKeys = ref<Set<string>>(new Set())
 const columnCount = ref(1)
 const imageShapes = ref<Record<string, ImageShape>>({})
@@ -100,25 +100,43 @@ useViewerImageShape(
   recordShape,
 )
 
-// 卡片内容、选页和图片挂载窗口分别更新。仅移动焦点时复用其他卡片，
-// 换档、筛选或分类变化时重新派生内容，不能只按可复用的影像编号缓存。
-const cards = computed(() => displayedImages.value.map((image, index) => {
-  const key = imageKey(image, index)
-  const shape = props.arrangement === 'uniform' ? 'normal' : imageShapes.value[key] || 'normal'
-  const ratio = (shape === 'wide' || shape === 'ultrawide') && imageRatios.value[key]
+function createCard(image: GalleryImage, page: number, shape: ImageShape, ratio: number | undefined, span: number) {
   return {
     image,
     src: image.imageUrl,
-    page: image.pages ?? index + 1,
+    page,
+    code: image.btype,
+    showCode: props.showTypeCode,
     type: getTypeLabel(image.btype, props.showTypeCode),
     shape,
+    ratio,
+    span,
     style: {
-      'gridColumn': shape === 'wide' ? `span ${Math.min(2, columnCount.value)}` : undefined,
+      'gridColumn': span ? `span ${span}` : undefined,
       '--wall-image-ratio': ratio ? String(ratio) : undefined,
       '--wall-image-padding': ratio ? `${100 / ratio}%` : undefined,
     },
   }
-}))
+}
+
+// 追加一批或读到一张宽图时，复用未变卡片，避免全墙 v-memo 失效。
+// 外层仍以本次 images 数组为边界，换档和筛选后会重新绑定卡片引用。
+const cards = computed<ReturnType<typeof createCard>[]>((previous) => {
+  const uniform = props.arrangement === 'uniform'
+  const showCode = props.showTypeCode
+  return displayedImages.value.map((image, index) => {
+    const key = imageKey(image, index)
+    const shape = uniform ? 'normal' : imageShapes.value[key] || 'normal'
+    const ratio = shape === 'wide' || shape === 'ultrawide' ? imageRatios.value[key] : undefined
+    const span = shape === 'wide' ? Math.min(2, columnCount.value) : 0
+    const page = image.pages ?? index + 1
+    const old = previous?.[index]
+    if (old && old.image === image && old.src === image.imageUrl && old.page === page
+      && old.code === image.btype && old.showCode === showCode && old.shape === shape
+      && old.ratio === ratio && old.span === span) { return old }
+    return createCard(image, page, shape, ratio, span)
+  })
+})
 const checked = computed(() => displayedImages.value.map(image => props.selectionEnabled && props.isSelected(image)))
 const imageState = computed(() => displayedImages.value.map((image, index) => {
   if (!image.imageUrl || failedImageKeys.value.has(imageKey(image, index))) { return 'failed' }
@@ -449,7 +467,7 @@ onUnmounted(() => {
         v-for="(card, index) in cards"
         :key="card.image.id || card.image.filename || index"
         :ref="(element: Element | ComponentPublicInstance | null) => setCardRef(index, element)"
-        v-memo="[card, index === props.selectedIndex, checked[index], imageState[index], props.selectionEnabled, props.showMeta]"
+        v-memo="[props.images, card, index === props.selectedIndex, checked[index], imageState[index], props.selectionEnabled, props.showMeta]"
         class="archive-wall-card"
         :class="{
           active: index === props.selectedIndex,

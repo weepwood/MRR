@@ -147,6 +147,11 @@ for (const wall of [false, true]) {
       if (wall) { await retry.click() }
       else { await retry.press('Enter') }
       await expect.poll(() => polls.filter(value => value === id).length).toBe(4)
+      if (id === 'whole') {
+        await expect(actions.getByRole('status').filter({ hasText: label })).toBeFocused()
+        await page.keyboard.press('Shift+Enter')
+        await expect(actions.getByRole('button', { name: '查看已选 1 张影像' })).toBeVisible()
+      }
     }
     await expect(recover).toHaveCount(0)
     await expect(actions).toContainText('3/6')

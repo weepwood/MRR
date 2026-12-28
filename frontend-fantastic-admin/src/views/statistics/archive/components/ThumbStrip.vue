@@ -8,7 +8,6 @@ import { useThumbLayout } from '../composables/useThumbLayout'
 import { ARCHIVE_EMPTY_COPY, getTypeLabel, LARGE_ARCHIVE_THRESHOLD } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
-import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import ThumbnailViewportNavigator from './ThumbnailViewportNavigator.vue'
 
@@ -105,10 +104,6 @@ watch(() => props.images, (images) => {
   thumbRefs.value.length = Math.min(images.length, isVirtual.value ? images.length : visibleCount.value)
 })
 
-function selectItem(index: number) {
-  emit('select', index)
-}
-
 function onCardClick(index: number, event: MouseEvent) {
   emit('cardClick', index, event)
   restoreReaderFocusAfterPointer(event)
@@ -124,15 +119,18 @@ function onCardContextMenu(index: number, event: MouseEvent) {
   restoreReaderFocusAfterPointer(event, true)
 }
 
+let restoringFocus = false
 function onCardFocus(index: number) {
-  // 全屏查看器关闭时 focus-trap 会还原焦点到打开前的卡片，
-  // 还原引发的 focus 不切换预览（避免 P1→P5 关闭后回跳 P1）
-  if (isFocusSelectSuppressed()) {
-    return
-  }
-  if (index !== props.selectedIndex) {
-    selectItem(index)
-  }
+  if (!restoringFocus && index !== props.selectedIndex) { emit('select', index) }
+}
+
+function restoreAfterViewer() {
+  // 卸载时焦点陷阱会先还焦给旧缩略图。复用目录定位逻辑，让焦点跟随最终页。
+  restoringFocus = true
+  void nextTick(() => {
+    restoringFocus = false
+    if (thumbsContainer.value?.contains(document.activeElement)) { scrollToIndex(props.selectedIndex) }
+  })
 }
 
 function toggleItem(img: GalleryImage, event: Event) {
@@ -244,7 +242,7 @@ function scrollToIndex(index: number) {
   })
 }
 
-defineExpose({ resetVisible, scrollToIndex })
+defineExpose({ resetVisible, scrollToIndex, restoreAfterViewer })
 </script>
 
 <template>

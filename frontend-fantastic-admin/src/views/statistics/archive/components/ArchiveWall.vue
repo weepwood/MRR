@@ -6,16 +6,14 @@ import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession } from '../utils/reader-viewport'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import { isMotionEnabled } from '@/utils/motion-preference'
 import { useArchiveWallPages } from '../composables/useArchiveWallPages'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { getTypeLabel } from '../constants'
-import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { createWheelTurnGate } from '../utils/reader-viewport'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
-import { isFocusSelectSuppressed, suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
 
@@ -67,7 +65,8 @@ const imageRatios = ref<Record<string, number>>({})
 const knownShapes = new Set<string>()
 const isImageViewerOpen = ref(false)
 const imageViewerIndex = ref(0)
-const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
+const imageViewerRef = ref<InstanceType<typeof ArchiveFullscreenViewer> | null>(null)
+let restoringFocus = false
 let resizeObserver: ResizeObserver | null = null
 let longNavigationLockUntil = 0
 
@@ -120,6 +119,7 @@ function isImageFailed(image: GalleryImage, index: number) {
 }
 
 function retryImage(image: GalleryImage, index: number) {
+  if (index === props.selectedIndex) { cardRefs.value[index]?.focus({ preventScroll: true }) }
   const next = new Set(failedImageKeys.value)
   next.delete(imageKey(image, index))
   failedImageKeys.value = next
@@ -151,17 +151,19 @@ function selectImage(index: number) {
 }
 
 function onCardFocus(index: number) {
-  // 全屏查看器关闭时 focus-trap 会还原焦点到打开前的卡片，
-  // 还原引发的 focus 不切换预览（避免 P1→P5 关闭后回跳 P1）
-  if (isFocusSelectSuppressed()) {
-    return
-  }
+  if (restoringFocus || isImageViewerOpen.value || index === props.selectedIndex) { return }
   selectImage(index)
+}
+
+function isPageReady(image: GalleryImage | null, index: number) {
+  if (props.selectedIndex !== index || props.images[index] !== image || !image?.imageUrl) { return false }
+  if (isImageViewerOpen.value) { return imageViewerRef.value?.isReadyFor(image.imageUrl, index) === true }
+  return isLoadedImage(cardRefs.value[index]?.querySelector('img'), image.imageUrl)
 }
 
 function openImageViewer(index: number) {
   const image = props.images[index]
-  if (!image || isImageFailed(image, index)) {
+  if (!isPageReady(image, index)) {
     return
   }
   selectImage(index)
@@ -170,14 +172,23 @@ function openImageViewer(index: number) {
 }
 
 function closeImageViewer() {
+  if (!isImageViewerOpen.value) { return }
+  // 只忽略查看器卸载时焦点陷阱还给旧卡片的那次 focus，不吞掉之后的 Tab。
+  restoringFocus = true
   isImageViewerOpen.value = false
-  // focus-trap 释放时会把焦点还原到打开前的卡片并触发 @focus 回选旧图（P1→P5 关闭回跳 P1），
-  // 短暂抑制卡片 @focus 的预览切换，让预览停留在关闭时的那张。
-  suppressFocusSelect()
+  const image = viewerImage.value
+  void nextTick(() => {
+    restoringFocus = false
+    if (image && props.images[props.selectedIndex] === image) { revealCurrent(true) }
+  })
 }
 
-/* 页面级快捷键（空格开/关全屏）通过 ref 调用：不带参时默认打开当前预览卡 */
 defineExpose({
+  isImageViewerOpen,
+  isPageReady,
+  revealCurrent,
+  keepTargetVisible,
+  isCurrentVisible,
   focusReader() {
     if (wallScroller.value) { focusReadingSurface(wallScroller.value) }
   },
@@ -260,17 +271,62 @@ function updateColumnCount() {
   columnCount.value = Math.max(1, Math.floor((width + wallGap.value) / (props.cardWidth + wallGap.value)))
 }
 
-function focusCard(index: number, block: ScrollLogicalPosition) {
+// 与全景容器的 scroll-padding 共用浮层留白，只移动本容器，不滚动外层页面。
+function currentBounds() {
+  const root = wallScroller.value
+  const card = cardRefs.value[props.selectedIndex]
+  if (!root || !card?.isConnected || isImageViewerOpen.value) { return }
+  const top = root.getBoundingClientRect().top + root.clientTop
+  const clearance = Number.parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0
+  return { root, card, rect: card.getBoundingClientRect(), top, bottom: top + root.clientHeight - clearance }
+}
+
+function isCurrentVisible(image: GalleryImage | null, index: number) {
+  if (props.selectedIndex !== index || props.images[index] !== image) { return false }
+  if (isImageViewerOpen.value) { return imageViewerIndex.value === index }
+  const bounds = currentBounds()
+  return !!bounds && bounds.rect.bottom > bounds.top && bounds.rect.top < bounds.bottom
+}
+
+function revealCurrent(focus = false) {
+  const bounds = currentBounds()
+  if (!bounds) { return }
+  const { root, card, rect, top, bottom } = bounds
+  // 卡片比可读区高时优先露出底部勾选框。
+  if (rect.bottom > bottom || rect.height > bottom - top) {
+    root.scrollTop += Math.ceil(rect.bottom - bottom)
+  }
+  else if (rect.top < top) {
+    root.scrollTop += Math.floor(rect.top - top)
+  }
+  if (focus) { card.focus({ preventScroll: true }) }
+}
+
+// 工具栏可能在一次定位之后才测得新高度。只补偿原本贴底或刚被覆盖的键盘目标。
+function keepTargetVisible(growth: number) {
+  const root = wallScroller.value
+  if (!root || isImageViewerOpen.value) { return }
+  // End 对齐的是末行底边，滚动区末端还包括容器本身的内边距。
+  const padding = Number.parseFloat(getComputedStyle(root).paddingBottom) || 0
+  if (root.scrollHeight - root.clientHeight - root.scrollTop <= growth + padding + 1) {
+    root.scrollTop = root.scrollHeight
+    return
+  }
+  const card = cardRefs.value[props.selectedIndex]
+  if (!card?.contains(document.activeElement)) { return }
+  const bounds = currentBounds()
+  if (bounds && bounds.rect.bottom > bounds.bottom && bounds.rect.bottom <= bounds.bottom + growth + 1) {
+    revealCurrent()
+  }
+}
+
+function focusCard(index: number) {
   if (!props.images.length) {
     return
   }
   const nextIndex = Math.min(props.images.length - 1, Math.max(0, index))
-  ensureVisible(nextIndex)
   selectImage(nextIndex)
-  nextTick(() => {
-    cardRefs.value[nextIndex]?.focus({ preventScroll: true })
-    cardRefs.value[nextIndex]?.scrollIntoView({ behavior: isMotionEnabled() ? 'smooth' : 'auto', block, inline: 'nearest' })
-  })
+  if (nextIndex === props.selectedIndex) { revealCurrent(true) }
 }
 
 /** Use actual grid geometry: spanning images must not break vertical navigation. */
@@ -315,8 +371,7 @@ function onItemKeydown(index: number, event: KeyboardEvent) {
     event.preventDefault()
     // 只拦方向键/Home/End 的冒泡（防页面级监听重复导航）；Enter/Space 必须放行给全局快捷键
     event.stopPropagation()
-    // 矮屏中一张卡片可能高于工具条上方的可视区域，End 要露出末页底部的选页按钮。
-    focusCard(nextIndex, event.key === 'End' ? 'end' : 'nearest')
+    focusCard(nextIndex)
   }
 }
 
@@ -339,6 +394,14 @@ watch(() => props.selectedIndex, (index) => {
   }
 })
 watch([() => props.cardWidth, () => props.density], () => nextTick(updateColumnCount))
+
+// 先扩展渲染批次，再按本次渲染的索引定位。滚轮浏览和选页变化不触发定位。
+watch([wallScroller, () => props.images, () => props.selectedIndex], ([root, , index]) => {
+  if (!root || isImageViewerOpen.value) { return }
+  const active = document.activeElement
+  if (cardRefs.value[index]?.contains(active)) { return }
+  if (index > 0 || root.scrollTop > 0 || root.contains(active)) { revealCurrent(root.contains(active)) }
+}, { flush: 'post' })
 
 onMounted(() => {
   updateColumnCount()
@@ -465,10 +528,11 @@ onUnmounted(() => {
       @switch="handleImageViewerSwitch"
       @navigate="navigateLongViewer"
     >
-      <template #business="{ item, compact, menu }">
+      <template #business="{ item, compact, menu, ready }">
         <PreviewActionBar
           v-if="viewerImage"
           inline
+          :ready="ready"
           :item="item"
           :compact="compact"
           :menu="menu"

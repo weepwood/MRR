@@ -17,6 +17,16 @@ defineEmits<{ restore: [] }>()
 
 const selectionBusy = computed(() => props.active.some(item => item.requiresSelection))
 const overLimit = computed(() => props.selectedCount > ARCHIVE_PRINT_MAX_IMAGES)
+
+function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
+  if (!item.issue?.retryable) { return }
+  // 重查按钮可能立即消失，先把该按钮的焦点交给同一任务的状态。
+  const button = event.currentTarget
+  if (button instanceof HTMLElement && document.activeElement === button) {
+    button.parentElement?.querySelector<HTMLElement>('[role="status"]')?.focus({ preventScroll: true })
+  }
+  void item.retryStatus(item.issue.id)
+}
 </script>
 
 <template>
@@ -34,11 +44,11 @@ const overLimit = computed(() => props.selectedCount > ARCHIVE_PRINT_MAX_IMAGES)
     <div v-for="item in active" :key="item.name" class="notice-row export-state">
       <CirclePause v-if="item.issue && !item.issue.checking" class="interrupted" :size="16" aria-hidden="true" />
       <FileDown v-else :size="16" aria-hidden="true" />
-      <span role="status">{{ item.name }} · {{ exportProgress(item) }}</span>
+      <span role="status" tabindex="-1">{{ item.name }} · {{ exportProgress(item) }}</span>
       <button
         v-if="item.issue?.retryable" type="button" class="retry-progress"
         :disabled="blocked || item.busy" :aria-label="`重新查询${item.name}进度`"
-        @click="item.retryStatus(item.issue.id)"
+        @click="retryProgress($event, item)"
       >
         重新查询进度
       </button>

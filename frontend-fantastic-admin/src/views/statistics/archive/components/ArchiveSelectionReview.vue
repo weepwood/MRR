@@ -5,7 +5,6 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrTooltip from '@/components/MrrTooltip/index.vue'
 import { getTypeLabel } from '../constants'
-import { focusReadingSurface } from '../utils/reader-focus'
 
 const props = defineProps<{
   images: GalleryImage[]
@@ -15,7 +14,7 @@ const props = defineProps<{
   showTypeCode: boolean
   exportRunning: boolean
 }>()
-const emit = defineEmits<{ jump: [image: GalleryImage], remove: [image: GalleryImage] }>()
+const emit = defineEmits<{ jump: [image: GalleryImage], remove: [image: GalleryImage], returnToReader: [] }>()
 const open = defineModel<boolean>({ required: true })
 const list = ref<HTMLElement>()
 const detailId = useId()
@@ -56,9 +55,7 @@ async function remove(image: GalleryImage, index: number) {
 }
 
 function onClosed() {
-  if (!returnToReader) { return }
-  const reader = document.querySelector<HTMLElement>('.archive-page .preview-panel, .archive-page .archive-wall')
-  if (reader) { focusReadingSurface(reader) }
+  if (returnToReader) { emit('returnToReader') }
 }
 </script>
 

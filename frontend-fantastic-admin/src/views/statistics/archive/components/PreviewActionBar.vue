@@ -21,6 +21,7 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   menu?: boolean
   image: GalleryImage | null
+  ready: boolean
   index: number
   total: number
   isSelected?: boolean
@@ -66,7 +67,8 @@ const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
 
-const canEdit = computed(() => archiveAccessMode.value !== 'external-ticket' && hasPermission('record:edit') && !props.savingType)
+const canEdit = computed(() => props.ready && archiveAccessMode.value !== 'external-ticket' && hasPermission('record:edit') && !props.savingType)
+const selectionDisabled = computed(() => !props.showSelectionStatus || !props.image || (!props.ready && !props.isSelected))
 let revision = 0
 let disposed = false
 onScopeDispose(() => { disposed = true; revision++ })
@@ -133,11 +135,11 @@ watch([() => props.image, canEdit], () => {
         <el-button :circle="!props.inline" size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(-1, $event)" />
         <el-button :circle="!props.inline" size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(1, $event)" />
       </div>
-      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="!props.showSelectionStatus || !props.image" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
+      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="selectionDisabled" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         <component :is="props.isSelected ? SquareCheck : Square" :size="props.menu ? 16 : 18" />
         <span v-if="props.menu">{{ props.isSelected ? '取消选中影像' : '选中影像' }}</span>
       </button>
-      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
+      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :disabled="selectionDisabled" :plain="!props.isSelected" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>

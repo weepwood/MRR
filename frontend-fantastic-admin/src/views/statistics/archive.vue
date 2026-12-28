@@ -208,6 +208,11 @@ const archiveDisplaySettings = computed(() => resolveArchiveDisplayPreferences(
 provide(archiveScrollbarModeKey, computed(() => archiveDisplaySettings.value.archiveScrollbarMode))
 const typeStats = computed(() => buildTypeStats(images.value, archiveDisplaySettings.value.archiveShowTypeCode))
 const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && images.value.length > 0)
+const reader = computed(() => isWallLayout.value ? archiveWallRef.value : previewPanelRef.value)
+watch(wallToolbarHeight, (height, previous) => {
+  if (height && !previous && selectedImageIndex.value > 0) { archiveWallRef.value?.revealCurrent() }
+  else if (previous && height > previous) { archiveWallRef.value?.keepTargetVisible(height - previous) }
+}, { flush: 'post' })
 const archiveWorkspaceStyle = computed(() => ({
   '--archive-thumb-column-width': `${archiveDisplaySettings.value.archiveThumbnailSize + 18}px`,
 }))
@@ -750,7 +755,7 @@ function toggleFilteredSelection() {
   withSelectionFeedback(() => toggleItems(filteredImages.value))
 }
 
-function currentPageReady() {
+function inlinePageReady() {
   return previewPanelRef.value?.isInlinePageReady(currentImage.value, selectedImageIndex.value) === true
 }
 
@@ -810,7 +815,7 @@ function closePrint() {
 
 function handlePrint(page?: GalleryImage) {
   if (pagePrint.value !== 'enabled') { return }
-  if (page && (page !== currentImage.value || !currentPageReady())) { return }
+  if (page && (page !== currentImage.value || !inlinePageReady())) { return }
   const source = page ? [page] : selectedItems.value
   if (!source.length || source.length > ARCHIVE_PRINT_MAX_IMAGES) {
     ElMessage.warning(`请选择 1–${ARCHIVE_PRINT_MAX_IMAGES} 张影像，超出上限请分批打印`)
@@ -950,25 +955,11 @@ function navigate(delta: number) {
   selectImage(next)
 }
 
-function isImagePreviewOpen() {
-  return [...document.querySelectorAll<HTMLElement>('.el-image-viewer__wrapper')].some((viewer) => {
-    const style = window.getComputedStyle(viewer)
-    return style.display !== 'none' && style.visibility !== 'hidden'
-  })
-}
-
-function openCurrentImageViewer() {
-  if (isWallLayout.value) {
-    archiveWallRef.value?.openImageViewer()
-  }
-  else {
-    previewPanelRef.value?.openImageViewer()
-  }
-}
-
-function closeImageViewers() {
-  previewPanelRef.value?.closeImageViewer()
-  archiveWallRef.value?.closeImageViewer()
+function visibleShortcutTarget() {
+  if (reader.value?.isCurrentVisible(currentImage.value, selectedImageIndex.value)) { return true }
+  // 手动滚远后先把目标带回视野，本次键盘操作不改变勾选。
+  archiveWallRef.value?.revealCurrent(true)
+  return false
 }
 
 /** 焦点在自带激活语义的控件上时，Enter/Space 交给控件本身（按钮点击、勾选框切换），避免双重触发。 */
@@ -982,6 +973,7 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
   return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper, .reader-more-panel, .reader-adjustments'))
 }
 
+let viewerTurning = false
 function onKeydown(e: KeyboardEvent) {
   if (nextLookupOpen.value || selectionReviewOpen.value || printOpen.value || readingSettingsOpen.value) { return }
   if (e.defaultPrevented || e.isComposing || e.altKey) {
@@ -995,11 +987,11 @@ function onKeydown(e: KeyboardEvent) {
     return
   }
 
-  const previewOpen = isImagePreviewOpen()
+  const previewOpen = reader.value?.isImageViewerOpen
+  const inReader = target?.closest(previewOpen ? '.el-image-viewer__wrapper' : '.preview-panel, .archive-wall, .thumb-item')
   // Only undo inside the reader, not in text inputs or other app surfaces.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
-    if (canSelect.value && !e.repeat
-      && target?.closest('.preview-panel, .archive-wall, .thumb-item, .el-image-viewer__wrapper')) {
+    if (canSelect.value && !e.repeat && inReader) {
       let undone = false
       withSelectionFeedback(() => { undone = undoSelection() })
       if (undone) {
@@ -1014,19 +1006,22 @@ function onKeydown(e: KeyboardEvent) {
   // 全局统一快捷键（无论缩略图/平铺/全屏模式）：
   // 空格 = 开启全屏预览，再按一次关闭；回车 = 选中；Shift+回车 = 取消当前预览图。
   if (e.key === ' ' || e.code === 'Space') {
+    if (!inReader) { return }
     e.preventDefault()
+    if (e.repeat) { return }
     if (previewOpen) {
-      closeImageViewers()
+      reader.value?.closeImageViewer()
     }
-    else {
-      openCurrentImageViewer()
+    else if (visibleShortcutTarget() && reader.value?.isPageReady(currentImage.value, selectedImageIndex.value)) {
+      reader.value.openImageViewer()
     }
     return
   }
   if (e.key === 'Enter') {
+    if (!inReader) { return }
     e.preventDefault()
-    if (canSelect.value && !e.repeat) {
-      if (!e.shiftKey && !previewOpen && !isWallLayout.value && previewMode.value === 'single' && !currentPageReady()) {
+    if (canSelect.value && !e.repeat && !viewerTurning && visibleShortcutTarget()) {
+      if (!e.shiftKey && !reader.value?.isPageReady(currentImage.value, selectedImageIndex.value)) {
         dismissSelectionMessage()
         selectionMessage = notify.info(`第 ${selectedImageIndex.value + 1} 张影像尚未就绪，请看清后再按回车`, { duration: 1800 })
         return
@@ -1040,6 +1035,11 @@ function onKeydown(e: KeyboardEvent) {
   // W/S 不在查看器的监听里，走页面 selectImage 后由 watcher 同步查看器翻页。
   if (previewOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'
     || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    // 查看器先更新自己的索引，下一次 Vue 刷新才把新页传给父页面。
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      viewerTurning = true
+      void nextTick(() => { viewerTurning = false })
+    }
     return
   }
 
@@ -1144,6 +1144,7 @@ onUnmounted(() => {
       :selected-type="selectedType"
       :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
       @jump="locateSelected"
+      @return-to-reader="isWallLayout ? archiveWallRef?.revealCurrent(true) : previewPanelRef?.focusReader()"
       @remove="toggleImageSelection($event, 'deselect')"
     />
     <PrintStudio
@@ -1427,6 +1428,7 @@ onUnmounted(() => {
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
           :empty-kind="viewerEmptyKind"
+          @viewer-close="thumbStripRef?.restoreAfterViewer()"
           @print-page="handlePrint"
           @toggle="toggleCurrent"
           @save-type="handleSaveType"

@@ -14,11 +14,10 @@ import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { usePreviewPreload } from '../composables/usePreviewPreload'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { ARCHIVE_EMPTY_COPY } from '../constants'
-import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { readReaderPreferences } from '../utils/reader-settings'
 import { createWheelTurnGate } from '../utils/reader-viewport'
-import { suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
@@ -54,6 +53,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  viewerClose: []
   printPage: [image: GalleryImage]
   toggle: [intent?: SelectionIntent]
   saveType: [image: GalleryImage, type: number]
@@ -78,6 +78,13 @@ function pageSizeStyle(url: string) {
   return { '--reader-page-ratio': String(pageRatios.value[url] || 0.75), '--reader-page-padding': `${100 / (pageRatios.value[url] || 0.75)}%` }
 }
 const failedImageUrls = ref<Set<string>>(new Set())
+const scrollReady = ref(false)
+function syncScrollReady() {
+  scrollReady.value = displayMode.value === 'scroll'
+    && isLoadedImage(pageRefs.value[props.index]?.querySelector('img'), props.image?.imageUrl)
+}
+// 连续浏览时，当前页可能在成为阅读目标之前就已加载。
+watch([displayMode, () => props.image, () => props.index, () => shouldMountPage(pageRefs.value[props.index])], syncScrollReady, { flush: 'post' })
 const imageViewerIndex = ref(0)
 const shapes = ref<Record<string, ImageShape>>({})
 const knownShapes = new Set<string>()
@@ -116,7 +123,7 @@ watch(() => props.image?.imageUrl, () => {
   inlineAdjustments.value = false
   inlineEnhanced.value = false
 })
-const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
+const imageViewerRef = ref<InstanceType<typeof ArchiveFullscreenViewer> | null>(null)
 const { markReady, clearReady } = usePreviewPreload(
   () => props.previewList,
   () => props.index,
@@ -168,6 +175,7 @@ function handlePreviewSwitch(index: number) {
 }
 
 function openImageViewer() {
+  if (!isPageReady(props.image, props.index)) { return }
   imageViewerIndex.value = props.index
   inlineAdjustments.value = false
   inlineMagnifier.value = false
@@ -175,10 +183,12 @@ function openImageViewer() {
 }
 
 function closeImageViewer() {
+  if (!isImageViewerOpen.value) { return }
   isImageViewerOpen.value = false
-  // focus-trap 释放时会把焦点还原到打开前的卡片并触发 @focus 回选旧图（P1→P5 关闭回跳 P1），
-  // 短暂抑制卡片 @focus 的预览切换，让预览停留在关闭时的那张。
-  suppressFocusSelect()
+  emit('viewerClose')
+  void nextTick(() => {
+    if (document.activeElement === document.body && !isImageViewerOpen.value) { focusReader() }
+  })
 }
 
 /* 页面级快捷键（空格开/关全屏）通过 ref 调用 */
@@ -191,7 +201,29 @@ function isInlinePageReady(image: GalleryImage | null, index: number) {
   return displayMode.value === 'single' && !isImageViewerOpen.value && props.index === index && props.image === image
     && !!image?.imageUrl && inlineReader.value?.isReadyFor(image.imageUrl) === true
 }
-defineExpose({ openImageViewer, closeImageViewer, seekViewport, isInlinePageReady })
+
+function isCurrentVisible(image: GalleryImage | null, index: number) {
+  if (props.index !== index || props.image !== image) { return false }
+  if (isImageViewerOpen.value) { return imageViewerIndex.value === index }
+  if (displayMode.value === 'single') { return true }
+  const page = pageRefs.value[index]?.getBoundingClientRect()
+  const viewport = previewScroller.value?.getBoundingClientRect()
+  return !!page && !!viewport && page.bottom > viewport.top && page.top < viewport.bottom
+}
+
+function isPageReady(image: GalleryImage | null, index: number) {
+  if (props.index !== index || props.image !== image || !image?.imageUrl) { return false }
+  if (isImageViewerOpen.value) { return imageViewerRef.value?.isReadyFor(image.imageUrl, index) === true }
+  if (displayMode.value === 'scroll') {
+    return isLoadedImage(pageRefs.value[index]?.querySelector('img'), image.imageUrl)
+  }
+  return isInlinePageReady(image, index)
+}
+
+function focusReader() {
+  if (panelRoot.value) { focusReadingSurface(panelRoot.value) }
+}
+defineExpose({ isImageViewerOpen, openImageViewer, closeImageViewer, seekViewport, isInlinePageReady, isPageReady, isCurrentVisible, focusReader })
 
 function handleImageViewerSwitch(index: number) {
   imageViewerIndex.value = index
@@ -204,6 +236,7 @@ function imageUnavailable(imageUrl: string | undefined) {
 
 function retryImage(imageUrl: string | undefined) {
   if (!imageUrl) { return }
+  focusReader()
   const next = new Set(failedImageUrls.value)
   next.delete(imageUrl)
   failedImageUrls.value = next
@@ -216,6 +249,7 @@ function markImageFailed(imageUrl: string | undefined) {
   const next = new Set(failedImageUrls.value)
   next.add(imageUrl)
   failedImageUrls.value = next
+  if (imageUrl === props.image?.imageUrl) { scrollReady.value = false }
 }
 
 /**
@@ -235,6 +269,7 @@ function onImgLoad(event: Event) {
       if (url === props.image?.imageUrl && displayMode.value === 'single') {
         markReady(url)
       }
+      if (url === props.image?.imageUrl && displayMode.value === 'scroll') { syncScrollReady() }
     }
   }
 }
@@ -262,6 +297,7 @@ watch(() => props.previewList, (urls) => {
     <template v-if="props.image">
       <PreviewActionBar
         v-if="displayMode === 'scroll' && !isImageViewerOpen"
+        :ready="scrollReady"
         :image="props.image"
         :index="props.index"
         :total="props.total"
@@ -336,6 +372,7 @@ watch(() => props.previewList, (urls) => {
                 <template #business="{ item, compact, menu }">
                   <PreviewActionBar
                     inline
+                    :ready="!!inlineReader?.ready"
                     :item="item"
                     :compact="compact"
                     :menu="menu"
@@ -370,9 +407,10 @@ watch(() => props.previewList, (urls) => {
         @switch="handleImageViewerSwitch"
         @navigate="navigateLongImage"
       >
-        <template #business="{ item, compact, menu }">
+        <template #business="{ item, compact, menu, ready }">
           <PreviewActionBar
             inline
+            :ready="ready"
             :item="item"
             :compact="compact"
             :menu="menu"

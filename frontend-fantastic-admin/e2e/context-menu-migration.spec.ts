@@ -80,8 +80,13 @@ for (const theme of ['light', 'dark'] as const) {
     expect(tabGeometry.delta).toBeLessThanOrEqual(1)
     const content = first.locator('.tab-content')
     const box = await content.boundingBox()
+    // 慢速操作时标签提示已展开，右键菜单必须独占同一块点击区域。
+    const tip = page.locator('.mrr-tooltip').filter({ hasText: '/users' })
+    await content.hover({ position: { x: 30, y: 15 } })
+    await expect(tip).toBeVisible()
     await content.click({ button: 'right', position: { x: 30, y: 15 } })
     await expect(menu).toBeVisible()
+    await expect(tip).toBeHidden()
     const surface = capture ? menu : page.locator('.el-popper.mrr-context-menu').filter({ visible: true })
     await expect.poll(() => surface.evaluate(el => el.getAnimations().every(a => !a.pending && a.playState !== 'running'))).toBe(true)
     const data = await surface.evaluate((el) => {

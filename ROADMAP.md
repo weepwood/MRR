@@ -8,7 +8,7 @@
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
 | P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 本地基线 `6693a5d8`，打印调度断言 `4cffc689`、统一检查 `502de7e5`。两项前端任务的三组盲测各通过 36 项。按需读取领域规则。合并前核对 PR 与 Windows 打包门禁，回退按文档、检查、断言逆序。 |
-| P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | `8d51ee1d` 已合并同帧打印等待提示，减少目录勾选计算和重复测量。A6 `072b86bb` 调整阅读工具、查询和选页清单。A5 返回首张未稳定提速，窄屏大档待处理。实际工作站及出纸待 #350。 |
+| P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | `8d51ee1d` 合并同帧打印等待提示，减少目录勾选计算和重复测量。A6 `072b86bb` 调整阅读工具与查询，A7 `4d9b99c8` 优化选页清单、长字段和四位数计数。A5 返回首张未稳定提速，窄屏大档待处理。实际工作站及出纸待 #350。 |
 | P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) | `d48b56c5` 本地回归通过。编辑与导入互斥复核，统计回执与审计区分匹配和变化。修复组件页溢出及数据表表头跳动。院内批次锁等待、历史冲突和 Windows 待验。 |
 | P1 | [导出创建回执与审计队列](docs/engineering/export-audit-reliability-20261228.md) | 本地修复同范围重试重复入队和失败审计阻塞。业务代码及测试精简至 `28cb9062`，`f67db255` 修正过期测试数据。院内代理、持久故障告警和 Windows 权限待验。 |
 | P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | `c90c1fc1` 本地回归通过，浏览器按维护者要求仅验 Chromium。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |

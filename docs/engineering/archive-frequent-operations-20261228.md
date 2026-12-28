@@ -225,3 +225,10 @@
 - 本地 Chromium 使用合成样本。两套配色各验明暗模式，10 档宽度分别输入纯数字和末位 X 的 18 位号码，80 组均完整显示。1280 × 720 下 8 行均可见，悬停没有位移。600 张同页码影像中取消第 599 张，键盘焦点转到第 600 张，定位后保留 599 张。
 - 在前端目录执行 `pnpm lint`、`pnpm test:run --maxWorkers=4`（2,228 项）、`pnpm exec vite build`（独立输出目录）及 Chrome 86 静态校验，均通过。独立端口 19139 运行 `pnpm exec playwright test --project=chromium --workers=3 --retries=0 e2e/archive-*.spec.ts e2e/mock-archive-integrity.spec.ts`，233 项通过，含预热 1 项。范围限前端及影像相关 Mock 用例。
 - 自审确认查询、选页、打印和下载条件未改。基线先复现窄按钮和缺少当前行标识，原有用例补验完整号码、恢复条件、重号定位及悬停留白。隔离副本逆向应用补丁后，11 个文件逐字节匹配基线。回退可执行 `git revert 072b86bb`，重建前端并复测。院内工作站、读屏和实际打印仍待 #350。
+
+## A7 已选影像和患者长字段（P3）
+
+- 本地 `29aa80e0` → `4d9b99c8`。清单用减号按钮取消勾选，悬停及键盘聚焦显示提示。切换分类不再显示额外张数，仍按总数操作并提示打印上限。患者资料各值最多两行，仅被截断时提供全文按钮。自审确认未改患者读取、选页范围或输出条件。
+- 使用同一组合成的超长姓名和科室，1366 × 768 下资料卡高度（不含边框）由 375px 降至 186px。320px 宽选中 1000 张时“打印”曾被裁掉 2px，修复后全选 1000 张、移除至 999 张均显示完整。另在 320 至 1440px 的 11 档宽度检查跨分类保留 9999 张时的操作栏，窄屏明暗模式检查清单第 500 页。大档目录性能仍见 A5。
+- 三个针对性用例在基线上失败，修复后通过。前端执行 `pnpm lint`、`pnpm test:run --maxWorkers=3`（2228 项）、`pnpm exec vite build`（独立目录）和 Chrome 86 构建静态检查均通过，保留 7 处既有 CSS 提示。端口 19139 运行 `pnpm exec playwright test --project=chromium --workers=3 --retries=0 e2e/archive-*.spec.ts e2e/mock-archive-integrity.spec.ts e2e/switch-motion.spec.ts`，241 项全部通过，含 1 项预热。
+- 在隔离副本逆向应用补丁，6 个文件逐字节匹配基线。回退可执行 `git revert 4d9b99c8`，重建前端并复测。院内工作站和实际打印仍待 #350。

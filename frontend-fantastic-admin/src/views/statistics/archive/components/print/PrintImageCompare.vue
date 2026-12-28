@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { comparePrintPixels, PRINT_COMPARE_EDGE } from '../../utils/print-compare'
 
 const props = defineProps<{
   original: string
-  output: string
+  output?: string
   securityMark: string
   securityOpacity: number
 }>()
@@ -17,6 +17,11 @@ const stage = ref<HTMLElement>()
 const metrics = ref<ReturnType<typeof comparePrintPixels> | null>(null)
 const message = ref('正在加载对照影像…')
 const imageError = ref(false)
+watch(() => props.output, () => {
+  metrics.value = null
+  imageError.value = false
+  message.value = '正在加载对照影像…'
+})
 const sources = computed(() => [{ name: '原图', url: props.original }, { name: '增强结果', url: props.output }])
 const transform = computed(() => ({ transform: `scale(${zoom.value})`, transformOrigin: `${x.value}% ${y.value}%` }))
 const maxBin = computed(() => metrics.value ? Math.max(1, ...metrics.value.originalHistogram, ...metrics.value.outputHistogram) : 1)
@@ -37,9 +42,14 @@ function moveDrag(event: PointerEvent) {
   if ((event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) { dragDivider(event) }
 }
 function resetView() { zoom.value = 1; x.value = y.value = divider.value = 50 }
-function onError() { imageError.value = true; metrics.value = null; message.value = '对照影像加载失败，请返回纸张预览' }
+function onError(event: Event) {
+  if (!stage.value?.contains(event.target as Node)) { return }
+  imageError.value = true
+  metrics.value = null
+  message.value = '对照影像加载失败，请返回纸张预览'
+}
 function readMetrics() {
-  if (imageError.value) { return }
+  if (imageError.value || metrics.value) { return }
   const images = Array.from(stage.value?.querySelectorAll('img') || [])
   if (images.length !== 2 || images.some(image => !image.complete || !image.naturalWidth || !image.naturalHeight)) { return }
   const [original, output] = images
@@ -67,7 +77,7 @@ function percent(n: number) { return metrics.value ? `${(100 * n / metrics.value
 </script>
 
 <template>
-  <section class="image-compare" aria-label="影像效果对照">
+  <section v-if="output" class="image-compare" aria-label="影像效果对照">
     <div class="compare-toolbar">
       <div class="compare-modes" role="group" aria-label="对照模式">
         <el-button size="small" :type="mode === 'split' ? 'primary' : 'default'" :aria-pressed="mode === 'split'" @click="mode = 'split'">

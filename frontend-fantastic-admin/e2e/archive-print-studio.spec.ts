@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { inflateSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { firstBah, holdRequest, prepareReader } from './helpers/reader-sample'
 
 async function settingsTab(dialog: Locator, name: string) {
   const radio = dialog.getByRole('radio', { name, exact: true })
@@ -509,6 +510,10 @@ test('局部文字增强与Otsu模式通过同一Worker生成输出副本并可�
   const enhanced = await image.getAttribute('src')
   await dialog.locator('.el-select__wrapper').filter({ has: page.getByRole('combobox', { name: '影像色彩模式', exact: true }) }).click()
   await page.getByRole('option', { name: 'Otsu 自动二值化' }).click()
+  await expect(dialog.getByText(/二值化可能丢失浅色签名/)).toBeVisible()
+  const color = dialog.getByRole('checkbox', { name: '保护明显彩色印章与笔迹' })
+  await expect(color).toBeDisabled()
+  await expect(color).not.toBeChecked()
   await expect(image).not.toHaveAttribute('src', enhanced!)
   await expect(confirm).toBeEnabled()
   const binary = await image.evaluate((el: HTMLImageElement) => {
@@ -642,17 +647,31 @@ test('专业影像对照同步缩放、滑动及统计，返回排版才允许�
   await page.mouse.move(stageRect.x + stageRect.width * 0.7, midY)
   await page.mouse.up()
   await expect(compare.getByRole('slider', { name: '对照分界位置' })).toHaveValue('70')
+  await compare.getByRole('slider', { name: '同步缩放' }).fill('2')
+  await compare.getByRole('slider', { name: '同步水平位置' }).fill('26')
+  await dialog.getByRole('slider', { name: '亮度滑块' }).fill('10')
+  await expect(confirm).toBeDisabled()
+  await expect(save).toBeDisabled()
+  await expect(compare.getByRole('img', { name: '原图与增强结果灰度直方图' })).toBeVisible()
+  await expect(compare.getByRole('slider', { name: '同步缩放' })).toHaveValue('2')
+  await expect(compare.getByRole('slider', { name: '同步水平位置' })).toHaveValue('26')
+  await expect(compare.getByRole('slider', { name: '对照分界位置' })).toHaveValue('70')
+  const refreshed = await frame.locator('img').evaluateAll(images => images.map(image => image.getAttribute('src')))
+  expect(refreshed[0]).not.toBe(outputs[0])
+  await expect(compare.getByRole('img', { name: '增强结果', exact: true })).toHaveAttribute('src', refreshed[0]!)
+  await expect(confirm).toBeDisabled()
+  await expect(save).toBeDisabled()
   await compare.getByRole('button', { name: '复位' }).click()
   await page.screenshot({ path: info.outputPath('comparison-wipe.png') })
   await dialog.locator('.print-thumbnail').nth(1).click()
   await expect(compare.getByRole('img', { name: '原图', exact: true })).toHaveAttribute('src', originals[1]!)
-  await expect(compare.getByRole('img', { name: '增强结果', exact: true })).toHaveAttribute('src', outputs[1]!)
+  await expect(compare.getByRole('img', { name: '增强结果', exact: true })).toHaveAttribute('src', refreshed[1]!)
   await expect(compare.getByRole('img', { name: '原图与增强结果灰度直方图' })).toBeVisible()
   await dialog.getByRole('button', { name: '返回纸张预览' }).click()
   await expect(compare).toHaveCount(0)
   await expect(confirm).toBeEnabled()
   await expect(save).toBeEnabled()
-  expect(await frame.locator('img').evaluateAll(images => images.map(image => image.getAttribute('src')))).toEqual(outputs)
+  expect(await frame.locator('img').evaluateAll(images => images.map(image => image.getAttribute('src')))).toEqual(refreshed)
   await dialog.getByRole('button', { name: '效果对照', exact: true }).click()
   await dialog.getByRole('button', { name: '原始影像', exact: true }).click()
   await expect(compare).toHaveCount(0)
@@ -728,6 +747,11 @@ test('Inspector 单项复位与双端点色阶保留独立参数及有效范围'
   await expect(brightness).toHaveValue('0')
   await expect(contrast).toHaveValue('20')
   await expect(confirm).toBeEnabled()
+  await dialog.getByRole('button', { name: '撤销影像调整' }).click()
+  await expect(brightness).toHaveValue('15')
+  await dialog.getByRole('button', { name: '重做影像调整' }).click()
+  await expect(brightness).toHaveValue('0')
+  await expect(contrast).toHaveValue('20')
   await basic.getByRole('slider', { name: '亮度滑块' }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('inspector-basic.png') })
   const black = tone.getByRole('spinbutton', { name: '黑场', exact: true })
@@ -740,6 +764,12 @@ test('Inspector 单项复位与双端点色阶保留独立参数及有效范围'
   await white.fill('220')
   await white.press('Tab')
   await expect(whiteHandle).toHaveAttribute('aria-valuenow', '220')
+  await basic.getByRole('button', { name: '复位基础调整' }).click()
+  await expect(contrast).toHaveValue('0')
+  await expect(black).toHaveValue('35')
+  await expect(white).toHaveValue('220')
+  await dialog.getByRole('button', { name: '撤销影像调整' }).click()
+  await expect(contrast).toHaveValue('20')
   await expect(confirm).toBeEnabled()
   const previous = await image.getAttribute('src')
   const runway = tone.locator('.el-slider__runway')
@@ -997,6 +1027,101 @@ test('打印工作台390宽度下侧栏可折叠恢复，设置与输出无横�
   await settingsTab(dialog, '影像')
   await expect(dialog.getByRole('spinbutton', { name: '亮度', exact: true })).toBeVisible()
   await expect.poll(() => dialog.locator('.print-settings-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+})
+
+test('同页码影像在处理途中和完成后重排，副本按原选图匹配且不重复处理', async ({ page }) => {
+  const gate = holdRequest()
+  const fetched: number[] = []
+  await prepareReader(page, { count: 3 })
+  // 三张均标为 P1，以实际像素区分原选图，避免仅校验页码或标签。
+  await page.route('**/reader-sample/**', async (route) => {
+    const id = Number(route.request().url().match(/-(\d+)\.svg$/)![1])
+    if (route.request().resourceType() === 'fetch') {
+      fetched.push(id)
+      if (id === 1) { await gate.ready }
+    }
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg width="120" height="160" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="${['red', 'lime', 'blue'][id]}"/></svg>`,
+    })
+  })
+  await page.goto(`/archive?bah=${firstBah}`)
+  for (const i of [0, 1, 2]) { await page.locator('.thumb-check').nth(i).click() }
+  await page.getByRole('button', { name: '打印选中页面（3）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  const images = page.frameLocator('.print-paper-frame').locator('img')
+  async function reverse() {
+    await dialog.getByRole('button', { name: '排序', exact: true }).click()
+    await page.getByRole('menuitem', { name: '反向顺序' }).click()
+  }
+  await expect(confirm).toBeEnabled()
+  await settingsTab(dialog, '影像')
+  await dialog.getByRole('button', { name: '文字清晰', exact: true }).click()
+  try {
+    await expect(dialog.getByRole('progressbar', { name: '增强影像进度' })).toHaveJSProperty('value', 1)
+    await reverse()
+    await expect(confirm).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: '保存排版 PDF' })).toBeDisabled()
+  }
+  finally { gate.release() }
+  await expect(confirm).toBeEnabled()
+  const copies = await images.evaluateAll(nodes => nodes.map((node) => {
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.drawImage(node as HTMLImageElement, 0, 0)
+    const rgb = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)
+    return { src: node.getAttribute('src'), channel: rgb.indexOf(Math.max(...rgb)) }
+  }))
+  expect(copies.map(copy => copy.channel)).toEqual([2, 1, 0])
+  expect(copies.every(copy => copy.src?.startsWith('blob:'))).toBe(true)
+  await reverse()
+  await expect(confirm).toBeEnabled()
+  expect(await images.evaluateAll(nodes => nodes.map(node => node.getAttribute('src')))).toEqual(copies.map(copy => copy.src).reverse())
+  expect(fetched).toEqual([0, 1, 2])
+})
+
+test('增强中断后阻止输出，重试成功后可取消下一次处理并恢复原图', async ({ page }) => {
+  const gate = holdRequest()
+  let attempt = 0
+  await prepareReader(page, { count: 2 })
+  await page.route('**/reader-sample/**', async (route) => {
+    if (route.request().resourceType() === 'fetch') {
+      attempt++
+      // 让第二张在首次进度刷新之前失败，定位不能取界面上合并过的计数。
+      if (attempt === 2) { return route.fulfill({ status: 503 }) }
+      if (attempt === 5) { await gate.ready }
+    }
+    await route.fallback()
+  })
+  await page.goto(`/archive?bah=${firstBah}`)
+  await page.locator('.type-tabs .el-checkbox').first().click()
+  await page.getByRole('button', { name: '打印选中页面（2）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  const save = dialog.getByRole('button', { name: '保存排版 PDF' })
+  const image = page.frameLocator('.print-paper-frame').locator('img').first()
+  await expect(confirm).toBeEnabled()
+  const original = await image.getAttribute('src')
+  await settingsTab(dialog, '影像')
+  await dialog.getByRole('button', { name: '文字清晰', exact: true }).click()
+  const retry = dialog.getByRole('button', { name: '重新增强' })
+  await expect(retry).toBeVisible()
+  await expect(dialog.getByRole('alert')).toContainText('选图 2 · P1 · 影像获取失败（HTTP 503）')
+  await expect(confirm).toBeDisabled()
+  await expect(save).toBeDisabled()
+  await retry.click()
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  await expect(confirm).toBeEnabled()
+  await dialog.getByRole('slider', { name: '亮度滑块' }).fill('10')
+  try {
+    await expect.poll(() => attempt).toBe(5)
+    await dialog.getByRole('button', { name: '取消增强' }).click()
+  }
+  finally { gate.release() }
+  await expect(image).toHaveAttribute('src', original!)
+  await expect(confirm).toBeEnabled()
+  await expect(save).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: '原始影像', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('打印页码与选页和排版实时同步，增强处理中不归零', async ({ page }) => {

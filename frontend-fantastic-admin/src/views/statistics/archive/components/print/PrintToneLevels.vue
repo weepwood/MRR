@@ -37,7 +37,9 @@ function setWhite(value: number | undefined) { if (value !== undefined && Number
 .tone-levels { display: flex; flex-direction: column; gap: 7px; min-width: 0; font-size: 12px; }
 .tone-label { display: flex; align-items: center; justify-content: space-between; }
 .tone-label :deep(.el-button) { width: 24px; height: 22px; padding: 0; }
-.tone-slider { width: auto; margin: 10px 11px; }
+
+/* 为两端的 36px 拖动热区各留出半个手柄，避免原始 0 / 255 时撑宽设置栏。 */
+.tone-slider { width: auto; margin: 10px 18px; }
 .tone-slider :deep(.el-slider__runway) { background: linear-gradient(to right, #000, #fff); border: 1px solid var(--divider); }
 .tone-slider :deep(.el-slider__bar) { background: transparent; box-shadow: inset 0 0 0 1px var(--color-primary); }
 .tone-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

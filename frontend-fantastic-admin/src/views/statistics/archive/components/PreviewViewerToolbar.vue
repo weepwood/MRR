@@ -231,9 +231,19 @@ function openSettings() {
   openReadingSettings()
 }
 function command(id: ToolCommand, event: MouseEvent, fromMenu = false) {
-  if (fromMenu) { closeMore(); void nextTick(() => moreButton.value?.focus()) }
+  const focusAdjustments = id === 'enhance' && !props.adjustmentsOpen && event.detail === 0
+  if (fromMenu) {
+    closeMore()
+    if (!focusAdjustments) { void nextTick(() => moreButton.value?.focus()) }
+  }
   emit('command', id)
-  if (!fromMenu) { restoreReaderFocusAfterPointer(event) }
+  if (focusAdjustments) {
+    // 键盘打开时，菜单收起后的焦点直接交给本阅读区的亮度滑块。
+    void nextTick(() => toolbarRoot.value?.closest('.mrr-reader-tools-host')
+      ?.querySelector<HTMLInputElement>('.reader-adjustments input[type="range"]')
+      ?.focus({ preventScroll: true }))
+  }
+  else if (!fromMenu) { restoreReaderFocusAfterPointer(event) }
 }
 function closeWithFocus() {
   closeMore()

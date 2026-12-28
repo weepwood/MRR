@@ -6,7 +6,7 @@ import { getTypeLabel } from '../constants'
 import { advisePrintEnhancement, PRINT_ADVICE_EDGE } from './print-advice'
 import { createPrintPlan } from './print-document'
 import { enhancementActive, MAX_ENHANCE_PIXELS } from './print-enhancement'
-import { enhanceInWorker } from './print-enhancement-worker'
+import { createEnhancementWorker } from './print-enhancement-worker'
 
 function check(signal: AbortSignal) {
   if (signal.aborted) { throw new DOMException('输出已取消', 'AbortError') }
@@ -51,6 +51,7 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
   const urls: string[] = []
   const release = () => { urls.splice(0).forEach(url => URL.revokeObjectURL(url)) }
   if (!enhancementActive(plan.settings.enhancement)) { return { plan, release } }
+  let worker: ReturnType<typeof createEnhancementWorker> | undefined
   try {
     let bytes = 0
     const images = []
@@ -70,7 +71,8 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
         const ctx = context(canvas)
         ctx.drawImage(decoded.source, 0, 0)
         const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
-        const enhanced = await enhanceInWorker(pixels, plan.settings.enhancement, signal)
+        worker ??= createEnhancementWorker()
+        const enhanced = await worker.enhance(pixels, plan.settings.enhancement, signal)
         check(signal)
         ctx.putImageData(enhanced, 0, 0)
         const output = await canvasBlob(canvas, 'image/png')
@@ -92,6 +94,7 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
     return { plan: createPrintPlan(images, plan.settings, plan.securityMark, plan.securityOpacity, plan.filename), release }
   }
   catch (error) { release(); throw error }
+  finally { worker?.terminate() }
 }
 
 /**

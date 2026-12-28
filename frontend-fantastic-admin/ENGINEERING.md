@@ -5,27 +5,9 @@
 
 ---
 
-## 1. 技术栈总览
+## 1. 工具链
 
-| 层次 | 技术 | 版本 | 用途 |
-|------|------|------|------|
-| 框架 | Vue 3 | ^3.5 | Composition API + `<script setup>` |
-| 语言 | TypeScript | ^5.9 | 类型安全 |
-| 构建 | Vite | ^8.0 | HMR + 构建 |
-| UI 组件 | Element Plus | ^2.13 | 表单/表格/弹窗/布局 |
-| UI 框架 | Fantastic Admin (Fa*) | - | 内置 41 个业务组件 |
-| CSS | UnoCSS (Wind3) | ^66.6 | 原子化 CSS |
-| 状态管理 | Pinia | ^3.0 | 全局状态 |
-| 路由 | Vue Router | ^5.0 | SPA 路由 |
-| HTTP | Axios | ^1.14 | API 请求 |
-| 表单验证 | VeeValidate + Zod | ^4.15 / ^4.3 | 声明式校验 |
-| 图标 | Lucide Vue + Iconify | - | 统一图标 |
-| 包管理 | pnpm | ^10.33 | 依赖管理 |
-| 代码生成 | Plop | ^4.0 | 模板化创建 |
-| Lint | ESLint (Antfu) | ^10.1 | 代码检查 |
-| Style | Stylelint | ^17.6 | 样式检查 |
-
----
+按 [package.json](package.json) 和[锁文件](pnpm-lock.yaml)确定版本。安装前可在仓库根运行 `python3 scripts/engineering_preflight.py --scope frontend`。
 
 ## 2. 项目结构
 
@@ -33,60 +15,7 @@
 
 在仓库根运行 `python3 scripts/check_architecture_boundaries.py`。检查覆盖相对路径、@/、字面量动态导入和转出。移除旧引用时同步缩减 [逐文件清单](../quality/frontend-page-imports.json)，不要用目录通配符放行。动态拼接和自动导入仍需代码审查。
 
-```
-src/
-├── api/                      # API 层
-│   ├── index.ts              # Axios 实例 + 拦截器
-│   ├── types.ts              # 所有 API 类型定义
-│   └── modules/              # 按领域划分的 API 模块
-├── assets/                   # 静态资源
-│   ├── icons/                # SVG 图标
-│   ├── images/               # 图片
-│   └── styles/               # 全局样式
-│       ├── globals.css       # CSS 变量 / 全局样式
-│       ├── nprogress.css
-│       └── resources/        # SCSS 变量与工具函数
-├── components/               # 业务组件
-│   ├── AccountButton/        # 用户头像/下拉组件
-│   │   ├── index.vue
-│   │   └── profile.vue
-│   ├── AccountForm/          # 登录/注册/密码表单
-│   └── shared/               # 共享业务组件
-├── features/                 # 跨页业务组件及其私有实现
-├── layouts/                  # 布局组件
-│   ├── index.vue             # 主布局
-│   └── components/
-│       ├── Header/           # 顶部导航
-│       ├── MainSidebar/      # 一级侧栏
-│       ├── SubSidebar/       # 二级侧栏
-│       ├── Topbar/           # 工具栏 + 面包屑 + 标签栏
-│       └── ...
-├── menu/                     # 菜单配置
-├── mock/                     # Mock 数据 (开发环境)
-├── router/
-│   ├── index.ts              # 路由实例
-│   ├── routes.ts             # 路由定义
-│   ├── guards.ts             # 导航守卫
-│   └── extensions.ts         # 路由扩展 (标签栏集成)
-├── settings/                 # 应用配置
-├── store/
-│   └── modules/              # Pinia 状态模块
-├── types/                    # TypeScript 类型声明
-├── ui/
-│   ├── components/           # Fa* 组件库 (41 个)
-│   ├── provider/             # UI 提供者 (ElementPlus 安装)
-│   └── shadcn/               # shadcn-vue 组件
-├── utils/
-│   ├── composables/          # 组合式函数
-│   └── ...
-└── views/                    # 页面组件 (默认由 router/routes.ts 静态注册)
-    ├── index.vue             # 首页/仪表盘
-    ├── login.vue             # 登录页
-    ├── records/index.vue     # 扫描记录管理
-    ├── statistics/index.vue  # 统计分析
-    ├── users/index.vue       # 用户管理
-    └── ...
-```
+目录以 [src](src/) 为准。
 
 ### 2.1 目录约定
 
@@ -102,67 +31,9 @@ src/
 
 ## 3. Vue 3 编码约定
 
-### 3.1 SFC 结构
+使用 Vue 3、TypeScript 和 `<script setup>`，块顺序与格式由 [ESLint](eslint.config.js) 检查。
 
-每个 `.vue` 文件严格遵循以下区块顺序：
-
-```vue
-<route lang="yaml">
-meta:
-  title: 页面标题
-  icon: icon-name
-  constant: false
-  auth: ['permission:code']
-</route>
-
-<script setup lang="ts">
-defineOptions({ name: 'PageName' })
-
-// 1. 类型导入 (from @/api/types 或 @/types)
-import type { ScanRecord } from '@/api/types'
-
-// 2. 组件导入 (局部组件)
-import DetailDialog from './components/DetailDialog.vue'
-
-// 3. Vue/Router/Pinia 组合式 API
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { useUserStore } from '@/store/modules/user'
-
-// 4. API 模块导入
-import { getRecords, deleteRecord } from '@/api/modules/records'
-
-// 5. 响应式状态
-const loading = ref(false)
-const tableData = ref<ScanRecord[]>([])
-
-// 6. 计算属性
-const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
-
-// 7. 函数定义 (按生命周期顺序)
-async function loadData() { /* ... */ }
-function handleSearch() { /* ... */ }
-function handleCreate() { /* ... */ }
-function handleEdit(row: ScanRecord) { /* ... */ }
-function handleDelete(id: number) { /* ... */ }
-
-// 8. 生命周期
-onMounted(() => { loadData() })
-
-// 9. 侦听器
-watch(searchText, () => { loadData() })
-</script>
-
-<template>
-  <!-- 模板 -->
-</template>
-
-<style scoped>
-/* 作用域样式 */
-</style>
-```
-
-### 3.2 命名规范
+### 命名规范
 
 | 类别 | 规范 | 示例 |
 |------|------|------|
@@ -177,66 +48,13 @@ watch(searchText, () => { loadData() })
 | Pinia Store | useXxxStore | `useUserStore`, `useSettingsStore` |
 | API 函数 | 动词 + 资源 | `getRecords`, `deleteRecord`, `updateUser` |
 
-### 3.3 `<script setup>` 约定
-
-```vue
-<script setup lang="ts">
-// ✅ 正确: defineOptions 放在最前
-defineOptions({ name: 'RecordsPage' })
-
-// ✅ 正确: 使用 type-only 导入
-import type { ScanRecord } from '@/api/types'
-
-// ✅ 正确: defineProps / defineEmits 紧随导入之后
-const props = defineProps<{ recordId: number }>()
-const emit = defineEmits<{ close: []; saved: [id: number] }>()
-
-// ❌ 避免: 在 setup 中使用选项式 API
-// export default { methods: { ... } }
-
-// ❌ 避免: 非必要的 this 引用
-</script>
-```
-
----
+类型引用用 `import type`。组件输入和事件放在 `defineProps` 与 `defineEmits`，按当前模块的类型约定声明。
 
 ## 4. API 层规范
 
-### 4.1 模块文件结构
+页面使用 [API 模块](src/api/modules/)，通过[统一客户端](src/api/index.ts)处理会话。错误类型判断可单独引入 `isAxiosError`。
 
-每个 `api/modules/*.ts` 文件遵循统一模式——使用类型安全封装函数：
-
-```typescript
-import type { PaginatedResult, ScanRecord, ScanRequest } from '../types'
-import api, { deleteRequest, getRequest, postRequest, putRequest } from '../index'
-
-/** GET /api/v1/scan/page — 分页获取扫描记录 */
-export function getScanList(params: { page: number, size: number }) {
-  return getRequest<PaginatedResult<ScanRecord>>('/api/v1/scan/page', { params })
-}
-
-/** POST /api/v1/scan — 创建新的扫描记录 */
-export function createScan(data: ScanRequest) {
-  return postRequest<ScanRecord>('/api/v1/scan', data)
-}
-
-/** PUT /api/v1/scan/{id} — 更新扫描记录 */
-export function updateScan(id: string | number, data: Partial<ScanRequest>) {
-  return putRequest<ScanRecord>(`/api/v1/scan/${id}`, data)
-}
-
-/** DELETE /api/v1/scan/{id} — 删除扫描记录 */
-export function deleteScan(id: string | number) {
-  return deleteRequest(`/api/v1/scan/${id}`)
-}
-
-/** POST /api/v1/scan/batch-download — blob 下载（原始 api，响应不拆包） */
-export function batchDownloadRecords(ids: (string | number)[]) {
-  return api.post('/api/v1/scan/batch-download', { ids }, { responseType: 'blob' })
-}
-```
-
-### 4.2 响应约定
+### 响应约定
 
 Axios 拦截器会尝试识别响应中的业务码（`code` / `status`），**仅在命中错误条件时** reject 或触发跳转；其余情况把 `response.data` 整体**原样返回，不做拆包**，返回类型为 `ApiResult<T>`。业务数据在 `res.data`，`meta.requestId` 等同级字段可直接读取。
 
@@ -244,208 +62,15 @@ Axios 拦截器会尝试识别响应中的业务码（`code` / `status`），**�
 - **`api.get`/`api.post` (raw)**：用于 blob 二进制下载（`responseType: 'blob'`）。Blob 解析不出业务码，因未命中错误条件而原样返回；需要读取响应头时使用 `getRawRequest`（`src/api/raw-response.ts`）
 - 命中 `code` 非 2xx、`status === 0`、401 或密码强制修改时，由拦截器统一 reject / 登出 / 跳转；`status === 1` 与 `UP/DOWN/WARNING/UNKNOWN` 状态串按原样放行。调用方只负责 `try/catch`
 
-```typescript
-// ✅ 标准 JSON API：类型安全封装返回完整 ApiResult
-const res = await getRequest<MyData>('/api/v1/resource')
-console.log(res.data)             // MyData | undefined
-console.log(res.meta?.requestId)  // 可用于诊断
-
-// ✅ Blob 下载：用原始 api.get（避免业务码解析影响二进制）
-const blob = await api.get<Blob>('/api/v1/export', { responseType: 'blob' })
-
-// ✅ Auth 端点：用 postRequest + skipGlobalError
-postRequest<LoginResponse>('/api/v1/auth/login', payload, { skipGlobalError: true })
-```
-
-### 4.3 错误处理
-
-```typescript
-// API 层: 不捕获异常，让调用方处理
-export function getScanList(params: { page: number, size: number }) {
-  return getRequest<PaginatedResult<ScanRecord>>('/api/v1/scan/page', { params })
-}
-
-// 视图层: try/catch/finally
-async function loadData() {
-  loading.value = true
-  try {
-    const res = await getScanList({ page: page.value, size: pageSize.value })
-    tableData.value = res.data?.list ?? []
-    total.value = res.data?.total ?? 0
-  }
-  catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : '加载失败'
-    ElMessage.error(msg)
-  }
-  finally {
-    loading.value = false
-  }
-}
-```
-
-### 4.4 skipGlobalError 配置
-
-Axios 实例请求配置支持 `skipGlobalError: true`，跳过全局 toast 错误提示：
-
-```typescript
-interface AxiosRequestConfig {
-  retry?: boolean         // 启用重试 (最大 3 次)
-  retryCount?: number     // 当前重试次数 (内部使用)
-  skipGlobalError?: boolean  // 跳过全局错误提示 (auth 端点使用)
-}
-```
-
-### 4.5 401 防抖
-
-并发 401 响应时通过 `isLoggingOut` 标志防止多次登出重定向。
-
----
+错误与 401 并发处理以[统一客户端](src/api/index.ts)、[重试判断](src/utils/request-retry.ts)和[接口测试](src/api/__tests__/)为准。自行展示业务错误时评估 `skipGlobalError`，避免重复提示。
 
 ## 5. Pinia Store 规范
 
-### 5.1 Store 定义模式
-
-```typescript
-// store/modules/user.ts
-import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
-import { login as apiLogin } from '@/api/modules/auth'
-
-export const useUserStore = defineStore('user', () => {
-  // 1. State (使用 ref)
-  const token = ref(localStorage.getItem('token') || '')
-  const profile = ref<AuthUser | null>(null)
-
-  // 2. Getters (使用 computed)
-  const isLoggedIn = computed(() => !!token.value)
-  const roleCode = computed(() => profile.value?.roleCode ?? '')
-
-  // 3. Actions (普通函数)
-  async function login(username: string, password: string) {
-    const res = await apiLogin({ username, password })
-    token.value = res.token
-    profile.value = res.user
-    localStorage.setItem('token', res.token)
-  }
-
-  function logout() {
-    token.value = ''
-    profile.value = null
-    localStorage.removeItem('token')
-  }
-
-  return { token, profile, isLoggedIn, roleCode, login, logout }
-})
-```
-
-### 5.2 Store 职责划分
-
-| Store | 职责 | 持久化 |
-|-------|------|--------|
-| `user` | 认证状态、用户信息、权限 | localStorage |
-| `settings` | 主题/布局/偏好设置 | localStorage |
-| `menu` | 菜单树生成与过滤 | 无 |
-| `route` | 路由表生成 | 无 |
-| `tabbar` | 标签栏状态 | 无 |
-| `keepAlive` | 页面缓存管理 | 无 |
-
-### 5.3 跨 Store 访问
-
-```typescript
-// store/modules/xxx.ts
-import { useUserStore } from './user'
-
-export const useSomeStore = defineStore('some', () => {
-  const userStore = useUserStore()
-
-  function canAccess(permission: string) {
-    return userStore.permissions.includes(permission)
-  }
-
-  return { canAccess }
-})
-```
-
----
+沿用[组合式 Store](src/store/modules/)，同时访问多个 Store 时避免在初始化阶段相互取值。会话生命周期以[用户模块](src/store/modules/user.ts)为准。页面不要另存凭据或从缓存推断登录。
 
 ## 6. 路由规范
 
-### 6.1 路由定义 (`router/routes.ts`)
-
-当前唯一受支持的注册方式为显式 `frontend` 路由表 `router/routes.ts`。历史 filesystem/backend 配置兼容归一为 frontend，守卫通过 `router.addRoute('layout', childRoute)` 动态注册已审核业务路由。以下代码为节选，完整定义见 `router/routes.ts`。
-
-```typescript
-// 常量路由 (无需登录)
-export const constantRoutes: RouteRecordRaw[] = [
-  {
-    path: '/login',
-    name: 'login',
-    component: () => import('@/views/login.vue'),
-    meta: { title: '登录' },
-  },
-]
-
-// 系统路由 (始终存在)：layout 容器 + 子路由，component 使用动态 import 懒加载
-export const systemRoutes: RouteRecordRaw[] = [
-  {
-    path: '/',
-    name: 'layout',
-    component: () => import('@/layouts/index.vue'),
-    meta: { breadcrumb: false },
-    children: [
-      {
-        path: '',
-        name: 'home',
-        component: () => import('@/views/index.vue'),
-        meta: { icon: 'i-lucide:house' },
-      },
-    ],
-  },
-]
-
-// 异步路由 (登录并按权限生成后注册到 'layout')
-export const asyncRoutes: Route.recordMainRaw[] = [
-  {
-    meta: { title: '系统', icon: 'i-lucide:settings' },
-    children: [
-      {
-        path: '/users',
-        component: () => import('@/views/users/index.vue'),
-        meta: { title: '用户管理', icon: 'i-lucide:user-round', auth: ['user:manage'], cache: true },
-      },
-    ],
-  },
-]
-```
-
-### 6.2 路由元信息约定
-
-```typescript
-meta: {
-  title?: string | (() => string) // 页面标题
-  icon?: string         // 菜单图标
-  auth?: string | string[] // 所需权限；数组满足任一即可访问，未声明表示登录即可访问
-  menu?: boolean        // 是否在菜单中显示
-  breadcrumb?: boolean  // 是否显示面包屑
-  cache?: boolean | string | string[] // 页面缓存 (配合 keepAlive)
-  noCache?: string | string[] // 不缓存的组件名
-  activeMenu?: string   // 高亮菜单项
-  link?: string         // 外链
-}
-```
-
-### 6.3 导航守卫
-
-`router/guards.ts` 中 `setupGuards` 的注册顺序：
-
-1. **`setupRoutes`** — 外部调阅上下文 / 会话验证 → 按 `routeBaseOn` 生成并注册路由
-2. **`setupRedirectAuthChildrenRoute`** — 为父路由挑选首个有权限的子路由
-3. **`setupProgress`** — NProgress 加载条 (延迟 200ms)
-4. **`setupTitle`** — 动态文档标题 (`afterEach`)
-5. **`setupKeepAlive`** — 页面缓存管理 (`afterEach`)
-6. **`setupOther`** — 滚动到顶部 (`afterEach`)
-
----
+[路由表](src/router/routes.ts)显式注册前端路由，历史配置归一到 frontend。同步维护[守卫](src/router/guards.ts)、[菜单](src/store/modules/menu.ts)和[页面清单测试](src/router/ui-page-catalog.test.ts)。核对首次进入、重载和直接打开链接时的拒绝与跳转行为。
 
 ## 7. 组件设计规范
 
@@ -500,30 +125,7 @@ const emit = defineEmits<{
 
 ### 7.4 权限表达
 
-仓库**没有** `v-auth` 自定义指令。统一使用 `useAuth()`（`src/utils/composables/useAuth.ts`）返回的 `auth()` / `authAll()`，配合 `v-if` 或 `:disabled` 控制按钮与操作入口：
-
-```vue
-<script setup lang="ts">
-const { auth, authAll } = useAuth()
-const canDelete = computed(() => auth('record:delete'))
-const canManage = computed(() => auth(['record:manage', 'user:manage']))
-const canBatch = computed(() => authAll(['record:read', 'record:download']))
-</script>
-
-<template>
-  <el-button v-if="canDelete" @click="handleDelete">删除</el-button>
-  <el-button v-if="canManage">管理</el-button>
-  <el-button v-if="canBatch">批量下载</el-button>
-</template>
-```
-
-判定规则：会话未验证（`isSessionVerified`）一律拒绝；`ADMIN` 角色直通；`settings.app.enablePermission` 关闭时放行；其余按 `src/utils/permission.ts` 的权限继承表判定。`auth()` 传数组为「满足任一」，`authAll()` 要求全部满足。
-
-页面级拦截在 `src/App.vue`：`isAuth` 先经 `canRenderArchiveRoute(...)` 放行外部调阅 / 遗留档案路由，否则执行 `route.matched.every(item => auth(item.meta.auth ?? ''))`，不满足时渲染 `FaNotAllowed`；菜单过滤在 `store/modules/menu.ts`。无调用的历史 FaAuth 包装已删除；权限仍由现有路由守卫与业务权限判断负责。
-
-前端只负责可见性，**后端是唯一授权边界**；`auth()` 的结果不得作为跳过服务端鉴权的依据。
-
----
+可见性用 [useAuth](src/utils/composables/useAuth.ts)，传入非空权限数组时 `auth` 检查任一，`authAll` 检查全部。空数组不会拒绝访问。核对[页面渲染](src/App.vue)、[权限继承](src/utils/permission.ts)和服务端实际授权。
 
 ## 8. 样式规范
 
@@ -608,30 +210,7 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
 
 ## 9. 状态管理数据流
 
-```
-用户操作 → View (Vue SFC)
-              │
-              ▼
-          API Module (api/modules/*.ts)
-              │
-              ▼
-          Axios Instance (api/index.ts)
-              │ 请求拦截器 → 注入 Token
-              │ 响应拦截器 → 识别业务码，未命中错误则原样返回
-              ▼
-          后端 API
-              │
-              ▼
-          API Module ← 返回 ApiResult<T>
-              │
-              ▼
-          View / Store
-              │
-              ▼
-          更新响应式状态 → UI 更新
-```
-
-### 9.1 本地 vs 全局状态决策
+只在跨组件或跨路由共享时使用 Store。
 
 | 状态类型 | 存放位置 | 示例 |
 |----------|----------|------|
@@ -640,97 +219,13 @@ UnoCSS 原子类 (首选) → scoped CSS → 全局 CSS
 | 服务端数据 | API 模块 | 扫描记录、统计 |
 | URL 参数 | `useRoute().query` | 分页页码、搜索条件 |
 
-```typescript
-// ✅ 正确: 列表页数据使用局部 ref, 不放入 Store
-const tableData = ref<ScanRecord[]>([])
-
-// ✅ 正确: 全局认证信息放入 Store
-const userStore = useUserStore()
-const token = computed(() => userStore.token)
-```
-
----
-
 ## 10. 表单验证规范
 
-### 10.1 使用 VeeValidate + Zod
-
-```vue
-<script setup lang="ts">
-import { useForm } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
-import { z } from 'zod'
-
-const validationSchema = toTypedSchema(z.object({
-  username: z.string().min(1, '用户名不能为空'),
-  password: z.string().min(6, '密码至少 6 位'),
-}))
-
-const { defineField, errors, handleSubmit } = useForm({
-  validationSchema,
-})
-
-const [username, usernameAttrs] = defineField('username')
-const [password, passwordAttrs] = defineField('password')
-
-const onSubmit = handleSubmit(async (values) => {
-  await login(values.username, values.password)
-})
-</script>
-
-<template>
-  <form @submit="onSubmit">
-    <el-form-item label="用户名" :error="errors.username">
-      <el-input v-model="username" v-bind="usernameAttrs" />
-    </el-form-item>
-    <el-form-item label="密码" :error="errors.password">
-      <el-input v-model="password" type="password" v-bind="passwordAttrs" />
-    </el-form-item>
-    <el-button type="primary" native-type="submit">登录</el-button>
-  </form>
-</template>
-```
-
----
+账号表单参照 [EditPasswordForm](src/components/AccountForm/EditPasswordForm.vue) 和 [toAccountSchema](src/components/AccountForm/account-schema.ts)。这个适配器只覆盖显式初值的扁平标量字段，详见[契约测试](src/components/AccountForm/account-schema.test.ts)。
 
 ## 11. 错误处理规范
 
-```typescript
-// API 层: 使用类型安全封装, 不吞异常
-export function getRecords() {
-  return getRequest<PaginatedResult<ScanRecord>>('/api/v1/scan/page')
-}
-
-// 视图层: 统一 try/catch 模式
-async function loadData() {
-  loading.value = true
-  try {
-    const res = await getRecords()
-    tableData.value = res.data?.list ?? []
-    total.value = res.data?.total ?? 0
-  } catch (e: any) {
-    ElMessage.error(e?.message || '加载失败')
-  } finally {
-    loading.value = false
-  }
-}
-
-// 视图层: 写入操作需用户确认
-async function handleDelete(id: number) {
-  try {
-    await actionDialog.confirm('确定删除这条记录吗？', '删除记录', { type: 'warning', confirmButtonText: '删除' })
-  } catch {
-    return
-  }
-  await deleteRecord(id)
-  ElMessage.success('删除成功')
-  await loadData()
-}
-```
-
-从 `@/ui/components/ActionDialog` 导入 `actionDialog`。确认后继续请求，关闭或取消时 Promise 拒绝。
-
----
+错误提示参照[全局去重测试](src/api/__tests__/global-error-toast.test.ts)。破坏性操作通过 [actionDialog](src/ui/components/ActionDialog/index.ts) 确认，取消或关闭后不得继续请求。确认后若数据已变更，刷新并重新确认，不能自动重放旧决定。
 
 ## 12. 性能规范
 
@@ -767,13 +262,7 @@ const displayData = computed(() =>
 
 ### 12.3 缓存策略
 
-```typescript
-// ✅ 正确: 请求缓存 (antd/缓存工具)
-// ✅ 正确: keep-alive 页面缓存 (已由路由守卫自动处理)
-// ✅ 正确: 计算属性而非方法调用
-```
-
----
+区分页面状态复用与 HTTP 缓存。医疗影像和下载响应按[架构边界](../ARCHITECTURE.md)处理，不用放宽缓存策略换取计时改善。
 
 ## 13. 图标使用规范
 
@@ -798,76 +287,19 @@ import { Search, Edit, Delete } from 'lucide-vue-next'
 
 ## 14. 国际化约定
 
-虽然当前版本仅支持中文，但编码时遵循 i18n 友好原则：
-
-```vue
-<template>
-  <!-- ✅ 正确: UI 文案使用 Element Plus 内置国际化 -->
-  <el-table :empty-text="'暂无数据'" />
-
-  <!-- ✅ 正确: 业务文案后续接入 i18n 时易迁移 -->
-  <span>{{ '扫描记录' }}</span>
-</template>
-```
-
----
+按统一中文术语表达状态，组件库文案与业务提示分开维护。
 
 ## 15. 环境变量规范
 
-| 变量 | 环境 | 默认值 | 说明 |
-|------|------|--------|------|
-| `VITE_APP_TITLE` | 全部 | MRR 管理系统 | 应用标题 |
-| `VITE_APP_API_BASEURL` | dev | `http://localhost:18045` | 后端 API 地址 |
-| `VITE_APP_API_BASEURL` | prod | `/` | 生产环境同域或反向代理 |
-| `VITE_BUILD_MOCK` | test | true | 测试环境启用 Mock |
-| `VITE_BUILD_COMPRESS` | prod | gzip,brotli | 构建压缩 |
-| `VITE_BUILD_SOURCEMAP` | test/prod | false | Source Map |
-
-> 生产构建的 modern polyfill 由 `vite/plugins.ts` 固定开启（`modernPolyfills: true`），`scripts/verify-chrome86-build.mjs` 会校验产物中的 polyfill 内容。`.env.production` 中遗留的 `VITE_BUILD_MODERN_POLYFILLS` 声明没有任何代码读取点，**不生效也请勿依赖**；关闭 polyfill 会破坏 Chrome 86 基线。
-
----
+构建参数按实际读取点核对。生产 modern polyfill 由 [Vite 插件](vite/plugins.ts)固定开启，环境文件中旧的同名开关不生效。用[兼容性检查](scripts/verify-chrome86-build.mjs)验证构建产物。
 
 ## 16. 提交规范
 
-遵循 Conventional Commits，由 `.commitlintrc.js` 和 `cz-git` 强制执行：
-
-```
-<type>(<scope>): <description>
-
-类型: feat | fix | docs | style | refactor | perf | test | chore | ci
-范围:   component | api | store | router | style | build | deps
-```
-
-示例：
-```
-feat(records): 添加批量导出功能
-fix(api): 修复 Token 刷新时 401 循环
-style(theme): 调整表格行高亮颜色
-```
-
----
+提交类型以 [commitlint 配置](.commitlintrc.js)为准，中文说明目的。
 
 ## 17. 测试策略
 
-| 测试类型 | 工具 | 覆盖范围 |
-|----------|------|----------|
-| 单元测试 | Vitest | Store、Utils、API 模块 |
-| 组件测试 | Vitest + Vue Test Utils | Fa* 组件、业务组件 |
-| E2E | Playwright | 核心用户流程 |
-
-```typescript
-// store 单元测试示例
-describe('useUserStore', () => {
-  it('login 后应保存 token', async () => {
-    const store = useUserStore()
-    await store.login('admin', '123456')
-    expect(store.token).toBeTruthy()
-    expect(store.isLoggedIn).toBe(true)
-  })
-})
-```
-
----
+按[验证索引](../docs/README.md#按改动选择验证)选层级。状态竞争用可控时序，布局和原生事件在浏览器验证，真实接口交付在隔离联调验证。只有输入、失败条件、观察结果和运行环境都等价时，才合并重复断言。
 
 ## 18. 开发工作流
 

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { ToolbarDirection, ToolbarGripSide, ToolbarPosition, ToolbarPreferences } from '../utils/floating-toolbar'
-import { Plus } from '@element-plus/icons-vue'
+import type { ToolbarGripSide, ToolbarPosition } from '../utils/floating-toolbar'
+import { Ellipsis, Plus } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { switchTiming } from '@/utils/motion-preference'
-import { INLINE_TOOLBAR_POSITION_KEY, normalizeToolbarPreferences, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarGripSide, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
+import { useToolbarAutoHide } from '../composables/useToolbarAutoHide'
+import { INLINE_TOOLBAR_POSITION_KEY, TOOLBAR_POSITION_KEY, toolbarBounds, toolbarGripSide, toolbarPoint, toolbarPosition } from '../utils/floating-toolbar'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { READER_PREFERENCES_CHANGED, readReaderPreferences, useToolbarAppearance } from '../utils/reader-settings'
 
@@ -13,8 +14,11 @@ const grip = ref<HTMLButtonElement | null>(null)
 const expandButton = ref<HTMLButtonElement | null>(null)
 const dragging = ref(false)
 const gripSide = ref<ToolbarGripSide>('left')
-const collapsed = ref(false)
-const direction = ref<ToolbarDirection>('horizontal')
+const initial = readReaderPreferences()
+const preference = props.inline ? initial.inlineToolbar : initial.toolbar
+const autoHide = ref(initial.autoHide)
+const collapsed = ref(autoHide.value || preference.collapsed)
+const direction = ref(initial.toolbar.direction)
 const { surfaceStyle } = useToolbarAppearance()
 let inner: HTMLElement | null = null
 let morph: Animation | undefined
@@ -22,8 +26,9 @@ let morphGeneration = 0
 let host: HTMLElement | null = null
 let bar: HTMLElement | null = null
 let observer: ResizeObserver | undefined
-let saved: ToolbarPosition | null = null
+let saved: ToolbarPosition | null = preference.position
 let drag: { id: number, x: number, y: number, left: number, top: number } | null = null
+const { bindAutoHide, cancelAutoHide } = useToolbarAutoHide(autoHide, collapsed, dragging, showTemporarily)
 
 function applyAppearance() {
   if (!bar) { return }
@@ -54,9 +59,11 @@ function onResize() {
   layout()
 }
 function persist() {
+  // 悬停展开只影响本次展示，拖动或换方向也不能保存临时收起状态。
+  const manualCollapse = !autoHide.value && collapsed.value
   try {
-    if (!saved && !collapsed.value && direction.value === 'horizontal') { localStorage.removeItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY) }
-    else { localStorage.setItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY, JSON.stringify({ position: saved, direction: direction.value, collapsed: collapsed.value })) }
+    if (!saved && !manualCollapse && direction.value === 'horizontal') { localStorage.removeItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY) }
+    else { localStorage.setItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY, JSON.stringify({ position: saved, direction: direction.value, collapsed: manualCollapse })) }
   }
   catch { /* storage may be unavailable */ }
 }
@@ -73,7 +80,7 @@ function cancelMorph() {
   unlockInterior()
 }
 
-async function changePresentation(change: () => void) {
+async function changePresentation(change: () => void, remember = true) {
   if (!bar || dragging.value) { return }
   // Read the actual in-flight geometry before cancelling. Rapid reversals
   // begin from the current rendered shell rather than a stale endpoint.
@@ -81,7 +88,7 @@ async function changePresentation(change: () => void) {
   cancelMorph()
   const generation = morphGeneration
   change()
-  persist()
+  if (remember) { persist() }
   await nextTick()
   if (!bar || generation !== morphGeneration) { return }
   bar.classList.toggle('is-toolbar-vertical', direction.value === 'vertical')
@@ -116,15 +123,24 @@ async function changePresentation(change: () => void) {
     layout()
   }
 }
-function toggleCollapsed() {
+function showTemporarily(visible: boolean) {
+  if (host && bar?.contains(document.activeElement)) { focusReadingSurface(host) }
+  void changePresentation(() => {
+    collapsed.value = !visible
+    emit('collapse', collapsed.value)
+  }, false)
+}
+function toggleCollapsed(event?: MouseEvent) {
+  cancelAutoHide()
   void changePresentation(() => {
     collapsed.value = !collapsed.value
     emit('collapse', collapsed.value)
     void nextTick(() => {
       if (collapsed.value) { expandButton.value?.focus({ preventScroll: true }) }
+      else if (autoHide.value && event?.detail && host) { focusReadingSurface(host) }
       else { grip.value?.focus({ preventScroll: true }) }
     })
-  })
+  }, !autoHide.value)
 }
 function toggleDirection() {
   void changePresentation(() => {
@@ -213,11 +229,23 @@ function keyboard(event: KeyboardEvent) {
   layout()
 }
 function syncReaderPreferences(event: Event) {
-  const patch = (event as CustomEvent<{ toolbar?: ToolbarPreferences, inlineToolbar?: ToolbarPreferences }>).detail
+  const patch = (event as CustomEvent<Partial<typeof initial>>).detail
   const value = props.inline ? patch?.inlineToolbar : patch?.toolbar
-  if (!value && !patch?.toolbar) { return }
+  if (!value && !patch?.toolbar && patch?.autoHide === undefined) { return }
   cancelMorph()
-  if (value) { saved = value.position; collapsed.value = value.collapsed }
+  if (patch.autoHide !== undefined) {
+    cancelAutoHide()
+    autoHide.value = patch.autoHide
+    collapsed.value = autoHide.value
+    emit('collapse', collapsed.value)
+    if (collapsed.value && bar?.contains(document.activeElement)) {
+      void nextTick(() => expandButton.value?.focus({ preventScroll: true }))
+    }
+  }
+  if (value) {
+    saved = value.position
+    if (!autoHide.value) { collapsed.value = value.collapsed }
+  }
   direction.value = patch.toolbar?.direction ?? value?.direction ?? direction.value
   bar?.classList.toggle('is-toolbar-vertical', direction.value === 'vertical')
   bar?.classList.toggle('is-toolbar-collapsed', collapsed.value)
@@ -228,14 +256,8 @@ onMounted(() => {
   bar = grip.value?.closest<HTMLElement>('.el-image-viewer__actions') ?? null
   host = bar?.closest<HTMLElement>(props.inline ? '.preview-panel' : '.el-image-viewer__wrapper') ?? null
   if (!bar || !host) { return }
+  bindAutoHide(bar)
   inner = bar.querySelector<HTMLElement>('.el-image-viewer__actions__inner')
-  try {
-    const preferences = normalizeToolbarPreferences(JSON.parse(localStorage.getItem(props.inline ? INLINE_TOOLBAR_POSITION_KEY : TOOLBAR_POSITION_KEY) || 'null'))
-    saved = preferences.position
-    direction.value = readReaderPreferences().toolbar.direction
-    collapsed.value = preferences.collapsed
-  }
-  catch { saved = null }
   if (!props.inline) { host.classList.add('mrr-unified-viewer', 'mrr-focus-surface') }
   bar.classList.add('mrr-floating-viewer-toolbar')
   applyAppearance()
@@ -276,7 +298,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button ref="grip" type="button" class="viewer-toolbar-grip" :class="[`grip-${gripSide}`, { 'is-dragging': dragging }]" title="拖动工具栏；方向键移动，Home 复位" :aria-label="props.inline ? '移动阅读工具栏' : '移动全屏工具栏'" @pointerdown.stop="start" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
+  <button v-show="!autoHide || !collapsed" ref="grip" type="button" class="viewer-toolbar-grip" :class="[`grip-${gripSide}`, { 'is-dragging': dragging }]" title="拖动工具栏；方向键移动，Home 复位" :aria-label="props.inline ? '移动阅读工具栏' : '移动全屏工具栏'" @pointerdown.stop="start" @keydown="keyboard" @keydown.space.stop @keydown.enter.stop>
     <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
       <circle v-for="i in 6" :key="i" :cx="(i % 2) * 6 + 5" :cy="Math.floor((i - 1) / 2) * 5 + 3" r="1.4" />
     </svg>
@@ -284,8 +306,8 @@ onBeforeUnmount(() => {
   <div v-show="!collapsed" class="viewer-toolbar-content">
     <slot :direction="direction" :collapsed="collapsed" :reset-position="reset" :toggle-direction="toggleDirection" :toggle-collapsed="toggleCollapsed" />
   </div>
-  <button v-if="collapsed" ref="expandButton" type="button" class="viewer-toolbar-collapse" title="展开工具栏" aria-label="展开工具栏" :aria-expanded="false" @click.stop="toggleCollapsed" @keydown.space.stop @keydown.enter.stop>
-    <el-icon><Plus /></el-icon>
+  <button v-if="collapsed" ref="expandButton" type="button" class="viewer-toolbar-collapse" :title="autoHide ? '悬停展开工具栏' : '展开工具栏'" aria-label="展开工具栏" :aria-expanded="false" @click.stop="toggleCollapsed" @keydown.space.stop @keydown.enter.stop>
+    <component :is="autoHide ? Ellipsis : Plus" :size="20" aria-hidden="true" />
   </button>
 </template>
 
@@ -306,7 +328,6 @@ onBeforeUnmount(() => {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
   height: 32px;
   padding: 0;
   font-size: 16px;
@@ -319,6 +340,7 @@ onBeforeUnmount(() => {
 .viewer-toolbar-grip {
   position: absolute;
   z-index: 1;
+  width: 28px;
   touch-action: none;
   cursor: grab;
   opacity: 0;
@@ -373,6 +395,7 @@ onBeforeUnmount(() => {
 }
 
 .viewer-toolbar-collapse {
+  width: 32px;
   cursor: pointer;
 }
 

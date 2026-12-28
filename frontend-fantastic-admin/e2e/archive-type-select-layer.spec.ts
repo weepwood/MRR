@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
-import { chooseReadingSetting } from './helpers/reading-settings'
+import { chooseReadingSetting, keepReaderToolbarVisible } from './helpers/reading-settings'
+import { trackResizeErrors } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
 
@@ -14,12 +15,12 @@ const TINY_PNG = Buffer.from(
 )
 
 /** 影像档案袋共用的最小 mock：一条带影像地址的扫描记录。 */
-async function mockArchivePage(page: import('@playwright/test').Page, scanCount = 1) {
+async function mockArchivePage(page: import('@playwright/test').Page, scanCount = 1, sjh = '') {
   const scans = Array.from({ length: scanCount }, (_, index) => ({
     id: 93001 + index,
     brxh: `BR-9300${index + 1}`,
     bah: '00009301',
-    sjh: '',
+    sjh,
     filename: `synthetic-${index + 1}.png`,
     btype: 3,
     pages: index + 1,
@@ -41,6 +42,7 @@ async function mockArchivePage(page: import('@playwright/test').Page, scanCount 
  * 点不动。这条用例守住「下拉必须浮在工具栏之上且每一项都能命中」。
  */
 test('影像分类下拉浮在预览工具栏之上，每一项都可点击', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
 
   await page.goto('/archive?bah=00009301')
@@ -94,6 +96,7 @@ test('影像分类下拉浮在预览工具栏之上，每一项都可点击', as
  * 这条用例守住「确认弹窗必须浮在全屏影像与预览工具栏之上，且遮罩把工具栏一起盖住」。
  */
 test('确认分类变更弹窗浮在全屏影像与预览工具栏之上', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
 
   await page.goto('/archive?bah=00009301')
@@ -180,6 +183,7 @@ function luminanceOf(color: string) {
  * 这条用例守住「控件底色与图标都跟随主题」：浅色是亮底深字，暗色是深底亮字。
  */
 test('全屏查看的操作控件跟随主题配色，浅色主题下不再是深色块', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
 
   const readControls = () => page.evaluate(() => {
@@ -268,6 +272,7 @@ const LARGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="620" height="8
  * 点图片不关闭、点图片之外的空白关闭（canvas 层原本铺满视口，会把空白点击全吃掉）。
  */
 test('全屏查看：背景虚化、点图片不关闭、点空白关闭', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
   // 后注册的 route 优先，用它换掉 1×1 占位图，保证图片区域有真实尺寸
   await page.route('**/mock/scan-1.png', route => route.fulfill({
@@ -407,6 +412,7 @@ test('单页预览的影像按原始比例显示，横版不被压扁、竖版�
  * 且工具条压在全屏影像之上可点」。
  */
 test('平铺模式下的全屏查看同样带分类切换、翻页与选中工具条', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page, 2)
   await page.addInitScript(() => {
     localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' }))
@@ -501,6 +507,7 @@ test('平铺模式隐藏页码和分类后仍可勾选影像', async ({ page }) 
 })
 
 test('全屏分类确认期间切换影像时取消本次修改', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page, 2)
   await page.addInitScript(() => {
     localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' }))
@@ -535,6 +542,7 @@ test('全屏分类确认期间切换影像时取消本次修改', async ({ page 
 })
 
 test('平铺模式紧凑卡片保持比例、选中与全屏操作', async ({ page }, testInfo) => {
+  await keepReaderToolbarVisible(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockArchivePage(page, 4)
   await page.addInitScript(() => {
@@ -564,8 +572,10 @@ test('平铺模式紧凑卡片保持比例、选中与全屏操作', async ({ pa
   await expect(page.locator('.archive-wall-card').nth(1)).toHaveClass(/active/)
 })
 
-test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且不遮挡最后一张', async ({ page }, info) => {
-  await mockArchivePage(page, 18)
+test('全景平铺完整容纳不同纵横比影像，工具栏整体悬浮且不遮挡最后一张', async ({ page }, info) => {
+  const resizeErrors = await trackResizeErrors(page)
+  const shelf = '00009301'.padStart(36, '0')
+  await mockArchivePage(page, 18, shelf)
   await page.route('**/mock/scan-*.png', (route) => {
     const index = Number(route.request().url().match(/scan-(\d+)\.png/)?.[1])
     const [width, height] = [[595, 842], [40, 160], [160, 40]][(index - 1) % 3]
@@ -584,7 +594,8 @@ test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且�
   const toolbar = page.locator('.archive-wall-toolbar')
   const cards = wall.locator('.archive-wall-card')
   await expect(cards).toHaveCount(18)
-  for (const width of [1440, 1100, 760, 390]) {
+  await expect(toolbar).toContainText(shelf)
+  for (const width of [1440, 1101, 1100, 760, 390]) {
     await page.setViewportSize({ width, height: 900 })
     await wall.evaluate((el) => { el.scrollTop = 0 })
     for (const index of [0, 1, 2]) {
@@ -613,26 +624,33 @@ test('全景平铺完整容纳不同纵横比影像，工具栏控件等高且�
       expect(geometry.fit).toBe('contain')
     }
     await expect.poll(() => toolbar.evaluate((el) => {
-      const controls = [...el.querySelectorAll('.el-button, .el-select__wrapper')]
+      const controls = [...el.querySelectorAll('.el-button, .el-select__wrapper, .archive-wall-selected-count')]
       const heights = controls.map(node => node.getBoundingClientRect().height)
       const outer = el.getBoundingClientRect()
       const wallRect = el.previousElementSibling!.getBoundingClientRect()
+      const sameRow = (selector: string) => {
+        const tops = [...el.querySelectorAll(selector)].map(node => node.getBoundingClientRect().top)
+        return tops.length > 1 && Math.max(...tops) - Math.min(...tops) <= 1
+      }
       return {
         equal: Math.max(...heights) - Math.min(...heights) <= 1,
+        aligned: sameRow('.archive-selection-actions button')
+          && sameRow('.archive-wall-toolbar-controls .el-select__wrapper, .archive-wall-toolbar-controls button, .archive-wall-settings-trigger'),
+        floating: outer.bottom < wallRect.bottom && outer.top > wallRect.top && wallRect.bottom <= window.innerHeight + 1,
         inside: controls.every((node) => {
           const r = node.getBoundingClientRect()
-          return r.left >= outer.left - 1 && r.right <= outer.right + 1
+          return r.left >= outer.left - 1 && r.right <= outer.right + 1 && r.top >= outer.top - 1 && r.bottom <= outer.bottom + 1
         }),
-        separated: wallRect.bottom <= outer.top + 1,
       }
-    })).toEqual({ equal: true, inside: true, separated: true })
-    await wall.evaluate((el) => { el.scrollTop = el.scrollHeight })
-    await expect.poll(() => cards.last().evaluate((el) => {
-      const scroller = el.closest('.archive-wall')!.getBoundingClientRect()
-      return el.getBoundingClientRect().bottom <= scroller.bottom + 1
-    })).toBe(true)
+    })).toEqual({ equal: true, aligned: true, floating: true, inside: true })
+    const top = await toolbar.evaluate(el => el.getBoundingClientRect().top)
+    await cards.nth(2).press('End')
+    await expect(cards.last()).toBeFocused()
+    await expect.poll(() => cards.last().evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(top)
+    expect(await toolbar.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
     await page.screenshot({ path: info.outputPath(`wall-${width}.png`) })
   }
+  expect(resizeErrors).toEqual([])
 })
 
 test('不支持图片比例属性时平铺卡片仍保持尺寸和操作', async ({ page }) => {
@@ -702,6 +720,7 @@ test('不支持图片比例属性时平铺卡片仍保持尺寸和操作', async
 })
 
 test('列表复选框可辨认且全屏工具栏键盘操作与窄屏布局独立', async ({ page }, testInfo) => {
+  await keepReaderToolbarVisible(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette: 'mrr', colorScheme: 'light', enableMotion: false }, layout: { enableMobileAdaptation: true } })))
   await mockArchivePage(page, 3)
@@ -891,6 +910,7 @@ test('URL影像定位及分类刷新不重复查询病案', async ({ page }) => 
 })
 
 test('鼠标翻页后恢复阅读快捷键，键盘聚焦按钮仍原生激活', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800001')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const toolbar = page.locator('.preview-toolbar')
@@ -940,6 +960,7 @@ test('鼠标翻页后恢复阅读快捷键，键盘聚焦按钮仍原生激活',
 })
 
 test('鼠标分类和全屏工具栏翻页后阅读快捷键仍有效', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800999')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const position = page.locator('.archive-image-position')
@@ -949,12 +970,14 @@ test('鼠标分类和全屏工具栏翻页后阅读快捷键仍有效', async ({
   await expect(position).toHaveText('1 / 150 张')
   await page.keyboard.press('ArrowRight')
   await expect(position).toHaveText('2 / 150 张')
+  await expect(reader.getByRole('button', { name: '全屏', exact: true })).toBeEnabled()
   await page.keyboard.press('Space')
   const viewer = page.locator('.el-image-viewer__wrapper')
   await expect(viewer).toBeVisible()
   await page.getByRole('button', { name: '下一张影像', exact: true }).click()
   await expect(viewer).toBeFocused()
   await expect(position).toHaveText('3 / 150 张')
+  await expect(viewer.locator('.viewer-selection-action')).toBeEnabled()
   await page.keyboard.press('Enter')
   await expect(position).toHaveText('3 / 150 张')
   await expect(page.getByRole('checkbox', { name: '勾选第 3 张影像' })).toHaveAttribute('aria-checked', 'true')
@@ -1232,6 +1255,7 @@ test('缩略图直接Ctrl、Command点选及Shift范围选中，普通点击仍�
   const cards = page.locator('.thumb-item')
   const media = (n: number) => cards.nth(n - 1).locator('.thumb-media')
   const checked = () => cards.evaluateAll(items => items.flatMap((item, i) => item.classList.contains('checked') ? [i + 1] : []))
+  await expect(cards.nth(1).locator('.thumb-check')).toHaveAttribute('aria-disabled', 'false')
   await media(2).click({ modifiers: ['Control'] })
   await expect.poll(checked).toEqual([2])
   await media(4).click({ modifiers: ['Meta'] })
@@ -1262,6 +1286,7 @@ test('全景平铺普通点击不勾选，修饰键多选且不打开全屏', as
   const image = (n: number) => cards.nth(n - 1).locator('.archive-wall-image-stage')
   const checked = () => cards.evaluateAll(items => items.flatMap((item, i) => item.getAttribute('aria-pressed') === 'true' ? [i + 1] : []))
   await expect(cards).toHaveCount(14)
+  await expect(cards.nth(1)).toHaveAttribute('aria-pressed', 'false')
   await image(2).click()
   await expect.poll(checked).toEqual([])
   await expect(cards.nth(1)).toHaveAttribute('aria-current', 'true')
@@ -1294,6 +1319,7 @@ test('全景平铺普通点击不勾选，修饰键多选且不打开全屏', as
 })
 
 test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮信息条不遮挡影像', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800001')
   const types = page.locator('.type-tab-label')
   const card = page.locator('.thumb-item').first()
@@ -1307,6 +1333,8 @@ test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮�
   await expect(meta).toHaveCSS('pointer-events', 'none')
   await card.hover()
   await expect(meta).toHaveCSS('opacity', '1')
+  // 核对病案期间也能悬停预览，此时还不能勾选。
+  await expect(card.getByRole('checkbox')).toBeEnabled()
   await card.locator('.thumb-media').click({ modifiers: ['Control'] })
   await expect(card).toHaveClass(/checked/)
   const dot = (el: Element) => {
@@ -1368,6 +1396,7 @@ test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮�
 })
 
 test('分类收纳到更多菜单时确认仍能保存当前影像', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
   await page.addInitScript(() => {
     localStorage.setItem('MRR-ADMIN:archive-viewer-toolbar-items', JSON.stringify(['selection']))
@@ -1393,6 +1422,7 @@ test('分类收纳到更多菜单时确认仍能保存当前影像', async ({ pa
 })
 
 test('阅读区域回车幂等选中、组合键取消、重复抑制与单步撤销', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800001')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const check = (n: number) => page.getByRole('checkbox', { name: `勾选第 ${n} 张影像` })
@@ -1411,6 +1441,8 @@ test('阅读区域回车幂等选中、组合键取消、重复抑制与单步�
   // A repeat held over a page change must not select the new page.
   await reader.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })))
   await expect(check(2)).toHaveAttribute('aria-checked', 'false')
+  await expect(reader.locator('.viewer-progress')).toHaveText('2 / 14')
+  await expect(reader.locator('.viewer-selection-action')).toBeEnabled()
   await page.keyboard.press('Enter')
   await expect(check(2)).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('Shift+Enter')
@@ -1435,13 +1467,17 @@ test('阅读区域回车幂等选中、组合键取消、重复抑制与单步�
   await page.keyboard.press('Space')
   const viewer = page.locator('.el-image-viewer__wrapper')
   await expect(viewer).toBeVisible()
+  // 全屏外框可能早于影像就绪。加载中按键应被拒绝，成功选页要等当前图可操作。
+  const selection = viewer.locator('.viewer-selection-action')
+  await expect(viewer.locator('.viewer-progress')).toHaveText('2 / 14')
+  await expect(selection).toBeEnabled()
   await viewer.focus()
+  await expect(viewer).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await expect(check(2)).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('Shift+Enter')
   await expect(check(2)).toHaveAttribute('aria-checked', 'false')
-  const selection = viewer.locator('.viewer-selection-action')
   await selection.focus()
   await selection.press('Enter')
   await selection.press('Enter')

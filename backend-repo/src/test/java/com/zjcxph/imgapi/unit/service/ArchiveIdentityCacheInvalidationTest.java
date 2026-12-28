@@ -159,7 +159,7 @@ class ArchiveIdentityCacheInvalidationTest {
         assertThat(TransactionSynchronizationManager.getSynchronizations()).hasSize(1);
         commit(); assertWarm(false);
         warm(); begin();
-        assertThat(service.delete(42L)).isFalse();
+        assertThat(service.delete(42L, "a".repeat(64))).isFalse();
         assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
         commit(); assertWarm(true);
     }

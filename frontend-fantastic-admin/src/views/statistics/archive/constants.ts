@@ -12,6 +12,7 @@ export const TYPE_OPTION_MAP = new Map<number, TypeOption>(
 )
 
 export const MIN_BAH_LENGTH = 1
+export const LARGE_ARCHIVE_THRESHOLD = 100
 
 // 缩略图和主预览使用同一查询状态，不把失败或筛选无结果描述成病案没有影像。
 export const ARCHIVE_EMPTY_COPY = {

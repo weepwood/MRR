@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.PatientImportError;
 import com.zjcxph.imgapi.dto.resp.PatientImportResult;
+import com.zjcxph.imgapi.mapper.SearchMapper;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -233,20 +234,14 @@ public class PatientImportService {
         }
     }
 
-    private static final String EXACT_PATIENT = """
-            SELECT 1 FROM mr_patient p
-            WHERE p.bah = s.bah AND p.sjh IS NOT DISTINCT FROM s.sjh
-              AND (p.name, p.idcard, p.ruyuan, p.admissiontime, p.department, p.bingqu, p.chuangwei)
-                  IS NOT DISTINCT FROM
-                  (s.name, s.idcard, s.ruyuan, s.admissiontime, s.department, s.bingqu, s.chuangwei)
-            """;
+    private static final String EXACT_PATIENT = "SELECT 1 FROM mr_patient p WHERE "
+            + SearchMapper.SAME_REGISTRATION + " AND " + SearchMapper.SAME_SHELF;
 
     private DatabaseImportOutcome stageAndImport(List<PatientRow> rows, boolean dryRun, ErrorCollector errors) {
         if (rows.isEmpty()) {
             return new DatabaseImportOutcome(0, 0);
         }
 
-        jdbcTemplate.execute("select pg_advisory_xact_lock(hashtext('mrr.patient.import'))");
         jdbcTemplate.execute("drop table if exists pg_temp.mrr_patient_import_stage");
         jdbcTemplate.execute("""
                 create temporary table mrr_patient_import_stage (
@@ -274,6 +269,8 @@ public class PatientImportService {
                 this::bindPatientRow
         );
 
+        // 暂存表是会话私有的。只在比对正式数据前取锁，和编辑一致，先登记锁再复核写权限。
+        jdbcTemplate.execute(SearchMapper.PATIENT_WRITE_LOCK);
         // 同次登记缺失上架号时，不依据文件顺序决定跳过还是新增。
         jdbcTemplate.query("""
                 WITH observed AS (
@@ -286,13 +283,11 @@ public class PatientImportService {
                 SELECT seq FROM observed s
                 WHERE (missing AND supplied) OR EXISTS (
                     SELECT 1 FROM mr_patient p
-                    WHERE p.bah = s.bah AND (p.sjh IS NULL) <> (s.sjh IS NULL)
-                      AND (p.name, p.idcard, p.ruyuan, p.admissiontime, p.department, p.bingqu, p.chuangwei)
-                          IS NOT DISTINCT FROM
-                          (s.name, s.idcard, s.ruyuan, s.admissiontime, s.department, s.bingqu, s.chuangwei)
+                    WHERE %s AND %s
                 )
                 ORDER BY seq
-                """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                """.formatted(SearchMapper.SAME_REGISTRATION, SearchMapper.MISSING_ONE_SHELF),
+                (org.springframework.jdbc.core.RowCallbackHandler) row ->
                 errors.add(row.getInt(1), "sjh", "相同登记信息一方缺少上架号，可能重复，请核实来源", ""));
         if (errors.hasErrors()) return new DatabaseImportOutcome(0, 0);
 

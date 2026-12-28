@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ToolbarItemId } from '../utils/toolbar-registry'
-import { BookOpen, Check, ChevronDown, ChevronUp, GripVertical, Images, Layers, List } from 'lucide-vue-next'
+import { BookOpen, Check, ChevronDown, ChevronUp, GripVertical, Images, Layers, List, Printer } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { normalizeToolbarItems, reorderToolbarItems, TOOLBAR_ITEMS, TOOLBAR_PRESETS } from '../utils/toolbar-registry'
 
@@ -9,7 +9,7 @@ const emit = defineEmits<{ apply: [items: ToolbarItemId[]], cancel: [] }>()
 const draft = ref<ToolbarItemId[]>([...props.items])
 const dragged = ref<ToolbarItemId | null>(null)
 const dropTarget = ref<ToolbarItemId | null>(null)
-const presetIcons = [BookOpen, List, Images, Layers] as const
+const presetIcons = [Printer, BookOpen, List, Images, Layers] as const
 function leaveDropTarget(event: DragEvent) {
   if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) { return }
   dropTarget.value = null
@@ -174,6 +174,10 @@ defineExpose({ applyCustomize })
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+.reader-preset-list button:first-child {
+  grid-column: 1 / -1;
 }
 
 .reader-preset-list button {

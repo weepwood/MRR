@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { InputInstance } from 'element-plus'
 import { computed, ref, useId, watch } from 'vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrInputLengthBadge from '@/components/MrrInputLengthBadge/index.vue'
@@ -40,6 +41,14 @@ const searchBah = defineModel<string>('searchBah', { default: '' })
 const searchSjh = defineModel<string>('searchSjh', { default: '' })
 const searchIdCard = defineModel<string>('searchIdCard', { default: '' })
 
+const recordInput = ref<InputInstance>()
+function focusRecordNumber() {
+  if (!recordInput.value || props.disabled) { return }
+  recordInput.value.focus()
+  recordInput.value.select()
+}
+defineExpose({ focusRecordNumber })
+
 const showSearchCard = computed(() => shouldShowArchiveSearchCard(archiveAccessMode.value))
 const hintId = `archive-search-hint-${useId()}`
 const fieldTag = computed(() => props.labelled ? 'label' : 'div')
@@ -77,7 +86,8 @@ watch(searchIdCard, (value) => {
   }
 })
 
-function submitSearch() {
+function submitSearch(event?: KeyboardEvent | MouseEvent) {
+  if (event && 'isComposing' in event && event.isComposing) { return }
   if (!props.disabled && !props.loading) { emit('search') }
 }
 
@@ -98,6 +108,7 @@ function onFieldBlur() {
           <component :is="fieldTag" class="search-field">
             <span v-if="props.labelled" class="search-field__label">病案号</span>
             <el-input
+              ref="recordInput"
               v-model="searchBah"
               name="archive-bah"
               class="archive-identifier-input"
@@ -249,13 +260,34 @@ function onFieldBlur() {
   gap: 8px;
 }
 
-/* 查询按钮收窄左右内边距，把侧栏里最紧的十几像素让给 18 位身份证号。 */
+/* 嵌入式表单沿用宿主的按钮宽度。 */
 .id-card-search-fields :deep(.el-button) {
   padding-right: 6px;
   padding-left: 6px;
 }
 
-/* 完整空态表单使用正常主操作宽度；已查询的窄侧栏和首页嵌入卡片保持原布局。 */
+/* 阅读侧栏为 18 位号码、位数提示和清除键至少预留 212px。空间不足时两者各占一行。 */
+.search-card:not(.is-labelled) .id-card-search-fields {
+  --query-width: 72px;
+
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+}
+
+.search-card:not(.is-labelled) .id-card-search-fields .el-input {
+  flex: 1 1 max(212px, 100% - var(--query-width) - var(--mrr-space-2));
+  min-width: 0;
+}
+
+.search-card:not(.is-labelled) .id-card-search-fields :deep(.el-button) {
+  flex: 1 0 var(--query-width);
+}
+
+.search-card:not(.is-labelled) .id-card-search-fields :deep(.el-input__inner) {
+  letter-spacing: 0.02em;
+}
+
 .is-labelled:not(.is-embedded) .id-card-search-fields :deep(.el-button) {
   min-width: 96px;
   padding-right: var(--mrr-space-3);

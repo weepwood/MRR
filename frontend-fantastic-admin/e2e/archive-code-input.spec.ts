@@ -47,6 +47,7 @@ async function measureInput(page: import('@playwright/test').Page, name: string)
     probe.style.fontSize = style.fontSize
     probe.style.fontFamily = style.fontFamily
     probe.style.fontWeight = style.fontWeight
+    probe.style.fontVariantNumeric = style.fontVariantNumeric
     probe.style.letterSpacing = style.letterSpacing
     document.body.appendChild(probe)
     const textWidth = probe.getBoundingClientRect().width
@@ -183,9 +184,17 @@ test('三种编号在默认侧栏宽度下完整显示，字号与徽标符合�
 
   // 末位是 X 的 18 位号同样不能被裁
   await page.locator('input[name="archive-id-card"]').fill('11010119900101123X')
-  const idCardX = await measureInput(page, 'archive-id-card')
-  expect(idCardX!.value).toBe('11010119900101123X')
-  expect(idCardX!.textWidth).toBeLessThanOrEqual(idCardX!.clientWidth)
+  const query = page.locator('.search-card').getByRole('button', { name: '查询', exact: true })
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    const idCardX = await measureInput(page, 'archive-id-card')
+    expect(idCardX!.value).toBe('11010119900101123X')
+    expect(idCardX!.badgeText).toBe('18 位')
+    expect(idCardX!.textWidth).toBeLessThanOrEqual(idCardX!.clientWidth)
+    const button = (await query.boundingBox())!
+    expect(button.width).toBeGreaterThanOrEqual(72)
+    expect(button.x + button.width).toBeLessThanOrEqual(width)
+  }
 })
 
 test('按低位病案号查询时历史请求不携带未使用的上架号', async ({ page }) => {

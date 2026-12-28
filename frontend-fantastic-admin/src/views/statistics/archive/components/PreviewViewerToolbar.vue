@@ -2,11 +2,12 @@
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, ListFilter, Maximize, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Expand, EyeOff, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
-import { openReadingSettings, READER_PREFERENCES_CHANGED, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
-import { normalizeToolbarItems, splitToolbarItems, toolbarAvailableSpace } from '../utils/toolbar-registry'
+import { openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { normalizeToolbarItems, splitToolbarItems, toolbarSpace } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 import ReaderToolbarTool from './ReaderToolbarTool.vue'
 
@@ -15,6 +16,7 @@ const props = defineProps<{
   inline?: boolean
   scale?: number
   ready?: boolean
+  pagePrint?: 'enabled' | 'disabled'
   canZoomIn?: boolean
   canZoomOut?: boolean
   activeIndex: number
@@ -30,10 +32,13 @@ const props = defineProps<{
   adjustmentsOpen: boolean
 }>()
 const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [], fullscreen: [] }>()
-const configured = ref<ToolbarItemId[]>(readReaderPreferences().items)
+const defaults = readReaderPreferences()
+const configured = ref<ToolbarItemId[]>(defaults.items)
+const autoHide = ref(defaults.autoHide)
 function syncReaderPreferences(event: Event) {
-  const items = (event as CustomEvent<{ items?: ToolbarItemId[] }>).detail?.items
-  if (items) { configured.value = normalizeToolbarItems(items) }
+  const patch = (event as CustomEvent<Partial<typeof defaults>>).detail
+  if (patch?.items) { configured.value = normalizeToolbarItems(patch.items) }
+  if (patch?.autoHide !== undefined) { autoHide.value = patch.autoHide }
 }
 onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
 onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
@@ -52,8 +57,16 @@ function scheduleHostResize() {
 }
 const vertical = computed(() => props.direction === 'vertical')
 const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
-const available = computed(() => toolbarAvailableSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline))
-const items = computed(() => splitToolbarItems(configured.value, props.direction, available.value, 4, props.showTypeCode))
+const scaleLabel = computed(() => props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—')
+const items = computed(() => {
+  // 先过滤不适用于当前阅读模式的操作，避免占用常驻栏或在更多菜单中重复出现。
+  const applicable = (id: ToolbarItemId) => id !== 'printPage' || !!(props.inline && props.pagePrint)
+  // 单页没有旋转和长图模式切换，保留在更多菜单中提示全屏可用。
+  const candidates = configured.value.filter(id => applicable(id) && !(props.inline && (id === 'rotate' || id === 'mode')))
+  const { available, scaleInMenu } = toolbarSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline, candidates)
+  const { pinned, overflow } = splitToolbarItems(candidates, props.direction, available, 4, props.showTypeCode)
+  return { pinned, overflow: overflow.filter(applicable), scaleInMenu }
+})
 const hiddenActiveTools = computed(() =>
   (props.magnifier && items.value.overflow.includes('magnifier'))
   || (props.enhanced && items.value.overflow.includes('enhance')),
@@ -63,6 +76,7 @@ const toolState = computed(() => ({
   inline: props.inline,
   scale: props.scale,
   ready: props.ready,
+  pagePrint: props.pagePrint,
   canZoomIn: props.canZoomIn,
   canZoomOut: props.canZoomOut,
   longMode: props.longMode,
@@ -104,17 +118,32 @@ function startSeek() {
 function finishSeek(commit = false, restoreFocus = false) {
   if (!editingPage.value) { return }
   const page = Number(pageInput.value)
+  if (commit && (!/^\d+$/.test(pageInput.value.trim()) || !Number.isInteger(page) || page < 1 || page > props.total)) {
+    const field = pageField.value
+    field?.setCustomValidity(`请输入 1 至 ${props.total} 之间的页码`)
+    field?.reportValidity()
+    field?.select()
+    return
+  }
   editingPage.value = false
-  if (commit && /^\d+$/.test(pageInput.value.trim()) && Number.isInteger(page) && page >= 1 && page <= props.total) { emit('seek', page - 1) }
+  if (commit) { emit('seek', page - 1) }
   if (restoreFocus) { void nextTick(() => pageButton.value?.focus({ preventScroll: true })) }
 }
-function turn(delta: number, event: MouseEvent) {
+function stepPage(event: KeyboardEvent) {
+  // 全屏保留查看器的方向键处理。页码输入中左右键只移动光标。
+  if (!props.inline || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) { return }
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') { return }
+  event.preventDefault()
+  turn(event.key === 'ArrowLeft' ? -1 : 1)
+}
+function turn(delta: number, event?: MouseEvent) {
   const target = props.activeIndex + delta
   if (target >= 0 && target < props.total) { emit('seek', target) }
-  restoreReaderFocusAfterPointer(event)
+  if (event) { restoreReaderFocusAfterPointer(event) }
 }
 
 const moreOpen = ref(false)
+keepToolbarOpen(() => moreOpen.value || editingPage.value || props.adjustmentsOpen || readingSettingsOpen.value)
 const customizing = ref(false)
 const moreButton = ref<HTMLButtonElement | null>(null)
 const morePanel = ref<HTMLElement | null>(null)
@@ -203,9 +232,19 @@ function openSettings() {
   openReadingSettings()
 }
 function command(id: ToolCommand, event: MouseEvent, fromMenu = false) {
-  if (fromMenu) { closeMore(); void nextTick(() => moreButton.value?.focus()) }
+  const focusAdjustments = id === 'enhance' && !props.adjustmentsOpen && event.detail === 0
+  if (fromMenu) {
+    closeMore()
+    if (!focusAdjustments) { void nextTick(() => moreButton.value?.focus()) }
+  }
   emit('command', id)
-  if (!fromMenu) { restoreReaderFocusAfterPointer(event) }
+  if (focusAdjustments) {
+    // 键盘打开时，菜单收起后的焦点直接交给本阅读区的亮度滑块。
+    void nextTick(() => toolbarRoot.value?.closest('.mrr-reader-tools-host')
+      ?.querySelector<HTMLInputElement>('.reader-adjustments input[type="range"]')
+      ?.focus({ preventScroll: true }))
+  }
+  else if (!fromMenu) { restoreReaderFocusAfterPointer(event) }
 }
 function closeWithFocus() {
   closeMore()
@@ -227,8 +266,8 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         <component :is="vertical ? ChevronUp : ChevronLeft" :size="20" />
       </button>
       <span class="viewer-progress">
-        <input v-if="editingPage" ref="pageField" v-model="pageInput" class="viewer-page-input" inputmode="numeric" aria-label="跳转页码" @keydown.enter.stop.prevent="finishSeek(true, true)" @keydown.esc.stop.prevent="finishSeek(false, true)" @keydown.stop @blur="finishSeek()">
-        <button v-else ref="pageButton" type="button" class="viewer-page-button" title="跳转页码" @click="startSeek" @keydown.space.stop @keydown.enter.stop>
+        <input v-if="editingPage" ref="pageField" v-model="pageInput" class="viewer-page-input" inputmode="numeric" aria-label="跳转页码" @input="pageField?.setCustomValidity('')" @keydown.enter.stop.prevent="finishSeek(true, true)" @keydown.esc.stop.prevent="finishSeek(false, true)" @keydown.stop @blur="finishSeek()">
+        <button v-else ref="pageButton" type="button" class="viewer-page-button" title="跳转页码" @click="startSeek" @keydown="stepPage" @keydown.space.stop @keydown.enter.stop>
           <span>{{ props.activeIndex + 1 }}</span><span class="reader-page-separator"> / </span><span>{{ props.total }}</span>
         </button>
       </span>
@@ -243,9 +282,9 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </template>
       </ReaderToolbarTool>
     </div>
-    <span v-if="props.inline" class="reader-inline-scale" title="当前影像缩放比例">{{ props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—' }}</span>
+    <span v-if="props.inline && !items.scaleInMenu" class="reader-inline-scale" title="当前影像缩放比例">{{ scaleLabel }}</span>
     <button v-if="props.inline" type="button" class="viewer-action" title="全屏预览" aria-label="全屏" :disabled="!props.ready" @click="emit('fullscreen')" @keydown.space.stop @keydown.enter.stop>
-      <Maximize :size="18" />
+      <Expand :size="18" aria-hidden="true" />
     </button>
     <button ref="moreButton" type="button" class="viewer-action reader-more-trigger" title="更多工具" aria-label="更多工具" :aria-expanded="moreOpen" @click.stop="moreOpen = !moreOpen" @keydown.space.stop @keydown.enter.stop @keydown.esc="escapeMore">
       <Ellipsis :size="20" />
@@ -255,6 +294,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
       <template v-if="!customizing">
         <div v-if="items.overflow.length || props.inline" class="reader-menu-heading">
           影像工具
+          <span v-if="items.scaleInMenu">缩放 <span title="当前影像缩放比例">{{ scaleLabel }}</span></span>
         </div>
         <ReaderToolbarTool v-for="id in items.overflow" v-bind="toolState" :id="id" :key="id" menu @command="(id, event) => command(id, event, true)">
           <template #business="slotProps">
@@ -276,6 +316,9 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </button>
         <button type="button" class="reader-menu-button" @click="closeMore(); emit('toggleDirection')">
           <component :is="vertical ? PanelTop : PanelLeft" :size="16" />{{ vertical ? '切换横向工具栏' : '切换纵向工具栏' }}
+        </button>
+        <button type="button" class="reader-menu-button" role="switch" :aria-checked="autoHide" @click="closeWithFocus(); writeReaderPreferences({ autoHide: !autoHide })">
+          <EyeOff :size="16" /><span>自动隐藏工具栏</span><Check v-if="autoHide" class="reader-menu-check" :size="15" />
         </button>
         <button type="button" class="reader-menu-button" @click="closeMore(); emit('toggleCollapsed')">
           <Minus :size="16" />收起工具栏
@@ -391,6 +434,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 }
 
 .reader-inline-scale {
+  position: relative;
   flex: none;
   width: 44px;
   font-size: var(--mrr-font-size-xs);
@@ -399,9 +443,28 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
   text-align: center;
 }
 
+.reader-inline-scale::before {
+  position: absolute;
+  top: 50%;
+  left: -2px;
+  width: 1px;
+  height: var(--mrr-space-4);
+  content: "";
+  background: var(--mrr-border-strong);
+  transform: translateY(-50%);
+}
+
 .reader-unified-tools--vertical .reader-inline-scale {
   width: 32px;
   font-size: 10px;
+}
+
+.reader-unified-tools--vertical .reader-inline-scale::before {
+  top: -2px;
+  left: 50%;
+  width: var(--mrr-space-4);
+  height: 1px;
+  transform: translateX(-50%);
 }
 
 .reader-more-trigger {
@@ -469,6 +532,8 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 }
 
 .reader-menu-heading {
+  display: flex;
+  justify-content: space-between;
   padding: 3px 8px;
   font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);

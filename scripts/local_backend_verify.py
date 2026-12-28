@@ -23,9 +23,14 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "native-backup": (
+        "-Dtest=FlywayMigrationChecksumTest,FlywayConfigurationDefaultsTest",
+        "-Dit.test=FlywayNativeBackupRehearsal",
+    ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
-        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT",
+        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
+        "ScanImportProtectionPostgresqlIT,ScanImportCacheInvalidationPostgresqlIT",
     ),
     "migration-history": (
         "-Dtest=MigrationServiceImplTest,MigrationSummaryCacheTest,OssControllerTest,OssMigrationManagementControllerTest,"
@@ -447,6 +452,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     try:
         test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if scope == "native-backup":
+            test_env["MRR_TEST_PG_BIN"] = str(pg)
         # Checkpoint identity must distinguish same-named databases on distinct clusters.
         if "CodeKeyIndexPostgresqlIT" in expected_integrations(scope):
             test_env["MRR_TEST_POSTGRES_SECOND_URL"] = start_instance(second, "second-")

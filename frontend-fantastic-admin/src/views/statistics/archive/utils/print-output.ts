@@ -1,12 +1,12 @@
 import type { PrintPlan } from './print-document'
 import type { ClientPdfImage } from '@/utils/client-pdf'
-import { requireArchiveExportSize } from '@/utils/archive-export-budget'
+import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { buildPdfBlob, fetchImageBlob, loadImageSource } from '@/utils/client-pdf'
 import { getTypeLabel } from '../constants'
 import { advisePrintEnhancement, PRINT_ADVICE_EDGE } from './print-advice'
 import { createPrintPlan } from './print-document'
 import { enhancementActive, MAX_ENHANCE_PIXELS } from './print-enhancement'
-import { enhanceInWorker } from './print-enhancement-worker'
+import { createEnhancementWorker } from './print-enhancement-worker'
 
 function check(signal: AbortSignal) {
   if (signal.aborted) { throw new DOMException('输出已取消', 'AbortError') }
@@ -51,6 +51,7 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
   const urls: string[] = []
   const release = () => { urls.splice(0).forEach(url => URL.revokeObjectURL(url)) }
   if (!enhancementActive(plan.settings.enhancement)) { return { plan, release } }
+  let worker: ReturnType<typeof createEnhancementWorker> | undefined
   try {
     let bytes = 0
     const images = []
@@ -70,7 +71,8 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
         const ctx = context(canvas)
         ctx.drawImage(decoded.source, 0, 0)
         const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
-        const enhanced = await enhanceInWorker(pixels, plan.settings.enhancement, signal)
+        worker ??= createEnhancementWorker()
+        const enhanced = await worker.enhance(pixels, plan.settings.enhancement, signal)
         check(signal)
         ctx.putImageData(enhanced, 0, 0)
         const output = await canvasBlob(canvas, 'image/png')
@@ -92,6 +94,7 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
     return { plan: createPrintPlan(images, plan.settings, plan.securityMark, plan.securityOpacity, plan.filename), release }
   }
   catch (error) { release(); throw error }
+  finally { worker?.terminate() }
 }
 
 /**
@@ -99,7 +102,7 @@ export async function prepareEnhancedPlan(plan: PrintPlan, signal: AbortSignal, 
  * Raster text is not searchable; no decorations may be silently omitted.
  */
 export function supportsDirectPdf(plan: PrintPlan) {
-  return plan.images.length > 0 && plan.images.length <= 20
+  return plan.images.length > 0 && plan.images.length <= ARCHIVE_LAYOUT_PDF_MAX_IMAGES
 }
 
 function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, width: number, pt: number, align: CanvasTextAlign = 'left') {
@@ -169,7 +172,7 @@ async function encodePaper(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
 }
 
 export async function createPrintLayoutPdf(plan: PrintPlan, signal: AbortSignal, onProgress?: (n: number) => void) {
-  if (!supportsDirectPdf(plan)) { throw new Error('直接 PDF 最多20张影像，请分批导出') }
+  if (!supportsDirectPdf(plan)) { throw new Error(`排版 PDF 最多 ${ARCHIVE_LAYOUT_PDF_MAX_IMAGES} 张影像，请分批导出`) }
   const dpi = 300
   const px = dpi / 25.4
   const pages: ClientPdfImage[] = []

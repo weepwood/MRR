@@ -5,6 +5,7 @@ import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.controller.UserOperationAuditController;
 import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
+import com.zjcxph.imgapi.dto.resp.UserOperationReport;
 import com.zjcxph.imgapi.entity.Log;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.handler.ResultHttpStatusAdvice;
@@ -123,12 +124,26 @@ class UserOperationAuditTest {
     }
 
     @Test
+    void onlyStructuredStatisticsCountsCanBeReadBackAlongsideHistoricalSummaries() {
+        var time = LocalDateTime.parse("2026-06-01T00:00:00");
+        String old = "正式导入 新增 0 更新 1 重复 0";
+        String current = "正式导入 新增 0 匹配 1 变化 0 重复 0";
+        when(mapper.operationSummary(any())).thenReturn(List.of(
+                new UserOperationReport.Aggregate("action", "STATISTICS_IMPORT", 3, 0, 0, 0, 0, 0)));
+        when(mapper.operationRows(any(), anyInt())).thenReturn(List.of(old, current, current + " synthetic.csv")
+                .stream().map(text -> new UserOperationReport.Source(1L, time, "synthetic", null, null,
+                        "STATISTICS_IMPORT", "RETURNED", "200", null, text, false)).toList());
+        assertThat(service.query(time, time.plusHours(1), null, "STATISTICS_IMPORT", null, null, null).rows())
+                .extracting(UserOperationReport.Row::note).containsExactly(old, current, null);
+    }
+
+    @Test
     void distinguishesPrecheckRejectedImportAndCommittedCountsWithoutRawFilename() {
         for (boolean preview : List.of(true,false)) {
             for (boolean allowed : List.of(true,false)) {
                 var request = new MockHttpServletRequest("POST", "/api/v1/data-exchange/scan/import");
                 var dto = new DataExchangeImportResult("scan", "synthetic-sensitive.csv", "UTF-8", preview,
-                        allowed, 4, 3, 2, 1, 1, allowed ? 0 : 1, false, List.of());
+                        allowed, 4, 3, 2, 1, 1, allowed ? 0 : 1, false, List.of(), null);
                 new ResultHttpStatusAdvice().beforeBodyWrite(Result.success(dto), null, MediaType.APPLICATION_JSON, null,
                         new ServletServerHttpRequest(request),new ServletServerHttpResponse(new MockHttpServletResponse()));
                 var log = new Log();

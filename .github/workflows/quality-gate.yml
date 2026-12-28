@@ -78,8 +78,7 @@ jobs:
           python scripts/release_baseline.py validate
           python scripts/test_inventory.py --fail-on-focused
           python scripts/check_main_branch_references.py
-          python scripts/check_engineering_docs.py
-          python -c "from pathlib import Path; from scripts.engineering_preflight import configuration_problems; p=configuration_problems(Path('.')); print('\n'.join(p)); raise SystemExit(bool(p))"
+          python -m scripts.check_repository
       - name: Validate external archive integration and proxy documentation
         # Security-sensitive proxy examples must be checked even for documentation-only PRs.
         # Uses Node's built-in test runner; no package install is required.

@@ -161,6 +161,17 @@ it('统计匹配包含未变化行，不宣称等量写入', async () => {
   expect(confirm.mock.calls[0][0]).toContain('匹配已有（含未变化） 1 条')
   expect(success).toHaveBeenLastCalledWith(expect.stringContaining('匹配已有（含未变化） 1 条'))
 })
+it('统计校验、确认及完成分别使用对应回执的匹配数和变化数', async () => {
+  const { wrapper, vm } = setup()
+  await wrapper.setProps({ dataset: 'statistics' })
+  upload.mockImplementation(async (_dataset, _file, dryRun) => ({
+    data: { ...valid, dataset: 'MR_STATISTICS', updatedRows: 1, matchedRows: 1, changedRows: dryRun ? 1 : 0, dryRun },
+  }))
+  await vm.validateFile()
+  await vm.commitImport()
+  expect(confirm.mock.calls[0][0]).toContain('匹配已有 1 条，其中预计变化 1 条')
+  expect(success).toHaveBeenLastCalledWith(expect.stringContaining('匹配已有 1 条，其中实际变化 0 条'))
+})
 it('正式导入回执不明，原校验不得复用', async () => {
   const { vm, wrapper } = setup()
   await vm.validateFile()

@@ -10,7 +10,31 @@ describe('useSelection', () => {
     images.value = Array.from({ length: 1000 }, (_, index) => ({ get id() { reads++; return index + 1 } }))
     await nextTick()
     expect(selection.selectedCount.value).toBe(0)
+    // ZIP、PDF 和分类统计在空选时也会读取选页列表。
+    expect(selection.selectedItems.value).toEqual([])
     expect(reads).toBe(0)
+  })
+
+  it('空选后恢复同数量的选择、替换当前影像和撤销，均按现有原档顺序读取', async () => {
+    const images = ref([{ id: 1, page: 'A' }, { id: 2, page: 'B' }, { id: 3, page: 'C' }])
+    const selection = useSelection(computed(() => images.value))
+    const pages = () => selection.selectedItems.value.map(image => image.page)
+    expect(pages()).toEqual([])
+    selection.selectedIds.value = new Set(['3', '1'])
+    expect(pages()).toEqual(['A', 'C'])
+    selection.selectedIds.value = new Set(['3', '2'])
+    expect(pages()).toEqual(['B', 'C'])
+    images.value = [{ id: 3, page: '新三' }, { id: 2, page: '新二' }]
+    await nextTick()
+    expect(pages()).toEqual(['新三', '新二'])
+    selection.clear()
+    expect(pages()).toEqual([])
+    expect(selection.undoSelection()).toBe(true)
+    expect(pages()).toEqual(['新三', '新二'])
+    selection.selectedIds.value.clear()
+    expect(pages()).toEqual([])
+    selection.selectedIds.value.add('2')
+    expect(pages()).toEqual(['新二'])
   })
 
   it('toggles a group of images without clearing selections from other groups', () => {

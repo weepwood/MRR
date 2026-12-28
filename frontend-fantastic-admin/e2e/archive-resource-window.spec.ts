@@ -62,6 +62,32 @@ test('600页全景：大跨度导航、离屏回收和批量选择状态独立',
   await expect(last.getByRole('button', { name: '取消选择第 600 张影像', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const returned = await images.count()
   expect(Math.max(initial, end, returned)).toBeLessThan(100)
+  // 首行向下只需要扫描本行和相邻行。独立按实测网格推算期望目标，不以计时判定性能。
+  const moved = await cards.first().evaluate((el) => {
+    const grid = el.parentElement!
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length
+    const original = Element.prototype.getBoundingClientRect
+    let reads = 0
+    try {
+      Element.prototype.getBoundingClientRect = function () {
+        if (this.classList.contains('archive-wall-card')) { reads++ }
+        return original.call(this)
+      }
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    }
+    finally { Element.prototype.getBoundingClientRect = original }
+    return { columns, reads }
+  })
+  await expect(cards.nth(moved.columns)).toBeFocused()
+  expect(moved.reads).toBeLessThanOrEqual(2 * moved.columns + 2)
+  await page.keyboard.press('ArrowUp')
+  await expect(cards.first()).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(cards.first().locator('.archive-wall-check')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.archive-wall-toolbar :focus')).toHaveCount(1)
+  await page.keyboard.press('Shift+Tab')
+  await expect(cards.first().locator('.archive-wall-check')).toBeFocused()
   await info.attach('mounted-image-counts', { body: JSON.stringify({ total: 600, initial, end, returned, shells: await cards.count() }), contentType: 'application/json' })
 })
 

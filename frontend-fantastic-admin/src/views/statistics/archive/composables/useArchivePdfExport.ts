@@ -98,7 +98,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
         const pdfBlob = await createPdfFromImageUrls(imageUrls, undefined, clientPdfController.signal)
         if (!isCurrent()) { return }
         saveBlob(pdfBlob, fileName)
-        ElMessage.success(`已在浏览器中合成并导出 ${images.length} 张影像`)
+        ElMessage.success(`浏览器已生成 ${images.length} 张影像的 PDF，已开始下载`)
         return
       }
 
@@ -111,7 +111,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
       const pdfBlob = await downloadSelectedImagesPdf(ids)
       if (!isCurrent()) { return }
       saveBlob(pdfBlob, fileName)
-      ElMessage.success(`已由服务器生成并导出 ${images.length} 张影像`)
+      ElMessage.success(`服务器已生成 ${images.length} 张影像的 PDF，已开始下载`)
     }
     catch (err: unknown) {
       if (!isCurrent()) { return }
@@ -139,6 +139,8 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
   return {
     exportingPdf,
     pdfJob: exportJob.job,
+    pdfPollIssue: exportJob.pollIssue,
+    retryPdfStatus: exportJob.retryStatus,
     pdfJobCancelling: exportJob.cancelling,
     pdfJobDownloading: exportJob.downloading,
     exportSelectedPdf,

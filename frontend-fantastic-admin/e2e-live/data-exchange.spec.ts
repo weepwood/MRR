@@ -153,6 +153,51 @@ test('装箱表单与其他写入冲突时保留最新箱号及草稿，只读�
   expect(actual.data).toMatchObject({ ...other, id: created.data.id })
 })
 
+test('装箱旧确认不能删掉另一页已保存的修改，刷新后重新确认可删除', async ({ page, context, request }) => {
+  const editor = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${editor}` }
+  const url = `${apiPrefix}/api/v1/archive-box-records`
+  const initial = { bah: '00741251', sjh: '00741251', boxNo: 'SYN-DELETE-A', status: 'NORMAL' }
+  const created = await (await request.post(url, { headers, data: initial })).json()
+  expect(created.code).toBe(200)
+  const target = `${url}/${created.data.id}`
+  await page.goto('/archive-boxes')
+  const row = (box: string) => page.getByRole('row').filter({ hasText: box })
+  await row(initial.boxNo).getByRole('button', { name: '删除装箱记录', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '删除装箱记录' })
+  await expect(dialog).toContainText(initial.bah)
+  const second = await context.newPage()
+  await second.goto('/archive-boxes')
+  await second.getByRole('row').filter({ hasText: initial.boxNo }).getByRole('button', { name: '编辑装箱记录', exact: true }).click()
+  const edit = second.getByRole('dialog', { name: '编辑装箱记录' })
+  await edit.getByRole('textbox', { name: '实际箱号' }).fill('SYN-DELETE-B')
+  const saving = second.waitForResponse(r => r.url().endsWith(target) && r.request().method() === 'PUT')
+  await edit.getByRole('button', { name: '保存' }).click()
+  const newer = (await (await saving).json()).data
+  expect(newer.boxNo).toBe('SYN-DELETE-B')
+  await page.bringToFront()
+  const confirm = async () => {
+    const result = page.waitForResponse(r => r.url().endsWith(target) && r.request().method() === 'DELETE')
+    await dialog.getByRole('button', { name: '删除', exact: true }).click()
+    return result
+  }
+  const conflict = await confirm()
+  expect(conflict.status()).toBe(409)
+  expect((await conflict.json()).code).toBe(409)
+  expect(conflict.request().headers()['x-record-version']).toBe(created.data.editVersion)
+  expect((await request.delete(target, { headers })).status()).toBe(409)
+  expect((await (await request.get(target, { headers })).json()).data).toMatchObject({ boxNo: newer.boxNo, editVersion: newer.editVersion })
+  await row(newer.boxNo).getByRole('button', { name: '删除装箱记录', exact: true }).click()
+  await expect(dialog).toContainText(newer.boxNo)
+  const removed = await confirm()
+  expect(removed.status()).toBe(200)
+  expect((await removed.json()).code).toBe(200)
+  expect(removed.request().headers()['x-record-version']).toBe(newer.editVersion)
+  await second.reload()
+  await expect(second.getByRole('button', { name: '新增装箱记录', exact: true })).toBeVisible()
+  await expect(second.getByRole('row').filter({ hasText: newer.boxNo })).toHaveCount(0)
+})
+
 test('导入后编辑患者时拒绝旧版本，重新查询后允许保存', async ({ page, request }) => {
   const editor = await login(page, 'e2e_editor')
   const headers = { Authorization: `Bearer ${editor}` }
@@ -225,4 +270,96 @@ test('扫描批量下载验证真实 ZIP 内容、私有响应和只读拒绝', 
     expect(denied.status()).toBe(403)
   }
   finally { await view.close() }
+})
+
+test('扫描导入保留已有分类并在类型冲突时退回整批', async ({ page, request }) => {
+  const token = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${token}` }
+  const url = `${apiPrefix}/api/v1/data-exchange/scan`
+  const file = (rows: string) => ({
+    name: 'synthetic-scan.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`sjh,bah,brxh,folder,filename,btype,filesize\n${rows}\n`),
+  })
+  const submit = async (rows: string) => {
+    const reply = await request.post(`${url}/import?dryRun=false`, { headers, multipart: { file: file(rows) } })
+    expect(reply.status()).toBe(200)
+    return (await reply.json()).data
+  }
+  const key = '732194,732194,,synthetic-protected,page.jpg'
+  expect(await submit(`${key},5,10`)).toMatchObject({ canImport: true, insertedRows: 1 })
+  expect(await submit(`${key},,`)).toMatchObject({ canImport: true, duplicateRows: 1, updatedRows: 0 })
+  const conflict = `${key},0,10\n732195,732195,,synthetic-protected,new.jpg,1,23`
+  await page.goto('/data-exchange?dataset=scan')
+  const panel = page.locator('#pane-scan .dataset-card').filter({ has: page.getByRole('heading', { name: '小批量导入', exact: true }) })
+  await panel.locator('input[type=file]').setInputFiles(file(conflict))
+  await panel.getByRole('button', { name: '校验文件', exact: true }).click()
+  await expect(panel.getByText(/已有影像类型不同/).first()).toBeVisible()
+  await expect(panel.getByRole('button', { name: '确认导入', exact: true })).toBeDisabled()
+  expect(await submit(conflict)).toMatchObject({ canImport: false, insertedRows: 0, updatedRows: 0, errorRows: 1 })
+  const exported = await request.get(`${url}/export/csv`, { headers, params: { folder: 'synthetic-protected' } })
+  expect(exported.status()).toBe(200)
+  expect((await exported.text()).trim().split(/\r?\n/).slice(1)).toEqual([`${key},5,10`])
+})
+
+test('同次登记的两个上架号可并存，编辑清空一个被拒且保留原记录', async ({ page, request }) => {
+  const token = await login(page, 'e2e_editor')
+  const headers = { Authorization: `Bearer ${token}` }
+  const bah = '10073111'
+  const row = `${bah},Synthetic,,,,,,,`
+  const file = {
+    name: 'registration.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh\n${row}411\n${row}412\n`),
+  }
+  const imported = await request.post(`${apiPrefix}/api/v1/data-exchange/patients/import?dryRun=false`, { headers, multipart: { file } })
+  expect((await imported.json()).data.insertedRows).toBe(2)
+  const url = `${apiPrefix}/api/v1/patients`
+  const query = async () => {
+    const response = await request.post(`${url}/query`, { headers, data: { page: 1, size: 10, keyword: bah } })
+    return (await response.json()).data.list
+  }
+  const original = await query()
+  expect(original).toHaveLength(2)
+  const { id, editVersion } = original[0]
+  const edit = await request.put(`${url}/${id}`, { headers, data: { bah, name: 'Synthetic', sjh: '', expectedVersion: editVersion } })
+  expect((await edit.json()).message).toContain('缺少上架号')
+  expect(await query()).toEqual(original)
+})
+
+test('统计重放在预检、正式回执及审计回查中区分匹配和变化', async ({ page, request }) => {
+  const api = `${apiPrefix}/api/v1`
+  const editor = await login(page, 'e2e_editor')
+  const url = `${api}/data-exchange/statistics/import`
+  const file = {
+    name: 'replay.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate\n741291,C01,U01,2026-01-02,synthetic,12,741291,Synthetic,,,\n'),
+  }
+  const first = await request.post(`${url}?dryRun=false`, { headers: { Authorization: `Bearer ${editor}` }, multipart: { file } })
+  expect((await first.json()).data).toMatchObject({ insertedRows: 1, matchedRows: 0, changedRows: 0 })
+  await page.goto('/data-exchange?dataset=statistics')
+  const panel = page.locator('#pane-statistics .dataset-card').filter({ has: page.getByRole('heading', { name: '数据导入', exact: true }) })
+  await panel.locator('input[type=file]').setInputFiles(file)
+  await panel.getByRole('button', { name: '校验文件', exact: true }).click()
+  const metric = (label: string) => panel.locator('.summary-item').filter({ hasText: label }).locator('strong')
+  await expect(metric('预计匹配')).toHaveText('1')
+  await expect(metric('预计变化')).toHaveText('0')
+  await panel.getByRole('button', { name: '确认导入', exact: true }).click()
+  await expect(page.getByText(/匹配已有 1 条，其中预计变化 0 条/)).toBeVisible()
+  const commit = page.waitForResponse(r => r.url().includes(url) && r.request().method() === 'POST')
+  await page.getByRole('button', { name: '确认写入', exact: true }).click()
+  const reply = await commit
+  expect((await reply.json()).data).toMatchObject({ dryRun: false, insertedRows: 0, updatedRows: 1, matchedRows: 1, changedRows: 0 })
+  await expect(metric('实际匹配')).toHaveText('1')
+  await expect(metric('实际变化')).toHaveText('0')
+
+  const requestId = reply.headers()['x-request-id']
+  expect(requestId).toBeTruthy()
+  const session = await request.post(`${api}/auth/login`, { data: { username: 'e2e_auditor', password: process.env.MRR_LIVE_PASSWORD! } })
+  const headers = { Authorization: `Bearer ${(await session.json()).data.token}` }
+  await expect.poll(async () => {
+    const audit = await request.get(`${api}/logs/audit/operations`, { headers, params: { username: 'e2e_editor', action: 'STATISTICS_IMPORT' } })
+    return (await audit.json()).data.rows.find((row: { requestId: string }) => row.requestId === requestId)?.note
+  }, { timeout: 20_000 }).toBe('正式导入 新增 0 匹配 1 变化 0 重复 0')
 })

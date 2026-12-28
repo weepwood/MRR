@@ -16,7 +16,7 @@ import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 const props = defineProps<{ archiveId: number, compact?: boolean }>()
-const emit = defineEmits<{ denied: [] }>()
+const emit = defineEmits<{ denied: [], directoryReady: [] }>()
 const selectedId = ref<number | null>(null)
 const rows = ref<Record<string, unknown>[]>([])
 const nextCursor = ref<ArchiveScanCursor | null>(null)
@@ -242,6 +242,10 @@ function retryPage() {
   void load(page.value, retryIntent)
 }
 
+// 工作台可能在目录返回前就已切回影像分区。等首组记录渲染完成再复核可见范围。
+watch(busy, (loading) => {
+  if (!loading && directory.value && page.value === 0 && rows.value.length && !failed.value) { emit('directoryReady') }
+}, { flush: 'post' })
 watch([() => props.archiveId, canRead], () => { reset(); void load() }, { immediate: true, flush: 'sync' })
 watch([() => useUserStore().token, () => useUserStore().sessionEpoch], reset, { flush: 'sync' })
 onBeforeUnmount(reset)

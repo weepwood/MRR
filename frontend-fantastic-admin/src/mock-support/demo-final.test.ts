@@ -31,7 +31,7 @@ describe('演示数据交换与运行参数', () => {
       const csv = data(demoCsv('archive-boxes', { boxNo: 'DEMO-TEST' })).text
       expect(csv).toContain('DEMO-TEST,,NORMAL,\'=1+1')
     }
-    finally { demoArchiveBoxStore.remove(row.id!) }
+    finally { demoArchiveBoxStore.remove(row.id!, row.editVersion) }
   })
   it('工作簿包含真实OOXML关系及内联字符串，而不是伪装CSV', async () => {
     const payload = data(await demoPatientWorkbook({ keyword: '26070000' }))

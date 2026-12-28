@@ -151,7 +151,9 @@ const archiveSearchRegion = ref<HTMLElement>()
 const archiveFocused = computed(() => props.archiveOnly && canReadQualitySamples.value
   && !detailLoading.value && !detailError.value && !!selectedArchive.value && !!relationDetail.value
   && Number(relationDetail.value.archive.id) === selectedArchive.value.id)
+let directoryLanding: { version: number, scrollY: number } | undefined
 function resetArchiveTask() {
+  directoryLanding = undefined
   archiveTask.value = 'images'
   clearArchiveStageHeight()
 }
@@ -515,11 +517,30 @@ function revealArchiveSection(force = false) {
   const visibleTop = Math.max(0, barRect.bottom) + gap
   const hidden = rect.top < visibleTop - 1
   const offscreen = rect.top > window.innerHeight - 96
-  if (!force && !hidden && !offscreen) return
-  stage.scrollIntoView?.({ block: 'start', behavior: motionEnabled() ? 'smooth' : 'auto' })
+  const alignStart = force || hidden || offscreen
+  if (!alignStart) {
+    // 完整可见时不跳动。能放下的短影像目录只补足底部被截断的距离。
+    if (archiveTask.value !== 'images' || rect.bottom <= window.innerHeight + 1) return
+    const margin = Number.parseFloat(getComputedStyle(stage).scrollMarginTop) || 0
+    if (rect.height + margin > window.innerHeight) return
+  }
+  stage.scrollIntoView?.({ block: alignStart ? 'start' : 'nearest', behavior: motionEnabled() ? 'smooth' : 'auto' })
+}
+
+function onDirectoryReady() {
+  const landing = directoryLanding
+  directoryLanding = undefined
+  // 仅承接本次定位，不接管已移开的焦点、用户滚动或另一份病案。
+  if (!landing || !archiveFocused.value || archiveTask.value !== 'images'
+    || landing.version !== getDetailVersion() || landing.scrollY !== window.scrollY
+    || document.activeElement !== detailRegion.value?.querySelector('[data-archive-section="images"]')) {
+    return
+  }
+  revealArchiveSection()
 }
 
 async function focusArchiveSection(requested: ArchiveTask) {
+  directoryLanding = undefined
   const section = props.archiveOnly && requested === 'comparison' ? 'records' : requested
   if (props.archiveOnly) {
     if (!archiveFocused.value || (section === 'repairs' && !canRepair.value)) return
@@ -535,6 +556,9 @@ async function focusArchiveSection(requested: ArchiveTask) {
     await switching
     if (current !== getDetailVersion() || archiveTask.value !== section || !archiveFocused.value) return
     revealArchiveSection(!changed)
+    if (section === 'images' && document.activeElement === target) {
+      directoryLanding = { version: current, scrollY: window.scrollY }
+    }
     return
   }
   const target = detailRegion.value?.querySelector<HTMLElement>(`[data-archive-section="${section}"]`)
@@ -958,7 +982,7 @@ onMounted(() => {
                 </template>
 
                 <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" v-show="!archiveOnly || archiveTask === 'images'" class="mrr-focus-surface" data-archive-section="images" tabindex="-1" aria-label="影像核对分区">
-                  <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" :compact="archiveOnly" @denied="clearDeniedArchive" />
+                  <ArchiveScanInspector :key="`scan-${selectedArchive.id}`" :archive-id="selectedArchive.id" :compact="archiveOnly" @directory-ready="onDirectoryReady" @denied="clearDeniedArchive" />
                 </section>
                 <section v-if="selectedArchive && hasPermission('system:read') && hasPermission('record:read')" v-show="!archiveOnly || archiveTask === 'manifest'" class="mrr-focus-surface" data-archive-section="manifest" tabindex="-1" aria-label="文件完整性分区">
                   <ArchiveManifestCard :key="selectedArchive.id" :archive-id="selectedArchive.id" />

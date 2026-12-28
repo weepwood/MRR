@@ -21,8 +21,9 @@ describe('连续影像滚动同步', () => {
     vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
     const onSelect = vi.fn()
     const wrapper = shallowMount(PreviewPanel, {
+      attachTo: document.body,
       props: { image: { imageUrl: '/a.png' } as GalleryImage, previewList: ['/a.png', '/b.png', '/c.png'], index: 0, total: 3, isSelected: false, displayMode: 'scroll', onSelect },
-      global: { directives: { loading: () => {} } },
+      global: { directives: { loading: () => {} }, stubs: { ElButton: true } },
     })
     const runFrame = () => {
       const callbacks = [...frames.values()]
@@ -48,21 +49,33 @@ describe('连续影像滚动同步', () => {
       await stage.trigger('scroll')
       runFrame()
       expect(onSelect.mock.calls).toEqual([[1]])
-      await wrapper.setProps({ index: 1 })
+      await wrapper.setProps({ index: 1, image: { imageUrl: '/b.png' } as GalleryImage })
       expect(element.scrollTop).toBe(1200)
       await wrapper.setProps({ loading: false })
       element.scrollTop = 2300
       await stage.trigger('scroll')
       expect(frames.size).toBe(1)
-      const viewer = wrapper.vm as unknown as { openImageViewer: () => void, closeImageViewer: () => void }
+      const viewer = wrapper.vm
       viewer.openImageViewer()
+      expect(viewer.isImageViewerOpen).toBe(false)
+      expect(frames.size).toBe(1)
+      // jsdom 不实际下载图片，模拟同一页的原图完成加载。
+      const image = wrapper.findAll('.continuous-page img')[1]
+      Object.defineProperties(image.element, {
+        complete: { value: true },
+        naturalWidth: { value: 600 },
+        naturalHeight: { value: 1000 },
+      })
+      await image.trigger('load')
+      viewer.openImageViewer()
+      expect(viewer.isImageViewerOpen).toBe(true)
       runFrame()
       expect(onSelect.mock.calls).toEqual([[1]])
       viewer.closeImageViewer()
       await nextTick()
       await stage.trigger('scroll')
       expect(frames.size).toBe(1)
-      await wrapper.setProps({ previewList: ['/d.png', '/e.png'], total: 2, index: 0 })
+      await wrapper.setProps({ previewList: ['/d.png', '/e.png'], total: 2, index: 0, image: { imageUrl: '/d.png' } as GalleryImage })
       await nextTick()
       expect(frames.size).toBe(0)
       runFrame()
@@ -94,7 +107,7 @@ it('返回旧页时必须等新实例加载完成才预取，当前页失败立�
   const row = (index: number) => ({ index, image: { imageUrl: urls[index] } as GalleryImage })
   const wrapper = shallowMount(PreviewPanel, {
     props: { ...row(0), previewList: urls, total: 2, isSelected: false, displayMode: 'single' },
-    global: { directives: { loading: () => {} } },
+    global: { directives: { loading: () => {} }, stubs: { ElButton: true } },
   })
   const ready = () => {
     const target = document.createElement('img')

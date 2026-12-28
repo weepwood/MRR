@@ -101,7 +101,10 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         DataExchangeImportResult validation = statisticsDataExchangeService.importStatistics(file, true);
         DataExchangeImportResult imported = statisticsDataExchangeService.importStatistics(file, false);
+        String tuple = "select ctid::text from app.mr_statistics where sjh='100'";
+        String before = jdbcTemplate.queryForObject(tuple, String.class);
         DataExchangeImportResult repeated = statisticsDataExchangeService.importStatistics(file, false);
+        assertThat(jdbcTemplate.queryForObject(tuple, String.class)).isEqualTo(before);
 
         assertThat(validation.dataset()).isEqualTo("MR_STATISTICS");
         assertThat(validation.fileName()).isEqualTo("statistics.csv");
@@ -114,8 +117,20 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(validation.insertedRows()).isEqualTo(2);
         assertThat(imported.insertedRows()).isEqualTo(2);
         assertThat(repeated.insertedRows()).isZero();
+        assertThat(imported.matchedRows()).isZero();
+        assertThat(imported.changedRows()).isZero();
         assertThat(repeated.updatedRows()).isEqualTo(1);
+        assertThat(repeated.matchedRows()).isOne();
+        assertThat(repeated.changedRows()).isZero();
         assertThat(repeated.duplicateRows()).isEqualTo(1);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var entry = new com.zjcxph.imgapi.entity.Log();
+        entry.setMethod("POST");
+        entry.setEndpointTemplate("/api/v1/data-exchange/statistics/import");
+        com.zjcxph.imgapi.audit.UserOperation.captureImport(request, repeated);
+        com.zjcxph.imgapi.audit.UserOperation.annotate(request, entry);
+        assertThat(entry.getAuditAction()).isEqualTo("STATISTICS_IMPORT");
+        assertThat(entry.getAuditDescription()).isEqualTo("正式导入 新增 0 匹配 1 变化 0 重复 1");
         assertThat(count("select count(*) from app.mr_statistics")).isEqualTo(2);
         assertThat(count("select count(*) from app.mr_statistics where archive_id is not null")).isEqualTo(2);
         assertThat(count("select count(*) from app.mr_archive")).isEqualTo(2);
@@ -135,6 +150,8 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 """), false);
 
         assertThat(result.updatedRows()).isEqualTo(1);
+        assertThat(result.matchedRows()).isOne();
+        assertThat(result.changedRows()).isOne();
         assertThat(result.insertedRows()).isZero();
         assertThat(jdbcTemplate.queryForObject(
                 "select pages from app.mr_statistics where sjh = '100'",
@@ -242,21 +259,21 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
         DataExchangeImportResult updated = scanDataExchangeService.importScans(csv("scan-update.csv", """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                100,100,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456
+                100,100,BR001,24.04/24.04.07/100-1,0001.jpg,3,3456
                 """), false);
 
         assertThat(updated.updatedRows()).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject(
                 "select btype from app.mr_scan where sjh = '100'",
                 Integer.class
-        )).isEqualTo(5);
+        )).isEqualTo(3);
 
         StringWriter scanWriter = new StringWriter();
         exportService.exportScan(null, "100", null, null, null, null, null, scanWriter);
         assertThat(scanWriter.toString()).startsWith(
                 "\uFEFFsjh,bah,brxh,folder,filename,btype,filesize\n"
         );
-        assertThat(scanWriter.toString()).contains("100,100,BR001,24.04/24.04.07/100-1,0001.jpg,5,3456");
+        assertThat(scanWriter.toString()).contains("100,100,BR001,24.04/24.04.07/100-1,0001.jpg,3,3456");
     }
 
     @Test

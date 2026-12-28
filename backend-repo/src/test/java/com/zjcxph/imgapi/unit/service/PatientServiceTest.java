@@ -134,7 +134,8 @@ class PatientServiceTest {
         request.setBah("00789508");
         request.setName("张三");
         when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
-        when(searchMapper.existsDuplicatePatient(any(Patient.class))).thenReturn(true);
+        when(searchMapper.patientRegistrationConflict(any(Patient.class)))
+                .thenReturn(SearchMapper.RegistrationConflict.DUPLICATE);
 
         assertThatThrownBy(() -> patientService.update(7, request))
                 .isInstanceOf(IllegalArgumentException.class)

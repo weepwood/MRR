@@ -7,6 +7,11 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 本地基线 `6693a5d8`，打印调度断言 `4cffc689`、统一检查 `502de7e5`。两项前端任务的三组盲测各通过 36 项。按需读取领域规则。合并前核对 PR 与 Windows 打包门禁，回退按文档、检查、断言逆序。 |
+| P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | A5–A9 优化打印进度、检索、选页、长字段、导出提醒与全景悬浮工具栏。A10 修复定位、快捷键误选与全屏重试。A11 `14a34fab`、`c00418d6` 优先保留单页打印，改善长分类名和千张平铺的键盘浏览。A11 全站 Chromium 1298 项通过。A12 `b85b8980` 默认悬停展开，自动与手动收起均为正方形，Chromium 相关回归 296 项通过。A13 `ff6a30b9` 优化阅读增强、打印对照和批量处理。重排复用本批副本，合并进度刷新，Chromium 关联回归 298 项通过。A5 单独返回首张未稳定提速，工作站与出纸待 #350。 |
+| P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) | `d48b56c5` 本地回归通过。编辑与导入互斥复核，统计回执与审计区分匹配和变化。修复组件页溢出及数据表表头跳动。院内批次锁等待、历史冲突和 Windows 待验。 |
+| P1 | [导出创建回执与审计队列](docs/engineering/export-audit-reliability-20261228.md) | 本地修复同范围重试重复入队和失败审计阻塞。业务代码及测试精简至 `28cb9062`，`f67db255` 修正过期测试数据。院内代理、持久故障告警和 Windows 权限待验。 |
+| P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | `c90c1fc1` 本地回归通过，浏览器按维护者要求仅验 Chromium。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
 | P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。`codex/playwright-runtime` 为历史验证分支。后续从统一开发入口按当前 SHA 核对浏览器耗时、偶发失败及用例完整性。 |
 | P1 | [病案身份治理 A/B/C](docs/backend/archive-governance-abc.md) | 本地实现与合成回归完成。现场核实异号、旧文件及客户端兼容性，正式身份切换冻结。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |
@@ -96,7 +101,7 @@
 
 - **2026-12-26 · P3 · AI 接手说明**　已补[业务索引与验证示例](docs/README.md#按业务追踪代码)、[交接模板](docs/engineering/ai-handoff.md#交接模板)和归档指引。在 `c20c4a28` 基线上核对文档及架构检查，45 项治理测试、导出示例 38 项 Vitest、7 项 JUnit 和 1 项 Chromium Mock 下载用例（另含预热）通过。仅改说明，可独立回退。未验真实存储、现场环境和 Chrome 86。
 
-- **2026-12-26 · P3 · 本地分支维护**　已将发版合入后的自动归档、独立恢复验证和开发分支对齐写入 [AGENTS.md](AGENTS.md#发版合并后自动归档开发历史并对齐主线)。1.2.15 已从 bundle 恢复核对 68 个提交，原开发基线由本地标签 `archive/local-development-1.2.15` 保留。
+- **2026-12-26 · P3 · 本地分支维护**　已将发版合入后的自动归档、独立恢复验证和开发分支对齐写入 [AGENTS.md](docs/engineering/ai-assisted-development-governance.md#发版合并后自动归档开发历史并对齐主线)。1.2.15 已从 bundle 恢复核对 68 个提交，原开发基线由本地标签 `archive/local-development-1.2.15` 保留。
 
 - **2026-12-26 · P1 · [1.2.15 累计审查](docs/engineering/release-review-1.2.15.md)**　整合写入一致性、权限刷新和中断恢复。合并和发布以 GitHub 记录为准，院内启用归 #350。
 

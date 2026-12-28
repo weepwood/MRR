@@ -211,6 +211,12 @@ function resetExamples() {
   border-radius: var(--mrr-radius-md);
 }
 
+/* 图表重新测量前，旧画布和绘图层仍带有桌面像素宽度。仅约束展厅预览。 */
+.gallery-preview :deep(.mrr-chart__canvas > div:first-child),
+.gallery-preview :deep(.mrr-chart__canvas canvas) {
+  max-width: 100%;
+}
+
 .gallery-preview :deep(.example-row) {
   display: flex;
   flex-wrap: wrap;

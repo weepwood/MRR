@@ -142,7 +142,7 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
 
         DataExchangeImportResult result = importScans(false, """
                 sjh,bah,brxh,folder,filename,btype,filesize
-                00000001,1,B1,F1,a.jpg,5,99
+                00000001,1,B1,F1,a.jpg,,99
                 00000001,1,B1,F1,b.jpg,0,20
                 """);
         assertThat(result.canImport()).isTrue();
@@ -157,7 +157,7 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
                 .filteredOn(scan -> "a.jpg".equals(scan.getFilename()))
                 .first()
                 .satisfies(scan -> {
-                    assertThat(scan.getBtype()).isEqualTo(5);
+                    assertThat(scan.getBtype()).isZero();
                     assertThat(scan.getFileSize()).isEqualTo(99L);
                 });
     }
@@ -172,11 +172,11 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
         var workers = java.util.concurrent.Executors.newFixedThreadPool(16);
         try {
             for (int round = 0; round < 2; round++) {
-                int expectedType = round == 0 ? 0 : 5;
+                long expectedSize = round == 0 ? 10L : 99L;
                 if (round == 1) {
                     var imported = importScans(false, """
                             sjh,bah,brxh,folder,filename,btype,filesize
-                            00000001,1,B1,F1,a.jpg,5,99
+                            00000001,1,B1,F1,a.jpg,,99
                             """);
                     assertThat(imported.updatedRows()).isEqualTo(1);
                 }
@@ -192,11 +192,12 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
                 start.countDown();
                 for (int i = 0; i < tasks.size(); i++) {
                     var result = tasks.get(i).get(10, java.util.concurrent.TimeUnit.SECONDS);
-                    int type = i % 2 == 0 ? expectedType : 0;
+                    long size = i % 2 == 0 ? expectedSize : 20L;
                     String filename = i % 2 == 0 ? "a.jpg" : "b.jpg";
                     assertThat(result.scans()).singleElement().satisfies(scan -> {
                         assertThat(scan.getFilename()).isEqualTo(filename);
-                        assertThat(scan.getBtype()).isEqualTo(type);
+                        assertThat(scan.getBtype()).isZero();
+                        assertThat(scan.getFileSize()).isEqualTo(size);
                     });
                 }
             }
@@ -336,6 +337,69 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
         var box = boxRecords.create(request);
         assertThat(box.getId()).isPositive();
         assertThat(lookupCache().get("1:1")).isNull();
+    }
+
+    @Test
+    void deleteRequiresTheListedVersionEvenForRemarkOnlyChanges() {
+        var input = new ArchiveBoxRecordRequest();
+        input.setBah("732196");
+        input.setBoxNo("BOX-A");
+        input.setStatus("NORMAL");
+        var created = boxRecords.create(input);
+        var id = created.getId();
+        var listed = boxRecords.getRecordPage(1, 10, null, null, null, null, null, null, null)
+                .getList().getFirst();
+        assertThat(listed.getEditVersion()).matches("[0-9a-f]{64}").isEqualTo(created.getEditVersion());
+        input.setRemark("synthetic change");
+        var edited = boxRecords.update(id, input);
+        assertThat(edited.getEditVersion()).isNotEqualTo(listed.getEditVersion());
+        for (String stale : new String[] {null, "", listed.getEditVersion()}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> boxRecords.delete(id, stale))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                            error -> assertThat(error.getCode()).isEqualTo(409));
+            assertThat(boxRecords.findById(id).getRemark()).isEqualTo("synthetic change");
+        }
+        seedTwoLookups();
+        assertThat(boxRecords.delete(id, edited.getEditVersion())).isTrue();
+        assertThat(lookupCache().get("1:1")).isNull();
+        assertThat(boxRecords.findById(id)).isNull();
+        assertThat(boxRecords.delete(id, edited.getEditVersion())).isFalse();
+    }
+
+    @Test
+    void importWaitsForMigrationAndRejectsTheNewlyProtectedSize() throws Exception {
+        seedTwoLookups();
+        String csv = """
+                sjh,bah,brxh,folder,filename,btype,filesize
+                00000001,1,B1,F1,a.jpg,0,99
+                00000002,2,B2,F2,b.jpg,0,77
+                """;
+        assertThat(importScans(true, csv).updatedRows()).isEqualTo(2);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var pending = new TransactionTemplate(transactions).execute(status -> {
+                assertThat(jdbcTemplate.update("""
+                        update mr_scan set migration_status='migrated', file_size=11, migrated_at=now()
+                        where folder='F1' and filename='a.jpg'
+                        """)).isOne();
+                var submitted = worker.submit(() -> importScans(false, csv));
+                // 先确认第二个连接确实在等本事务，再放行迁移提交。
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (System.nanoTime() < deadline && !submitted.isDone()) {
+                    if (Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                            select exists(select from pg_locks where not granted
+                              and pg_backend_pid()=any(pg_blocking_pids(pid)))
+                            """, Boolean.class))) return submitted;
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                throw new AssertionError("导入没有等待迁移事务");
+            });
+            var result = pending.get(10, TimeUnit.SECONDS);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("field").containsExactly("filesize");
+        }
+        assertThat(jdbcTemplate.queryForList("select file_size from mr_scan order by filename", Long.class))
+                .containsExactly(11L, 20L);
+        assertThat(lookupCache().get("1:1")).isNotNull();
     }
 
     private void seedTwoLookups() {

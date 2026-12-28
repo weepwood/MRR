@@ -2,13 +2,21 @@ import type { Ref } from 'vue'
 import type { GalleryImage } from '../types'
 import type { PrintPlan } from '../utils/print-document'
 import { ElMessage } from 'element-plus'
-import { getCurrentScope, onScopeDispose, ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
 import { ARCHIVE_PRINT_MAX_IMAGES } from '@/utils/archive-export-budget'
 import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages } from '../utils/print-document'
 import { useArchivePdfExport } from './useArchivePdfExport'
 
+export interface PrintPreparation {
+  state: 'waiting' | 'timeout' | 'failed' | 'mismatch'
+  ready: number
+  total: number
+  index: number | null
+}
+
 export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryImage[]>>) {
   const printing = ref(false)
+  const printPreparation = shallowRef<PrintPreparation | null>(null)
   let disposed = false
   let stopWaiting: (() => void) | undefined
   let cleanupPrint: (() => void) | undefined
@@ -16,33 +24,78 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
   function waitForImages(doc: Document, expectedCount: number): Promise<void> {
     return new Promise((resolve, reject) => {
       const images = Array.from(doc.images)
+      if (images.length !== expectedCount || !images.length) {
+        printPreparation.value = { state: 'mismatch', ready: 0, total: expectedCount, index: null }
+        reject(new Error('打印清单数量不符'))
+        return
+      }
+      const waiting = new Set<number>()
       const listeners: Array<() => void> = []
-      let remaining = images.filter(image => !image.complete).length
       let settled = false
+      let progressFrame: number | undefined
       let timer: ReturnType<typeof setTimeout> | undefined
       const finish = (error?: Error) => {
         if (settled) { return }
         settled = true
         clearTimeout(timer)
+        if (progressFrame !== undefined) { cancelAnimationFrame(progressFrame) }
         listeners.forEach(remove => remove())
         stopWaiting = undefined
         if (error) { reject(error) }
         else { resolve() }
       }
-      const failed = () => finish(new Error('影像未完整加载'))
-      stopWaiting = () => finish(new DOMException('打印已取消', 'AbortError'))
-      timer = setTimeout(failed, 5000)
-      if (!images.length || images.length !== expectedCount) { failed(); return }
-      for (const image of images) {
+      const report = (state: 'waiting' | 'timeout' | 'failed', index: number) => {
+        printPreparation.value = { state, index, ready: expectedCount - waiting.size, total: expectedCount }
+      }
+      const fail = (index: number) => {
+        if (!waiting.has(index) || settled) { return }
+        report('failed', index)
+        finish(new Error('影像未完整加载'))
+      }
+      const update = () => {
+        if (settled) { return }
+        const first = waiting.values().next()
+        if (first.done) {
+          printPreparation.value = null
+          finish()
+        }
+        else { report('waiting', first.value) }
+      }
+
+      // 只跟踪输出帧里的位置，提示文字由工作台从冻结的来源序号生成。
+      for (const [index, image] of images.entries()) {
+        if (!image.complete || image.naturalWidth <= 0) { waiting.add(index) }
+      }
+      stopWaiting = () => {
+        printPreparation.value = null
+        finish(new DOMException('打印已取消', 'AbortError'))
+      }
+      timer = setTimeout(() => {
+        const first = waiting.values().next()
+        if (settled || first.done) { return }
+        report('timeout', first.value)
+        finish(new Error('影像加载超时'))
+      }, 5000)
+      for (const index of waiting) {
+        const image = images[index]
         if (image.complete) {
-          if (image.naturalWidth <= 0) { failed(); return }
+          if (image.naturalWidth <= 0) { fail(index); return }
+          waiting.delete(index)
           continue
         }
         const loaded = () => {
-          if (image.naturalWidth <= 0) { failed(); return }
-          remaining--
-          if (remaining === 0) { finish() }
+          if (image.naturalWidth <= 0) { fail(index); return }
+          waiting.delete(index)
+          // 每张立即核验，只合并等待提示。后台标签页可能暂停动画帧，结束和报错不能等它。
+          if (!waiting.size) { update() }
+          else if (progressFrame === undefined) {
+            progressFrame = requestAnimationFrame(() => {
+              progressFrame = undefined
+              update()
+            })
+          }
         }
+        const failed = () => fail(index)
         image.addEventListener('load', loaded, { once: true })
         image.addEventListener('error', failed, { once: true })
         listeners.push(() => {
@@ -50,7 +103,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
           image.removeEventListener('error', failed)
         })
       }
-      if (remaining === 0) { finish() }
+      update()
     })
   }
 
@@ -69,6 +122,7 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       return
     }
     let release: (() => void) | undefined
+    printPreparation.value = null
     printing.value = true
     try {
       const iframe = document.createElement('iframe')
@@ -131,13 +185,18 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
   if (getCurrentScope()) {
     onScopeDispose(() => {
       disposed = true
+      printPreparation.value = null
       cleanupPrint?.()
     })
   }
   return {
     printing,
     printSelected,
-    cancelPrint: () => cleanupPrint?.(),
+    printPreparation,
+    cancelPrint() {
+      printPreparation.value = null
+      cleanupPrint?.()
+    },
     ...useArchivePdfExport(selectedImages),
   }
 }

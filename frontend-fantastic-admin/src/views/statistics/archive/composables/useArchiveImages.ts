@@ -91,7 +91,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const currentExternalSession = () => sessionSource.value || null
   const isExternalTicketMode = () => archiveAccessMode.value === 'external-ticket'
 
-  const { bindDownloadArchive, resetExternalDownload, ...zip } = useArchiveZip({
+  const { bindDownloadArchive, resetArchiveDownload, ...zip } = useArchiveZip({
     images,
     loading,
     idCardLoading,
@@ -211,7 +211,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
   }
 
-  function resetImageLookup(reason = '') {
+  function resetImageLookup(reason = '', keepWhole = false) {
     queryVersion++
     lookupController?.abort()
     lookupController = undefined
@@ -219,7 +219,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     patientList.value = []
     images.value = []
     savingType.value = false
-    resetExternalDownload()
+    resetArchiveDownload(keepWhole)
     loading.value = false
     patientLoading.value = false
     idCardLoading.value = false
@@ -247,11 +247,12 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   async function loadImages(forceRefresh = false, archiveCase?: IdCardArchiveCase): Promise<void> {
     if (disposed) { return }
     const epoch = options.sessionEpoch?.()
-    const version = resetImageLookup()
-    patientList.value = []
-    const historySession = captureArchiveSearchHistorySession()
     const lookup = resolveArchiveLookup(searchBah.value, searchSjh.value)
     const { bah, sjh } = lookup
+    const previous = loadedImageQuery.value
+    const refreshSame = forceRefresh && !archiveCase && previous?.bah === bah && previous.sjh === sjh
+    const version = resetImageLookup('', refreshSame)
+    const historySession = captureArchiveSearchHistorySession()
     const userid = searchUserId.value.trim()
     const externalSession = currentExternalSession()
 
@@ -418,6 +419,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     finally {
       if (version === queryVersion) {
         loading.value = false
+        if (!loadedImageQuery.value) { resetArchiveDownload() }
       }
     }
   }

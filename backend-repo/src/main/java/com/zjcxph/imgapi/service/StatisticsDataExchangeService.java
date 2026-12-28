@@ -134,8 +134,8 @@ public class StatisticsDataExchangeService {
         if (!dryRun && !uniqueRows.isEmpty()) {
             ScanQueryCacheInvalidation.afterCommit(cacheManager);
         }
-        return report.accepted(totalRows, uniqueRows.size(), outcome.insertedRows(), outcome.updatedRows(),
-                fileDuplicateRows + outcome.databaseDuplicateRows());
+        return report.acceptedStatistics(totalRows, uniqueRows.size(), outcome.insertedRows(), outcome.matchedRows(),
+                outcome.changedRows(), fileDuplicateRows + outcome.databaseDuplicateRows());
     }
 
     private StatisticsImportRow normalizeRow(
@@ -248,7 +248,7 @@ public class StatisticsDataExchangeService {
 
     private ImportOutcome stageAndImport(List<StatisticsImportRow> rows, boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
         if (rows.isEmpty()) {
-            return new ImportOutcome(0, 0, 0);
+            return ImportOutcome.EMPTY;
         }
 
         jdbcTemplate.execute("select pg_advisory_xact_lock(hashtext('mrr.statistics.import'))");
@@ -286,8 +286,8 @@ public class StatisticsDataExchangeService {
         );
 
         ArchiveImportClaimCheck.validateExisting(jdbcTemplate, ArchiveImportClaimCheck.Stage.STATISTICS, dryRun, errors);
-        if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
-        int updatedRows = queryCount("""
+        if (errors.hasErrors()) return ImportOutcome.EMPTY;
+        int matchedRows = queryCount("""
                 select count(*)
                 from pg_temp.mrr_statistics_import_stage s
                 where s.sjh is not null
@@ -328,15 +328,19 @@ public class StatisticsDataExchangeService {
                 ORDER BY p.source_row
                 """, (org.springframework.jdbc.core.RowCallbackHandler) row ->
                 errors.add(row.getInt(1), "bah", "无上架号登记存在重复或身份冲突，请先核实主档", ""));
-        if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
-        int insertedRows = rows.size() - updatedRows - databaseDuplicates;
+        if (errors.hasErrors()) return ImportOutcome.EMPTY;
+        int insertedRows = rows.size() - matchedRows - databaseDuplicates;
 
         if (!dryRun) {
             medicalAccess.requireCurrentWrite("record:edit");
         }
         int unchanged = checkStatisticsProjection(dryRun, errors);
-        if (errors.hasErrors()) return new ImportOutcome(0, 0, 0);
+        if (errors.hasErrors()) return ImportOutcome.EMPTY;
 
+        int changedRows = matchedRows - unchanged;
+        if (changedRows < 0 || insertedRows < 0) {
+            throw new com.zjcxph.imgapi.exception.BusinessException(409, "统计登记已变化，请重新校验");
+        }
         if (!dryRun) {
             int changed = jdbcTemplate.update("""
                     update mr_statistics t
@@ -359,7 +363,7 @@ public class StatisticsDataExchangeService {
                             and a.sjh=s.sjh and a.bah is not distinct from s.bah
                       ))
                     """);
-            ArchiveImportClaimCheck.requireExpectedWrites(updatedRows - unchanged, changed);
+            ArchiveImportClaimCheck.requireExpectedWrites(changedRows, changed);
 
             int inserted = jdbcTemplate.update("""
                     insert into mr_statistics
@@ -390,7 +394,7 @@ public class StatisticsDataExchangeService {
             ArchiveImportClaimCheck.requireExpectedWrites(insertedRows, inserted);
         }
 
-        return new ImportOutcome(insertedRows, updatedRows, databaseDuplicates);
+        return new ImportOutcome(insertedRows, matchedRows, changedRows, databaseDuplicates);
     }
 
     private void bindRow(PreparedStatement statement, StatisticsImportRow row) throws SQLException {
@@ -414,7 +418,8 @@ public class StatisticsDataExchangeService {
         return value == null ? 0 : value;
     }
 
-    private record ImportOutcome(int insertedRows, int updatedRows, int databaseDuplicateRows) {
+    private record ImportOutcome(int insertedRows, int matchedRows, int changedRows, int databaseDuplicateRows) {
+        private static final ImportOutcome EMPTY = new ImportOutcome(0, 0, 0, 0);
     }
 
     private record StatisticsImportRow(int sourceRow, Registration registration) {}

@@ -96,11 +96,21 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
 
     @Override
     @Transactional
-    public boolean delete(Long id) {
+    public boolean delete(Long id, String expectedVersion) {
         medicalAccess.requireCurrentWrite("record:edit");
-        boolean deleted = mapper.deleteById(id) > 0;
-        if (deleted) ScanQueryCacheInvalidation.afterCommit(cacheManager);
-        return deleted;
+        if (expectedVersion == null || expectedVersion.isBlank()) {
+            throw new BusinessException(409, "缺少装箱记录版本，请刷新页面后重新核对");
+        }
+        var current = mapper.lockCodes(id);
+        if (current == null) return false;
+        if (!expectedVersion.equals(current.getEditVersion())) {
+            throw new BusinessException(409, "装箱记录已变更，请核对最新内容后重新确认删除");
+        }
+        if (mapper.deleteById(id) != 1) {
+            throw new BusinessException(409, "装箱记录未删除，请刷新核对");
+        }
+        ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return true;
     }
 
     @Override

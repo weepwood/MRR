@@ -5,6 +5,7 @@ export type ArchiveBoxStatus = 'NORMAL' | 'MISSING' | 'MISPLACED' | 'CONFLICT' |
 
 export interface ArchiveBoxRecord {
   id?: number
+  editVersion?: string
   bah?: string
   suggestedBah?: string
   sjh?: string
@@ -85,6 +86,6 @@ export function updateArchiveBoxRecord(id: number, payload: ArchiveBoxRecordPayl
   return putRequest<ArchiveBoxRecord>(`/api/v1/archive-box-records/${id}`, payload)
 }
 
-export function deleteArchiveBoxRecord(id: number) {
-  return deleteRequest<string>(`/api/v1/archive-box-records/${id}`)
+export function deleteArchiveBoxRecord(id: number, expectedVersion: string) {
+  return deleteRequest<string>(`/api/v1/archive-box-records/${id}`, { headers: { 'X-Record-Version': expectedVersion } })
 }

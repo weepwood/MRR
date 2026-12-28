@@ -9,7 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -30,12 +30,13 @@ public class AsyncLogServiceImpl implements AsyncLogService {
     static final int MAX_PENDING = 1000;
     private final LogMapper logMapper;
     private final ArrayDeque<Log> buffer = new ArrayDeque<>();
+    private final ArrayDeque<Log> retries = new ArrayDeque<>();
     private final Object bufferLock = new Object();
     private final ReentrantLock flushLock = new ReentrantLock();
     private final AtomicLong dropped = new AtomicLong();
     private final AtomicLong retried = new AtomicLong();
     private int inFlight;
-    private boolean retryDeferred;
+    private boolean databaseUnavailable;
 
     public AsyncLogServiceImpl(LogMapper logMapper) {
         this(logMapper, null);
@@ -52,7 +53,7 @@ public class AsyncLogServiceImpl implements AsyncLogService {
     }
 
     public int pendingCount() {
-        synchronized (bufferLock) { return buffer.size() + inFlight; }
+        synchronized (bufferLock) { return buffer.size() + retries.size() + inFlight; }
     }
 
     public long droppedCount() { return dropped.get(); }
@@ -63,7 +64,7 @@ public class AsyncLogServiceImpl implements AsyncLogService {
         if (log == null) return;
         boolean flush;
         synchronized (bufferLock) {
-            if (buffer.size() + inFlight >= MAX_PENDING) {
+            if (buffer.size() + retries.size() + inFlight >= MAX_PENDING) {
                 long total = dropped.incrementAndGet();
                 if (total == 1 || total % 100 == 0) {
                     logger.error("Audit buffer capacity exceeded; droppedTotal={}", total);
@@ -71,7 +72,7 @@ public class AsyncLogServiceImpl implements AsyncLogService {
                 return;
             }
             buffer.addLast(log);
-            flush = buffer.size() >= BATCH_SIZE && !retryDeferred;
+            flush = buffer.size() >= BATCH_SIZE && !databaseUnavailable;
         }
         if (flush) flushOne(false);
     }
@@ -88,41 +89,56 @@ public class AsyncLogServiceImpl implements AsyncLogService {
     private void flushOne(boolean scheduled) {
         if (!flushLock.tryLock()) return;
         try {
-            List<Log> batch = new ArrayList<>(BATCH_SIZE);
-            boolean verifyBeforeWrite;
+            int retryCount;
             synchronized (bufferLock) {
-                if (!scheduled && retryDeferred) return;
-                verifyBeforeWrite = retryDeferred;
-                while (batch.size() < BATCH_SIZE && !buffer.isEmpty()) batch.add(buffer.removeFirst());
-                inFlight = batch.size();
+                if (!scheduled && (databaseUnavailable || buffer.size() < BATCH_SIZE)) return;
+                // Share one timer budget. Producers never trigger a retry of rejected records.
+                retryCount = scheduled ? Math.min(retries.size(), Math.max(BATCH_SIZE / 2, BATCH_SIZE - buffer.size())) : 0;
             }
-            if (batch.isEmpty()) return;
-            List<Log> failed;
-            try {
-                // A retired partition layout may not have a global unique request_id.
-                // Verify uncertain writes BEFORE trying a batch again, not only on duplicate key.
-                List<Log> remaining = verifyBeforeWrite
-                        ? batch.stream().filter(log -> !confirmed(log)).toList() : batch;
-                if (!remaining.isEmpty()) logMapper.batchInsert(remaining);
-                failed = List.of();
-            } catch (RuntimeException failure) {
-                logger.warn("Audit batch write failed: type={}, count={}", failure.getClass().getSimpleName(), batch.size());
-                failed = unavailable(failure) ? batch : retryIndividually(batch);
-            }
-            synchronized (bufferLock) {
-                // Reservation of in-flight slots prevents overflow while a batch is outside the lock.
-                for (int i = failed.size() - 1; i >= 0; i--) buffer.addFirst(failed.get(i));
-                inFlight = 0;
-                retryDeferred = !failed.isEmpty();
-                retried.addAndGet(failed.size());
-            }
+            if (retryCount > 0 && !flushBatch(retries, retryCount)) return;
+            flushBatch(buffer, BATCH_SIZE - retryCount);
         } finally {
             flushLock.unlock();
         }
     }
 
-    private List<Log> retryIndividually(List<Log> batch) {
+    // Only the flushLock owner removes rows. A false result stops the current flush on an outage.
+    private boolean flushBatch(ArrayDeque<Log> source, int limit) {
+        List<Log> batch = new ArrayList<>(limit);
+        synchronized (bufferLock) {
+            while (batch.size() < limit && !source.isEmpty()) batch.add(source.removeFirst());
+            inFlight = batch.size();
+        }
+        if (batch.isEmpty()) return true;
+
         List<Log> failed = new ArrayList<>();
+        boolean available = true;
+        try {
+            // A retired partition layout may not have a global unique request_id.
+            // Verify uncertain writes BEFORE trying a batch again, not only on duplicate key.
+            if (source == retries) batch.removeIf(this::confirmed);
+            if (!batch.isEmpty()) logMapper.batchInsert(batch);
+        } catch (RuntimeException failure) {
+            if (unavailable(failure)) {
+                failed.addAll(batch);
+                available = false;
+            } else {
+                available = retryIndividually(batch, failed);
+            }
+            logger.warn("Audit batch write failed: type={}, count={}, deferred={}",
+                    failure.getClass().getSimpleName(), batch.size(), failed.size());
+        }
+        synchronized (bufferLock) {
+            // In-flight slots remain reserved until failures have rotated to the tail.
+            retries.addAll(failed);
+            inFlight = 0;
+            databaseUnavailable = !available;
+            retried.addAndGet(failed.size());
+        }
+        return available;
+    }
+
+    private boolean retryIndividually(List<Log> batch, List<Log> failed) {
         for (int i = 0; i < batch.size(); i++) {
             Log log = batch.get(i);
             try {
@@ -131,20 +147,22 @@ public class AsyncLogServiceImpl implements AsyncLogService {
             } catch (RuntimeException failure) {
                 if (unavailable(failure)) {
                     failed.addAll(batch.subList(i, batch.size()));
-                    break;
+                    return false;
                 }
-                // Unique-key errors are success only when the expected request is actually visible.
+                // A unique-key error alone cannot prove this record was committed.
                 try {
                     if (confirmed(log)) continue;
-                } catch (RuntimeException unavailable) {
-                    failed.addAll(batch.subList(i, batch.size()));
-                    break;
+                } catch (RuntimeException verificationFailure) {
+                    if (unavailable(verificationFailure)) {
+                        failed.addAll(batch.subList(i, batch.size()));
+                        return false;
+                    }
+                    // Keep an unverifiable row without blocking unrelated records.
                 }
                 failed.add(log);
-                logger.warn("Audit record retry deferred: type={}", failure.getClass().getSimpleName());
             }
         }
-        return failed;
+        return true;
     }
 
     private boolean confirmed(Log log) {
@@ -152,24 +170,41 @@ public class AsyncLogServiceImpl implements AsyncLogService {
     }
 
     private boolean unavailable(RuntimeException failure) {
-        return failure instanceof DataAccessResourceFailureException || failure instanceof CannotGetJdbcConnectionException;
+        return failure instanceof DataAccessResourceFailureException || failure instanceof TransientDataAccessResourceException;
     }
 
     @Scheduled(fixedDelay = 5000)
     public void flushPendingLogs() {
-        // At most one bounded batch per timer tick; no tight loop during an outage.
+        // At most BATCH_SIZE records per tick across both queues.
         flushOne(true);
     }
 
     @PreDestroy
     public void destroy() {
-        // Do not spin indefinitely if the database stays unavailable.
-        int before;
-        do {
-            before = pendingCount();
-            if (before == 0) return;
-            flushOne(true);
-        } while (pendingCount() < before);
-        logger.error("Audit shutdown with unresolved in-memory records: pending={}, droppedTotal={}", pendingCount(), dropped.get());
+        if (flushLock.tryLock()) {
+            try {
+                // Visit the shutdown snapshot once. Never cycle back to failed rows.
+                int fresh;
+                int deferred;
+                synchronized (bufferLock) {
+                    fresh = buffer.size();
+                    deferred = retries.size();
+                }
+                if (drain(buffer, fresh)) drain(retries, deferred);
+            } finally {
+                flushLock.unlock();
+            }
+        }
+        int pending = pendingCount();
+        if (pending > 0) {
+            logger.error("Audit shutdown with unresolved in-memory records: pending={}, droppedTotal={}", pending, dropped.get());
+        }
+    }
+
+    private boolean drain(ArrayDeque<Log> source, int count) {
+        for (int remaining = count; remaining > 0; remaining -= BATCH_SIZE) {
+            if (!flushBatch(source, Math.min(BATCH_SIZE, remaining))) return false;
+        }
+        return true;
     }
 }

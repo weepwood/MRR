@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.integration.service;
 
 import com.zjcxph.imgapi.controller.DataExchangeController;
+import com.zjcxph.imgapi.dto.req.PatientUpdateRequest;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.service.ArchiveBoxDataExchangeService;
 import com.zjcxph.imgapi.service.DataExchangeExportService;
@@ -24,11 +25,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -261,6 +268,92 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired private com.zjcxph.imgapi.mapper.SearchMapper patientMapper;
 
     @Test
+    void editsKeepSameRegistrationReimportableInBothShelfDirections() throws Exception {
+        String header = PATIENT_HEADERS.stripTrailing() + ",sjh\n";
+        String row = "10073219,Synthetic,,,,,,,";
+        var original = csv(header + row + "456\n" + row + "457\n" + "10073219,Other,,,,,,,\n");
+        assertThat(patients.importPatients(original, false).insertedRows()).isEqualTo(3);
+        var request = new PatientUpdateRequest();
+        request.setBah("10073219");
+        request.setName("Synthetic");
+        request.setSjh("");
+        assertThatThrownBy(() -> patientEditor.update(2, request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("上架号");
+        request.setSjh("458");
+        assertThat(patientEditor.update(2, request).getSjh()).isEqualTo("458");
+        request.setName("Other");
+        assertThatThrownBy(() -> patientEditor.update(2, request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("上架号");
+        request.setName("Synthetic");
+        request.setSjh("456");
+        assertThatThrownBy(() -> patientEditor.update(2, request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("完全重复");
+
+        var output = new StringWriter();
+        exports.exportPatients("10073219", output);
+        jdbc.update("delete from mr_patient");
+        var exported = csv(output.toString());
+        assertThat(patients.importPatients(exported, true).canImport()).isTrue();
+        assertThat(patients.importPatients(exported, false).insertedRows()).isEqualTo(3);
+        assertThat(jdbc.queryForList("select sjh from mr_patient order by sjh", String.class))
+                .containsExactly("456", "458", null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void patientImportAndEditRecheckAfterCompetingCommit(boolean editFirst,
+            @Autowired PlatformTransactionManager transactions) throws Exception {
+        String header = PATIENT_HEADERS.stripTrailing() + ",sjh\n";
+        String row = "10073111,Synthetic,,,,,,,";
+        assertThat(patients.importPatients(csv(header + row + "411\n"), false).insertedRows()).isOne();
+        var before = patientEditor.listPatients(1, 10, "10073111").getList().getFirst();
+        var request = new PatientUpdateRequest();
+        request.setBah(before.bah());
+        request.setName(before.name());
+        request.setExpectedVersion(before.editVersion());
+        request.setSjh("");
+        var incoming = csv(header + row + "412\n10073112,Independent,,,,,,,500\n");
+        assertThat(patients.importPatients(incoming, true).canImport()).isTrue();
+
+        Callable<Void> edit = () -> {
+            if (editFirst) assertThat(patientEditor.update(before.id(), request).getSjh()).isNull();
+            else assertThatThrownBy(() -> patientEditor.update(before.id(), request))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("上架号");
+            return null;
+        };
+        Callable<Void> upload = () -> {
+            var result = patients.importPatients(incoming, false);
+            assertThat(result.canImport()).isEqualTo(!editFirst);
+            assertThat(result.insertedRows()).isEqualTo(editFirst ? 0 : 2);
+            if (editFirst) assertThat(result.errors()).extracting("field").containsExactly("sjh");
+            return null;
+        };
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var owner = transactions.getTransaction(null);
+            try {
+                (editFirst ? edit : upload).call();
+                var waiter = executor.submit(editFirst ? upload : edit);
+                // Observe a real wait on the first transaction, never infer it from elapsed time.
+                org.awaitility.Awaitility.await().pollInSameThread().atMost(5, TimeUnit.SECONDS)
+                        .until(() -> waiter.isDone() || jdbc.queryForObject("""
+                                select exists(select 1 from pg_locks where not granted
+                                    and pg_backend_pid() = any(pg_blocking_pids(pid)))
+                                """, Boolean.class));
+                assertThat(waiter.isDone()).as("second writer must wait for the first").isFalse();
+                transactions.commit(owner);
+                waiter.get(10, TimeUnit.SECONDS);
+            } finally {
+                if (!owner.isCompleted()) transactions.rollback(owner);
+            }
+            assertThat(count("mr_patient")).isEqualTo(editFirst ? 1 : 3);
+            assertThat(patients.importPatients(incoming, true).canImport()).isEqualTo(!editFirst);
+        } finally {
+            jdbc.update("delete from mr_patient where bah in ('10073111','10073112')");
+        }
+    }
+
+    @Test
     void oldPatientFormCannotOverwriteAnotherDepartment() {
         Integer id = jdbc.queryForObject("insert into app.mr_patient(bah,department) values ('10008871','first') returning id", Integer.class);
         var request = new com.zjcxph.imgapi.dto.req.PatientUpdateRequest();
@@ -414,8 +507,17 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS+first+second),false).insertedRows()).isEqualTo(2);
         jdbc.update("UPDATE app.mr_archive SET patient_name='reviewed',updated_at='2001-01-01' WHERE sjh='784'");
         var before = jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'");
-        var replay = statistics.importStatistics(csv(STATISTICS_HEADERS+first+second.replace(",13,",",14,")),false);
+        var mixed = csv(STATISTICS_HEADERS + first + first + second.replace(",13,", ",14,"));
+        var plan = statistics.importStatistics(mixed, true);
+        assertThat(plan.matchedRows()).isEqualTo(2);
+        assertThat(plan.changedRows()).isOne();
+        assertThat(plan.duplicateRows()).isOne();
+        assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics WHERE sjh='785'", Integer.class)).isEqualTo(13);
+        var replay = statistics.importStatistics(mixed, false);
         assertThat(replay.updatedRows()).isEqualTo(2);
+        assertThat(replay.matchedRows()).isEqualTo(plan.matchedRows());
+        assertThat(replay.changedRows()).isEqualTo(plan.changedRows());
+        assertThat(replay.duplicateRows()).isOne();
         assertThat(jdbc.queryForMap("SELECT * FROM app.mr_archive WHERE sjh='784'")).isEqualTo(before);
         assertThat(jdbc.queryForObject("SELECT pages FROM app.mr_statistics WHERE sjh='785'",Integer.class)).isEqualTo(14);
     }

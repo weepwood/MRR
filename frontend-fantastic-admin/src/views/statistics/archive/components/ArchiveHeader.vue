@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
-import { CircleCheck, CircleX, Clock3 as Clock, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
+import { CircleCheck, CircleX, Clock3 as Clock, FolderSearch, RefreshCw as Refresh, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
@@ -34,6 +34,7 @@ const props = withDefaults(defineProps<{
   showBack?: boolean
   /** 尚未查询时没有可刷新的内容，「刷新」不显示。 */
   canRefresh?: boolean
+  canLookupNext?: boolean
   /** 仅用于未查询的居中卡片，阅读侧栏保持紧凑。 */
   lookupPresentation?: boolean
   /**
@@ -55,6 +56,7 @@ const emit = defineEmits<{
   logout: []
   back: []
   refresh: []
+  nextLookup: []
   search: []
   jump: [index: number]
 }>()
@@ -301,7 +303,8 @@ defineExpose({ openAllHistory })
         <el-button v-if="archiveAccessMode === 'external-ticket'" size="small" @click="emit('logout')">
           退出调阅
         </el-button>
-        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="刷新病案" @click="emit('refresh')" />
+        <el-button v-if="props.canLookupNext && !externalAccess" class="archive-heading-action" text size="small" :icon="FolderSearch" aria-label="查下一份" title="查下一份，选中病案号" @click="emit('nextLookup')" />
+        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="重新读取病案并清空勾选" @click="emit('refresh')" />
         <template v-if="!externalAccess">
           <el-popover
             v-if="props.showHistoryTrigger"

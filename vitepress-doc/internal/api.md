@@ -190,3 +190,7 @@ Nginx `auth_request` 与后端直连校验应保持相同权限判断。
 - 修改数据库结构时新增 Flyway 增量迁移，不修改已执行的迁移。
 - OpenAPI 说明以 Controller 与 DTO 注解为主。
 - PR 写明影响范围和兼容性。
+
+### 装箱记录删除版本
+
+从装箱列表或详情获取 `editVersion`。打开删除确认时保存该值，调用 `DELETE /api/v1/archive-box-records/{id}` 时通过 `X-Record-Version` 请求头原样提交。仍需 `record:edit`。缺失版本或记录变动返回 409，记录已不存在返回 404。冲突后刷新列表并由操作人重新核对，不自动重试删除。旧客户端需要升级，部署时同步更新前后端并确认代理转发该请求头。

@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
-import { chooseReadingSetting } from './helpers/reading-settings'
+import { chooseReadingSetting, expectSquareToolbarHandle, keepReaderToolbarVisible } from './helpers/reading-settings'
 
 test.beforeEach(async ({ page }, info) => {
+  await keepReaderToolbarVisible(page)
   if (info.title.startsWith('默认全屏整图预览')) { return }
   await page.addInitScript(() => {
     if (localStorage.getItem('MRR-ADMIN:archive-fullscreen-auto-long') === null) {
@@ -40,6 +41,12 @@ test('特殊比例病案：平铺跨列、页序及全屏长图阅读', async ({
   await expect(cards.nth(1)).toHaveCSS('grid-column-start', '1')
   await expect(cards.nth(1)).toHaveCSS('grid-column-end', '-1')
   await expect(cards.nth(3)).toHaveCSS('grid-column-start', 'span 2')
+  // 上下移动要按相邻行的实际中心定位，不能按固定列数跳过跨列图。
+  await cards.nth(3).focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(cards.nth(1)).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(cards.nth(4)).toBeFocused()
   const order = await cards.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')?.match(/第 (\d+) 张/)?.[1]))
   expect(order).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
   await cards.nth(1).click()
@@ -374,6 +381,22 @@ test('全屏增强仅修改显示，原图对照、复位和切页不泄漏状�
   await expect(native).toHaveCSS('filter', 'none')
   await panel.getByRole('button', { name: '恢复增强' }).click()
   await expect(native).toHaveCSS('filter', /brightness\(1.25\)/)
+  await panel.getByRole('button', { name: '查看原图' }).click()
+  const brightness = panel.getByRole('spinbutton', { name: '亮度', exact: true })
+  await brightness.fill('131')
+  await brightness.press('Tab')
+  await expect(native).toHaveCSS('filter', /brightness\(1.31\) contrast\(1.2\)/)
+  await panel.getByRole('button', { name: '复位亮度', exact: true }).click()
+  await expect(brightness).toHaveValue('100')
+  await expect(native).toHaveCSS('filter', /brightness\(1\) contrast\(1.2\).*invert\(1\)/)
+  for (const name of ['灰度', '反色']) {
+    const text = panel.getByText(name, { exact: true })
+    expect(await text.evaluate((el) => {
+      const label = el.closest('label')!.getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      return rect.top >= label.top && rect.bottom <= label.bottom && el.scrollWidth <= el.clientWidth
+    })).toBe(true)
+  }
   await panel.getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: '更多工具' }).click()
   await expect(page.getByRole('button', { name: '图像增强', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -450,17 +473,22 @@ test('窄屏全屏增强工具不溢出，方向键与退出互不冲突', async
       return box.left >= Math.max(0, r.left) - 1 && box.right <= Math.min(innerWidth, r.right) + 1
     })
   })).toBe(true)
-  await clickTool(page, '图像增强')
+  const more = actions.getByRole('button', { name: '更多工具' })
+  await more.press('Enter')
+  await actions.getByRole('button', { name: '图像增强', exact: true }).press('Enter')
   const panel = page.getByRole('region', { name: '影像显示增强' })
   await expect(panel).toBeVisible()
   const rect = (await panel.boundingBox())!
   expect(rect.x).toBeGreaterThanOrEqual(0)
   expect(rect.x + rect.width).toBeLessThanOrEqual(390)
-  await panel.getByRole('slider', { name: '亮度' }).focus()
+  const brightness = panel.getByRole('slider', { name: '亮度' })
+  await expect(brightness).toBeFocused()
   await page.keyboard.press('ArrowRight')
+  await expect(brightness).toHaveValue('101')
   await expect(page.locator('.viewer-progress')).toHaveText('1 / 8')
   await page.keyboard.press('Escape')
   await expect(panel).toHaveCount(0)
+  await expect(more).toBeFocused()
   await expect(page.locator('.el-image-viewer__wrapper')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.el-image-viewer__wrapper')).toBeHidden()
@@ -564,7 +592,8 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
   await expect(expand).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByRole('region', { name: '影像显示增强' })).toHaveCount(0)
   await expect(bar.locator('.viewer-toolbar-content')).toBeHidden()
-  await expect.poll(async () => (await box()).width).toBeLessThan(90)
+  await expectSquareToolbarHandle(bar)
+  expect((await box()).width).toBeLessThan(90)
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(884, 0)
   await expect(expand).toBeVisible()
   await expand.click()
@@ -628,7 +657,7 @@ test('纵向全屏工具栏统一翻页分类与选中，收起和方向刷新�
   await page.keyboard.press('ArrowDown')
   await clickTool(page, '收起工具栏')
   const expand = bar.getByRole('button', { name: '展开工具栏' })
-  await expect(expand).toBeVisible()
+  await expectSquareToolbarHandle(bar)
   await expect(bar.locator('.viewer-toolbar-content')).toBeHidden()
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('MRR-ADMIN:archive-viewer-toolbar-position') || '{}').collapsed)).toBe(true)
   await page.keyboard.press('Escape')
@@ -1023,7 +1052,8 @@ test('自定义面板分组对齐，增强面板控件统一，常驻工具状�
   const panel = page.getByRole('region', { name: '影像显示增强' })
   await expect(panel).toHaveCSS('font-size', '13px')
   await panel.getByRole('slider', { name: '亮度' }).fill('125')
-  await expect(panel.locator('output').first()).toHaveText('125%')
+  await expect(panel.getByRole('spinbutton', { name: '亮度' })).toHaveValue('125')
+  await expect(panel.getByRole('slider', { name: '亮度' })).toHaveAttribute('aria-valuetext', '125%')
   await expect(pinned.locator('[data-tool-id="enhance"] .reader-tool-active-dot')).toBeVisible()
   await expect(more.locator('.reader-more-indicator')).toHaveCount(0)
   const footerButtons = panel.locator('footer button')
@@ -1338,6 +1368,13 @@ test('精简工具栏空间分配、页码键盘反馈及更多菜单分组', as
   await expect(input).toBeFocused()
   await input.fill('2e0')
   await input.press('Enter')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveJSProperty('validationMessage', '请输入 1 至 8 之间的页码')
+  await input.fill('90')
+  await input.press('Enter')
+  await expect(input).toHaveValue('90')
+  await expect(input).toHaveJSProperty('validationMessage', '请输入 1 至 8 之间的页码')
+  await input.press('Escape')
   await expect(progress).toHaveText('1 / 8')
   await expect(pageButton).toBeFocused()
   await pageButton.press('Enter')
@@ -1350,6 +1387,10 @@ test('精简工具栏空间分配、页码键盘反馈及更多菜单分组', as
   await input.press('Enter')
   await expect(progress).toHaveText('2 / 8')
   await expect(pageButton).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(progress).toHaveText('3 / 8')
+  await page.keyboard.press('ArrowLeft')
+  await expect(progress).toHaveText('2 / 8')
   expect(await next.boundingBox()).toEqual(geometry)
   await more.click()
   const menu = bar.locator('.reader-more-panel')

@@ -9,23 +9,24 @@ import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
 import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
+import { useElementSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { FileText as Document, Download, Printer, Settings } from 'lucide-vue-next'
+import { ListFilter, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import { logoutExternalArchive } from '@/api/modules/external-archive'
 import AppEmpty from '@/components/AppEmpty/index.vue'
+import { getArchiveIdCardError } from '@/features/archive/lookup/archive-search-rules'
 import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups.vue'
 import ArchiveSearchBar from '@/features/archive/lookup/ArchiveSearchBar.vue'
 import { useUserStore } from '@/store/modules/user'
-import { actionDialog } from '@/ui/components/ActionDialog'
 import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
-import { ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
+import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES, ARCHIVE_PRINT_MAX_IMAGES, requireArchiveExportBlob, requireArchiveExportSize } from '@/utils/archive-export-budget'
 import { formatArchiveWatermarkTime, resolveArchiveWatermarkUserId } from '@/utils/archive-watermark'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
-import { describeIdCardInput, ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
+import { ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
 import { notify } from '@/utils/notification'
 import { hasPermission } from '@/utils/session'
@@ -37,7 +38,10 @@ import {
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
 import ArchiveHeader from './archive/components/ArchiveHeader.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'
+import ArchiveNextLookup from './archive/components/ArchiveNextLookup.vue'
+import ArchiveOutputActions from './archive/components/ArchiveOutputActions.vue'
 import ArchiveQueryFailure from './archive/components/ArchiveQueryFailure.vue'
+import ArchiveSelectionReview from './archive/components/ArchiveSelectionReview.vue'
 import ArchiveWall from './archive/components/ArchiveWall.vue'
 import PatientCard from './archive/components/PatientCard.vue'
 import PreviewPanel from './archive/components/PreviewPanel.vue'
@@ -52,12 +56,13 @@ import {
   resolveArchiveDisplayPreferences,
   writeArchiveLocalPreferences,
 } from './archive/composables/useArchiveLocalPreferences'
+import { useArchiveLookupState } from './archive/composables/useArchiveLookupState'
 import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useArchiveSelectionStorage } from './archive/composables/useArchiveSelectionStorage'
 import { useSelection } from './archive/composables/useSelection'
-import { buildTypeStats, TYPE_OPTION_MAP } from './archive/constants'
-import { archiveDownloadLabel, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from './archive/utils/export-presentation'
+import { buildTypeStats, getTypeLabel, LARGE_ARCHIVE_THRESHOLD, TYPE_OPTION_MAP } from './archive/constants'
+import { isExportActive } from './archive/utils/export-presentation'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
@@ -74,6 +79,7 @@ const router = useRouter()
 const userStore = useUserStore()
 const { auth } = useAuth()
 
+const lookup = useArchiveImages({ sessionEpoch: () => userStore.sessionEpoch })
 const {
   images,
   patientList,
@@ -95,6 +101,8 @@ const {
   idCardToken,
   maskedIdCard,
   downloadJob,
+  downloadPollIssue,
+  retryDownloadStatus,
   downloadJobCancelling,
   downloadJobDownloading,
   loadImages,
@@ -108,7 +116,7 @@ const {
   downloadPreparedArchive,
   dismissDownloadJob,
   saveImageType,
-} = useArchiveImages({ sessionEpoch: () => userStore.sessionEpoch })
+} = lookup
 
 const archiveSettings = reactive<EffectiveSystemSettings>(createDefaultSystemSettings())
 const selectedType = ref<number | 'all'>('all')
@@ -123,21 +131,27 @@ function takePendingLocalPosition(): PendingLocalPosition | null {
   pendingLocalPosition.value = null
   return pending
 }
-const viewMode = ref<ViewMode>('thumb')
+// 首次渲染即采用已验证的本地偏好，避免等待远端设置期间先构建另一种目录。
+const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
+const viewMode = ref<ViewMode>(archiveLocalPreferences.value.archiveViewMode ?? archiveSettings.archiveDefaultView)
 let viewModeRevision = 0
 function selectViewMode(mode: ViewMode) {
   viewModeRevision++
   viewMode.value = mode
 }
-const previewMode = ref<ArchivePreviewMode>('single')
-const typeDisplayMode = ref<ArchiveTypeDisplayMode>('double-column')
-const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
+const previewMode = ref<ArchivePreviewMode>(archiveLocalPreferences.value.archivePreviewMode ?? archiveSettings.archivePreviewMode)
+const typeDisplayMode = ref<ArchiveTypeDisplayMode>(archiveLocalPreferences.value.archiveTypeDisplayMode ?? 'double-column')
+const searchBarRef = ref<InstanceType<typeof ArchiveSearchBar>>()
+const nextLookupOpen = ref(false)
 const archiveHeaderRef = ref<InstanceType<typeof ArchiveHeader> | null>(null)
+const archivePage = ref<HTMLElement>()
 const thumbStripRef = ref<InstanceType<typeof ThumbStrip> | null>(null)
 const previewPanelRef = ref<InstanceType<typeof PreviewPanel> | null>(null)
 const viewportNavigation = ref<ViewportNavigation | null>(null)
 provide(viewportNavigationKey, viewportNavigation)
 const archiveWallRef = ref<InstanceType<typeof ArchiveWall> | null>(null)
+const wallToolbar = ref<HTMLElement>()
+const { height: wallToolbarHeight } = useElementSize(wallToolbar, undefined, { box: 'border-box' })
 
 const filteredImages = computed<GalleryImage[]>(() =>
   selectedType.value === 'all'
@@ -163,8 +177,11 @@ const {
 
 const {
   printing,
+  printPreparation,
   exportingPdf,
   pdfJob,
+  pdfPollIssue,
+  retryPdfStatus,
   pdfJobCancelling,
   pdfJobDownloading,
   printSelected,
@@ -179,7 +196,7 @@ const currentImage = computed(() => filteredImages.value[selectedImageIndex.valu
 const previewList = computed(() => filteredImages.value.map(item => item.imageUrl || ''))
 const patient = computed(() => patientList.value[0])
 const allImagesSelected = computed(() => images.value.length > 0 && images.value.every(isSelected))
-const allImagesIndeterminate = computed(() => images.value.some(isSelected) && !allImagesSelected.value)
+const allImagesIndeterminate = computed(() => selectedItems.value.length > 0 && !allImagesSelected.value)
 const filteredImagesSelected = computed(() => filteredImages.value.length > 0 && filteredImages.value.every(isSelected))
 const showViewer = computed(() => images.value.length > 0 || Boolean(
   sanitizeParam(route.query.id) || sanitizeParam(route.query.bah) || sanitizeParam(route.query.sjh),
@@ -191,6 +208,11 @@ const archiveDisplaySettings = computed(() => resolveArchiveDisplayPreferences(
 provide(archiveScrollbarModeKey, computed(() => archiveDisplaySettings.value.archiveScrollbarMode))
 const typeStats = computed(() => buildTypeStats(images.value, archiveDisplaySettings.value.archiveShowTypeCode))
 const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && images.value.length > 0)
+const reader = computed(() => isWallLayout.value ? archiveWallRef.value : previewPanelRef.value)
+watch(wallToolbarHeight, (height, previous) => {
+  if (height && !previous && selectedImageIndex.value > 0) { archiveWallRef.value?.revealCurrent() }
+  else if (previous && height > previous) { archiveWallRef.value?.keepTargetVisible(height - previous) }
+}, { flush: 'post' })
 const archiveWorkspaceStyle = computed(() => ({
   '--archive-thumb-column-width': `${archiveDisplaySettings.value.archiveThumbnailSize + 18}px`,
 }))
@@ -198,6 +220,8 @@ const archivePath = computed(() => route.name === 'archiveEmbedded' ? '/archive/
 const showBackToStatisticsDetail = computed(() => route.query.from === 'statistics-detail')
 const {
   job: selectedZipJob,
+  pollIssue: selectedZipIssue,
+  retryStatus: retrySelectedZipStatus,
   creating: selectedZipCreating,
   cancelling: selectedZipCancelling,
   downloading: selectedZipDownloading,
@@ -225,6 +249,18 @@ const { isExternalTicketMode, showSelectionStatus } = useArchiveAccessScope(() =
     searchIdCard.value = ''
   },
 })
+
+const { resultBah, resultSjh, draftChanged, restoreLoaded, pendingResult, canSelect, searchPending, outputBlocked }
+  = useArchiveLookupState(lookup, currentImage, () => ({
+    internal: showSelectionStatus.value,
+    external: isExternalTicketMode.value,
+    id: sanitizeParam(route.query.id),
+    bah: sanitizeParam(route.query.bah),
+  }))
+
+const canLookupNext = computed(() => canSelect.value && userStore.isSessionVerified && auth('record:read') && auth('search:read'))
+watch([isWallLayout, canLookupNext], () => { nextLookupOpen.value = false }, { flush: 'sync' })
+
 function exitExternalArchive() {
   if (!isExternalTicketMode.value) { return }
   void logoutExternalArchive()
@@ -233,59 +269,11 @@ function exitExternalArchive() {
 
 // Distinguish an empty successful response from transport/validation failures.
 const viewerEmptyKind = computed<ArchiveEmptyKind>(() => {
-  if (loading.value || idCardLoading.value) { return 'loading' }
+  if (pendingResult.value) { return 'loading' }
   if (images.value.length) { return 'filtered' }
   if (lookupReason.value === 'NO_MATCHING_IMAGES') { return 'empty' }
   return errorMsg.value ? 'error' : 'idle'
 })
-
-const downloadButtonLoading = computed(() =>
-  downloading.value || downloadJobDownloading.value || downloadJobCancelling.value,
-)
-const pdfButtonLoading = computed(() =>
-  exportingPdf.value || pdfJobDownloading.value || pdfJobCancelling.value,
-)
-const downloadButtonType = computed(() => resolveExportButtonType(downloadJob.value, ''))
-const pdfButtonType = computed(() => resolveExportButtonType(pdfJob.value, ''))
-const downloadButtonLabel = computed(() => archiveDownloadLabel(downloadJob.value))
-const pdfButtonLabel = computed(() => pdfExportLabel(pdfJob.value, selectedCount.value))
-const pdfShortLabel = computed(() => pdfCompactLabel(pdfJob.value))
-
-const selectedZipLabel = computed(() => {
-  const job = selectedZipJob.value
-  if (job && isJobRunning(job)) {
-    return `取消选中 ZIP（${job.processedCount}/${job.plannedCount}）`
-  }
-  return job?.status === 'SUCCESS' ? '重新下载选中 ZIP' : `导出选中 ZIP（${selectedCount.value}）`
-})
-const selectedZipShortLabel = computed(() => {
-  const job = selectedZipJob.value
-  if (job && isJobRunning(job)) {
-    return '取消 ZIP'
-  }
-  return job?.status === 'SUCCESS' ? '下载 ZIP' : 'ZIP'
-})
-
-async function handleSelectedZipAction() {
-  try {
-    const job = selectedZipJob.value
-    if (job?.status === 'SUCCESS') {
-      await downloadSelectedZip()
-    }
-    else if (job && isJobRunning(job)) {
-      if (await confirmCancel('选中 ZIP')) {
-        await cancelSelectedZip(job.id)
-      }
-    }
-    else {
-      dismissSelectedZip()
-      await startSelectedZip()
-    }
-  }
-  catch (error: unknown) {
-    ElMessage.error((error as { message?: string })?.message || '选中 ZIP 操作失败')
-  }
-}
 
 const { selectionStorageKey, forgetSelection } = useArchiveSelectionStorage(
   images,
@@ -299,24 +287,6 @@ function sanitizeParam(val: unknown): string {
   const value = Array.isArray(val) ? val[0] : val
   const text = String(value ?? '').trim()
   return text.startsWith(':') ? '' : text
-}
-
-async function confirmCancel(label: string): Promise<boolean> {
-  try {
-    await actionDialog.confirm(
-      `${label}正在后台生成，确定取消当前任务吗？`,
-      '取消导出任务',
-      {
-        confirmButtonText: '取消任务',
-        cancelButtonText: '继续生成',
-        type: 'warning',
-      },
-    )
-    return true
-  }
-  catch {
-    return false
-  }
 }
 
 function applyArchiveSettings(settings: EffectiveSystemSettings, applyDefaultView = true) {
@@ -333,6 +303,11 @@ function updateArchiveLocalPreferences(preferences: ArchiveLocalPreferences) {
   writeArchiveLocalPreferences(archiveLocalPreferences.value)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
+}
+
+function changeViewMode(mode: ViewMode) {
+  selectViewMode(mode)
+  updateArchiveLocalPreferences({ archiveViewMode: mode })
 }
 
 function resetArchiveLocalPreferences() {
@@ -524,8 +499,8 @@ function syncPositionToRoute() {
 
 async function handleIdCardSearch() {
   const idCard = normalizeIdCardInput(searchIdCard.value)
-  if (!ID_CARD_PATTERN.test(idCard)) {
-    const message = describeIdCardInput(idCard).message || '请输入正确的 15 位或 18 位身份证号'
+  const message = getArchiveIdCardError(idCard)
+  if (message) {
     clearArchiveState(message, 'INVALID_INPUT')
     ElMessage.warning(message)
     return
@@ -543,6 +518,8 @@ async function handleIdCardSearch() {
     return
   }
 
+  // 只把返回的查询令牌交给路由，不让上一次身份证明文抢占下一次编号查询。
+  if (normalizeIdCardInput(searchIdCard.value) === idCard) { searchIdCard.value = '' }
   const bah = sanitizeParam(firstCase?.bah)
   const sjh = sanitizeParam(firstCase?.sjh)
   await router.push({
@@ -556,6 +533,9 @@ async function handleIdCardSearch() {
 }
 
 async function handleSearch() {
+  if (!showSelectionStatus.value || searchPending.value) { return }
+  // 同号回车保留阅读位置与选择。仅在确实有结果时复用，失败和空结果都可以重查。
+  if (loadedImageQuery.value && !draftChanged.value) { return }
   if (searchIdCard.value.trim()) {
     await handleIdCardSearch()
     return
@@ -610,6 +590,11 @@ async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
   }
   const bah = sanitizeParam(archiveCase.bah)
   const sjh = sanitizeParam(archiveCase.sjh)
+  // 已接受同一住院时不切换、不清空选择。仅按规范化的完整编号对比较。
+  if (canSelect.value && loadedImageQuery.value?.bah === bah && loadedImageQuery.value.sjh === sjh) {
+    restoreLoaded()
+    return
+  }
   const location = {
     path: archivePath.value,
     query: {
@@ -638,16 +623,22 @@ let selectionAnchor: { scope: GalleryImage[], index: number } | null = null
 
 // Only explicit user operations produce feedback; restore and pruning never do.
 let selectionMessage: ReturnType<typeof notify.info> | undefined
+// 全屏默认工具栏在顶部。选页提示悬停时会暂停计时，须避开工具栏的点击区域。
+const selectionMessageOffset = computed(() => reader.value?.isImageViewerOpen ? 80 : undefined)
 function withSelectionFeedback(change: () => void) {
+  if (!canSelect.value) { return }
   const { archiveNotifySelected, archiveNotifyDeselected } = archiveDisplaySettings.value
-  if (!archiveNotifySelected && !archiveNotifyDeselected) {
-    change()
-    return
-  }
+  const wasExporting = isSelectionExportBusy()
   const before = selectedIds.value
   change()
   const after = selectedIds.value
   if (before === after) { return }
+  if (wasExporting) {
+    dismissSelectionMessage()
+    selectionMessage = notify.info('选页已更改，已停止接收原选页导出结果', { offset: selectionMessageOffset.value })
+    return
+  }
+  if (!archiveNotifySelected && !archiveNotifyDeselected) { return }
   let added = 0
   let removed = 0
   for (const key of after) { if (!before.has(key)) { added++ } }
@@ -658,7 +649,8 @@ function withSelectionFeedback(change: () => void) {
   if (!parts.length) { return }
   selectionMessage?.close()
   const message = `${parts.join('，')} · 当前已选 ${after.size} 张`
-  selectionMessage = (added && archiveNotifySelected && !(removed && archiveNotifyDeselected) ? notify.success : notify.info)(message, { duration: 1500, grouping: false })
+  const show = added && archiveNotifySelected && !(removed && archiveNotifyDeselected) ? notify.success : notify.info
+  selectionMessage = show(message, { duration: 1500, grouping: false, offset: selectionMessageOffset.value })
 }
 function dismissSelectionMessage() {
   selectionMessage?.close()
@@ -672,7 +664,7 @@ function handleCardClick(index: number, event: MouseEvent) {
     return
   }
   const additive = event.ctrlKey || event.metaKey
-  if (showSelectionStatus.value) {
+  if (canSelect.value) {
     if (event.shiftKey) {
       const anchor = selectionAnchor?.scope === scope ? selectionAnchor.index : index
       withSelectionFeedback(() => selectItems(scope.slice(Math.min(anchor, index), Math.max(anchor, index) + 1), scope, additive))
@@ -691,7 +683,7 @@ function handleCardClick(index: number, event: MouseEvent) {
 }
 
 function toggleImageSelection(image: GalleryImage, intent: SelectionIntent = 'toggle') {
-  if (!showSelectionStatus.value || loading.value || idCardLoading.value) {
+  if (!canSelect.value) {
     return
   }
   // Virtual-list rows may wrap the source object. Resolve by stable image
@@ -717,6 +709,17 @@ function selectType(value: number | 'all') {
   selectedType.value = value
   selectedImageIndex.value = 0
   syncPositionToRoute()
+}
+
+const selectionReviewOpen = ref(false)
+
+function locateSelected(image: GalleryImage) {
+  if (!canSelect.value || !isSelected(image)) { return }
+  const position = images.value.indexOf(image)
+  if (position < 0) { return }
+  const visibleIndex = filteredImages.value.indexOf(image)
+  if (visibleIndex < 0) { selectedType.value = 'all' }
+  selectImage(visibleIndex < 0 ? position : visibleIndex)
 }
 
 function imagesOfType(type: number) {
@@ -755,6 +758,10 @@ function toggleFilteredSelection() {
   withSelectionFeedback(() => toggleItems(filteredImages.value))
 }
 
+function inlinePageReady() {
+  return previewPanelRef.value?.isInlinePageReady(currentImage.value, selectedImageIndex.value) === true
+}
+
 function toggleCurrent(intent: SelectionIntent = 'toggle') {
   if (currentImage.value) {
     toggleImageSelection(currentImage.value, intent)
@@ -771,6 +778,21 @@ function handleSaveType(image: GalleryImage, type: number) {
 
 const printOpen = ref(false)
 const printSnapshot = shallowRef<GalleryImage[]>([])
+// 打印清单打开时只读当前档案已经加载的图片。只传选图序号，不保存原图或链接。
+function loadedPrintIndices() {
+  const loaded = new Set<string>()
+  for (const img of archivePage.value?.querySelectorAll('img') ?? []) {
+    const src = img.getAttribute('src')
+    if (src && img.complete && img.naturalWidth > 0) { loaded.add(src) }
+  }
+  return printSnapshot.value.flatMap((image, i) => image.imageUrl && loaded.has(image.imageUrl) ? [i] : [])
+}
+
+const retainedSelection = ref<number | null>(null)
+const pagePrint = computed(() => {
+  if (!showSelectionStatus.value || !userStore.isSessionVerified || !auth('record:read')) { return undefined }
+  return canSelect.value && !outputBlocked.value && !printing.value && !printOpen.value ? 'enabled' : 'disabled'
+})
 const printSecurityMark = ref('')
 const printFilename = ref('')
 const studioExporting = ref(false)
@@ -780,7 +802,7 @@ let printLookup = -1
 
 function canPrint() {
   return showSelectionStatus.value && userStore.isSessionVerified && auth('record:read') && userStore.sessionEpoch === printEpoch
-    && getImageLookupVersion() === printLookup && !loading.value && !idCardLoading.value
+    && getImageLookupVersion() === printLookup && !outputBlocked.value
 }
 
 function closePrint() {
@@ -789,17 +811,22 @@ function closePrint() {
   studioExporting.value = false
   printOpen.value = false
   printSnapshot.value = []
+  retainedSelection.value = null
   printFilename.value = ''
   cancelPrint()
 }
 
-function handlePrint() {
-  if (!showSelectionStatus.value || !userStore.isSessionVerified || !auth('record:read') || loading.value || idCardLoading.value || printing.value) { return }
-  if (!selectedItems.value.length || selectedItems.value.length > ARCHIVE_PRINT_MAX_IMAGES) {
+function handlePrint(page?: GalleryImage) {
+  if (pagePrint.value !== 'enabled') { return }
+  if (page && (page !== currentImage.value || !inlinePageReady())) { return }
+  const source = page ? [page] : selectedItems.value
+  if (!source.length || source.length > ARCHIVE_PRINT_MAX_IMAGES) {
     ElMessage.warning(`请选择 1–${ARCHIVE_PRINT_MAX_IMAGES} 张影像，超出上限请分批打印`)
     return
   }
-  printSnapshot.value = selectedItems.value.map(image => ({ ...image }))
+  // 单页打印不触碰选页、撤销历史或运行中的选页导出。
+  retainedSelection.value = page ? selectedCount.value : null
+  printSnapshot.value = source.map(image => ({ ...image }))
   printFilename.value = archivePrintFilename(printSnapshot.value, patientList.value)
   printEpoch = userStore.sessionEpoch
   printLookup = getImageLookupVersion()
@@ -829,7 +856,7 @@ async function confirmStudioPdf(plan: PrintPlan) {
     const authorization = response?.data
     if (!authorization || authorization.format !== 'PDF' || authorization.executionMode !== 'CLIENT_PDF'
       || authorization.selectedCount !== ids.length || !Number.isSafeInteger(authorization.clientPdfMaxImages)
-      || authorization.clientPdfMaxImages < 1 || ids.length > Math.min(20, authorization.clientPdfMaxImages)) {
+      || authorization.clientPdfMaxImages < 1 || ids.length > Math.min(ARCHIVE_LAYOUT_PDF_MAX_IMAGES, authorization.clientPdfMaxImages)) {
       throw new Error('本次选页不符合客户端 PDF 导出条件，请分批导出或使用原有导出功能')
     }
     requireArchiveExportSize(authorization.estimatedBytes)
@@ -858,50 +885,59 @@ watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.i
   if (printOpen.value) { closePrint() }
 }, { flush: 'sync' })
 
-async function handleDownloadAction() {
-  const current = downloadJob.value
-  if (!current) {
-    await handleDownload()
-    return
-  }
-  if (current.status === 'SUCCESS') {
-    await downloadPreparedArchive()
-    return
-  }
-  if (isJobRunning(current)) {
-    if (await confirmCancel('病案 ZIP')) {
-      await cancelDownloadJob(current.id)
-    }
-    return
-  }
-  dismissDownloadJob()
-  await nextTick()
-  await handleDownload()
+// 两种布局共享动作，三个导出实例仍各自校验会话、任务与选页范围。
+const outputControls = computed(() => ({
+  internal: showSelectionStatus.value,
+  selectedCount: selectedCount.value,
+  pending: pendingResult.value,
+  changed: draftChanged.value,
+  blocked: outputBlocked.value,
+  printing: printing.value,
+  whole: {
+    name: '整档 ZIP',
+    requiresSelection: false,
+    job: downloadJob.value,
+    issue: downloadPollIssue.value,
+    busy: downloading.value || downloadJobDownloading.value || downloadJobCancelling.value,
+    start: handleDownload,
+    cancel: cancelDownloadJob,
+    download: downloadPreparedArchive,
+    dismiss: dismissDownloadJob,
+    retryStatus: retryDownloadStatus,
+  },
+  zip: {
+    name: '选页 ZIP',
+    requiresSelection: true,
+    job: selectedZipJob.value,
+    issue: selectedZipIssue.value,
+    busy: selectedZipCreating.value || selectedZipDownloading.value || selectedZipCancelling.value,
+    start: startSelectedZip,
+    cancel: cancelSelectedZip,
+    download: downloadSelectedZip,
+    dismiss: dismissSelectedZip,
+    retryStatus: retrySelectedZipStatus,
+  },
+  pdf: {
+    name: '选页 PDF',
+    requiresSelection: true,
+    job: pdfJob.value,
+    issue: pdfPollIssue.value,
+    busy: exportingPdf.value || pdfJobDownloading.value || pdfJobCancelling.value,
+    start: () => exportSelectedPdf(selectedItems.value),
+    cancel: cancelPdfJob,
+    download: downloadPreparedPdf,
+    dismiss: dismissPdfJob,
+    retryStatus: retryPdfStatus,
+  },
+}))
+
+function isSelectionExportBusy() {
+  return isExportActive(outputControls.value.zip) || isExportActive(outputControls.value.pdf)
 }
 
-async function handleExportPdfAction() {
-  const current = pdfJob.value
-  if (!current) {
-    await exportSelectedPdf(selectedItems.value)
-    return
-  }
-  if (current.status === 'SUCCESS') {
-    await downloadPreparedPdf()
-    return
-  }
-  if (isJobRunning(current)) {
-    if (await confirmCancel('病案 PDF')) {
-      await cancelPdfJob(current.id)
-    }
-    return
-  }
-  dismissPdfJob()
-  await nextTick()
-  await exportSelectedPdf(selectedItems.value)
-}
-
-function selectRecentLookup(item: ArchiveSearchHistoryItem) {
-  searchIdCard.value = ''
+function searchFromLookup(item: Pick<ArchiveSearchHistoryItem, 'bah' | 'sjh'>, identity = '') {
+  if (!showSelectionStatus.value) { return }
+  searchIdCard.value = identity
   searchBah.value = item.bah
   searchSjh.value = item.sjh
   void handleSearch()
@@ -922,25 +958,11 @@ function navigate(delta: number) {
   selectImage(next)
 }
 
-function isImagePreviewOpen() {
-  return [...document.querySelectorAll<HTMLElement>('.el-image-viewer__wrapper')].some((viewer) => {
-    const style = window.getComputedStyle(viewer)
-    return style.display !== 'none' && style.visibility !== 'hidden'
-  })
-}
-
-function openCurrentImageViewer() {
-  if (isWallLayout.value) {
-    archiveWallRef.value?.openImageViewer()
-  }
-  else {
-    previewPanelRef.value?.openImageViewer()
-  }
-}
-
-function closeImageViewers() {
-  previewPanelRef.value?.closeImageViewer()
-  archiveWallRef.value?.closeImageViewer()
+function visibleShortcutTarget() {
+  if (reader.value?.isCurrentVisible(currentImage.value, selectedImageIndex.value)) { return true }
+  // 手动滚远后先把目标带回视野，本次键盘操作不改变勾选。
+  archiveWallRef.value?.revealCurrent(true)
+  return false
 }
 
 /** 焦点在自带激活语义的控件上时，Enter/Space 交给控件本身（按钮点击、勾选框切换），避免双重触发。 */
@@ -954,8 +976,9 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
   return Boolean(target.closest('button, a, select, [role="checkbox"], [role="switch"], [role="radio"], [role="combobox"], [role="menuitem"], [role="option"], [role="slider"], [contenteditable], .el-dialog, .el-message-box, .el-popover, .el-select__popper, .reader-more-panel, .reader-adjustments'))
 }
 
+let viewerTurning = false
 function onKeydown(e: KeyboardEvent) {
-  if (printOpen.value || readingSettingsOpen.value) { return }
+  if (nextLookupOpen.value || selectionReviewOpen.value || printOpen.value || readingSettingsOpen.value) { return }
   if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
@@ -967,11 +990,11 @@ function onKeydown(e: KeyboardEvent) {
     return
   }
 
-  const previewOpen = isImagePreviewOpen()
+  const previewOpen = reader.value?.isImageViewerOpen
+  const inReader = target?.closest(previewOpen ? '.el-image-viewer__wrapper' : '.preview-panel, .archive-wall, .thumb-item')
   // Only undo inside the reader, not in text inputs or other app surfaces.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
-    if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value
-      && target?.closest('.preview-panel, .archive-wall, .thumb-item, .el-image-viewer__wrapper')) {
+    if (canSelect.value && !e.repeat && inReader) {
       let undone = false
       withSelectionFeedback(() => { undone = undoSelection() })
       if (undone) {
@@ -986,18 +1009,26 @@ function onKeydown(e: KeyboardEvent) {
   // 全局统一快捷键（无论缩略图/平铺/全屏模式）：
   // 空格 = 开启全屏预览，再按一次关闭；回车 = 选中；Shift+回车 = 取消当前预览图。
   if (e.key === ' ' || e.code === 'Space') {
+    if (!inReader) { return }
     e.preventDefault()
+    if (e.repeat) { return }
     if (previewOpen) {
-      closeImageViewers()
+      reader.value?.closeImageViewer()
     }
-    else {
-      openCurrentImageViewer()
+    else if (visibleShortcutTarget() && reader.value?.isPageReady(currentImage.value, selectedImageIndex.value)) {
+      reader.value.openImageViewer()
     }
     return
   }
   if (e.key === 'Enter') {
+    if (!inReader) { return }
     e.preventDefault()
-    if (showSelectionStatus.value && !e.repeat && !loading.value && !idCardLoading.value) {
+    if (canSelect.value && !e.repeat && !viewerTurning && visibleShortcutTarget()) {
+      if (!e.shiftKey && !reader.value?.isPageReady(currentImage.value, selectedImageIndex.value)) {
+        dismissSelectionMessage()
+        selectionMessage = notify.info(`第 ${selectedImageIndex.value + 1} 张影像尚未就绪，请看清后再按回车`, { duration: 1800, offset: selectionMessageOffset.value })
+        return
+      }
       toggleCurrent(e.shiftKey ? 'deselect' : 'select')
     }
     return
@@ -1007,6 +1038,11 @@ function onKeydown(e: KeyboardEvent) {
   // W/S 不在查看器的监听里，走页面 selectImage 后由 watcher 同步查看器翻页。
   if (previewOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'
     || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    // 查看器先更新自己的索引，下一次 Vue 刷新才把新页传给父页面。
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      viewerTurning = true
+      void nextTick(() => { viewerTurning = false })
+    }
     return
   }
 
@@ -1061,7 +1097,7 @@ watch(
 
 watch([() => route.query.page, () => route.query.type], applyPositionFromRoute)
 
-watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
+watch([selectionStorageKey, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => { selectionReviewOpen.value = false; clearUndo(); dismissSelectionMessage() }, { flush: 'sync' })
 
 onMounted(() => {
   document.body.classList.add('archive-immersive')
@@ -1079,12 +1115,57 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+  <div ref="archivePage" class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <!-- 页面没有可见标题栏，这里提供主标题供读屏与路由定位；独立页与嵌入页共用。 -->
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
     </h1>
-    <PrintStudio v-if="printOpen" v-model="printOpen" :images="printSnapshot" :filename="printFilename" :security-mark="printSecurityMark" :security-opacity="archiveSettings.archiveWatermarkOpacity" :printing="printing || studioExporting" :can-export-pdf="auth('record:pdf:export')" @pdf="confirmStudioPdf" @print="confirmPrint" @close="closePrint" />
+    <ArchiveNextLookup
+      v-if="isWallLayout && canLookupNext"
+      v-model="nextLookupOpen"
+      :recent-limit="recentLookupLimit"
+      @search="searchFromLookup"
+      @closed="archiveWallRef?.focusReader()"
+    >
+      <ArchiveCaseList
+        v-if="archiveCases.length"
+        :cases="archiveCases"
+        :active-bah="loadedImageQuery?.bah"
+        :active-sjh="loadedImageQuery?.sjh"
+        :masked-id-card="maskedIdCard"
+        :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
+        @select="nextLookupOpen = false; selectArchiveCase($event)"
+      />
+    </ArchiveNextLookup>
+    <ArchiveSelectionReview
+      v-if="canSelect"
+      v-model="selectionReviewOpen"
+      :export-running="isSelectionExportBusy()"
+      :images="images"
+      :current-image="currentImage"
+      :is-selected="isSelected"
+      :selected-type="selectedType"
+      :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
+      @jump="locateSelected"
+      @return-to-reader="isWallLayout ? archiveWallRef?.revealCurrent(true) : previewPanelRef?.focusReader()"
+      @remove="toggleImageSelection($event, 'deselect')"
+    />
+    <PrintStudio
+      v-if="printOpen"
+      v-model="printOpen"
+      v-model:preparation="printPreparation"
+      :images="printSnapshot"
+      :loaded-indices="loadedPrintIndices"
+      :retained-selection="retainedSelection"
+      :filename="printFilename"
+      :security-mark="printSecurityMark"
+      :security-opacity="archiveSettings.archiveWatermarkOpacity"
+      :printing="printing || studioExporting"
+      :can-export-pdf="auth('record:pdf:export')"
+      @pdf="confirmStudioPdf"
+      @print="confirmPrint"
+      @close="closePrint"
+    />
     <ArchiveMoreSettings
       :view-mode="viewMode"
       :preview-mode="previewMode"
@@ -1103,7 +1184,7 @@ onUnmounted(() => {
       :notify-selected="archiveDisplaySettings.archiveNotifySelected"
       :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
       :selection-enabled="showSelectionStatus"
-      @update:view-mode="selectViewMode($event); updateArchiveLocalPreferences({ archiveViewMode: $event })"
+      @update:view-mode="changeViewMode"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
       @update:type-display-mode="updateArchiveLocalPreferences({ archiveTypeDisplayMode: $event })"
       @update:fit-mode="updateArchiveLocalPreferences({ archiveFitMode: $event })"
@@ -1134,7 +1215,7 @@ onUnmounted(() => {
       }"
       :style="archiveWorkspaceStyle"
     >
-      <section v-if="isWallLayout" class="archive-wall-shell">
+      <section v-if="isWallLayout" class="archive-wall-shell" :style="{ '--wall-toolbar-height': `${wallToolbarHeight}px` }">
         <ArchiveWall
           ref="archiveWallRef"
           :images="filteredImages"
@@ -1145,20 +1226,24 @@ onUnmounted(() => {
           :arrangement="archiveDisplaySettings.archiveWallArrangement"
           :show-meta="archiveDisplaySettings.archiveWallShowMeta"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
-          :selection-enabled="showSelectionStatus"
-          :saving-type="savingType"
-          :loading="loading"
+          :selection-enabled="canSelect"
+          :saving-type="savingType || pendingResult"
           @select="selectImage"
           @card-click="handleCardClick"
           @toggle="toggleImageSelection"
           @save-type="handleSaveType"
         />
 
-        <div class="archive-wall-toolbar" aria-label="全景平铺操作工具条">
+        <div ref="wallToolbar" class="archive-wall-toolbar" aria-label="全景平铺操作工具条">
           <div class="archive-wall-summary">
-            <strong>病案号 {{ searchBah || '-' }}</strong>
-            <span v-if="currentImage?.sjh || searchSjh">上架号 {{ currentImage?.sjh || searchSjh }}</span>
-            <span>{{ filteredImages.length }} 张影像</span>
+            <el-button v-if="showSelectionStatus" type="primary" plain size="small" :disabled="!canLookupNext" @click="nextLookupOpen = true">
+              查下一份
+            </el-button>
+            <div class="archive-wall-record">
+              <strong>病案号 {{ resultBah || '-' }}</strong>
+              <span class="archive-wall-total">{{ filteredImages.length }} 张影像</span>
+              <span v-if="resultSjh" class="archive-wall-shelf">上架号 {{ resultSjh }}</span>
+            </div>
           </div>
 
           <div class="archive-wall-toolbar-controls">
@@ -1167,8 +1252,16 @@ onUnmounted(() => {
               class="archive-wall-type-select"
               size="small"
               aria-label="筛选影像分类"
+              title="按分类筛选影像"
               @update:model-value="selectType($event as number | 'all')"
             >
+              <template #prefix>
+                <ListFilter :size="15" aria-hidden="true" />
+              </template>
+              <!-- 同一工具栏的摘要已显示筛选后张数，触发器把宽度留给分类编号和名称。 -->
+              <template #label>
+                {{ selectedType === 'all' ? '全部类型' : getTypeLabel(selectedType, archiveDisplaySettings.archiveShowTypeCode) }}
+              </template>
               <el-option :label="`全部类型 (${images.length})`" value="all" />
               <el-option
                 v-for="item in typeStats"
@@ -1179,55 +1272,17 @@ onUnmounted(() => {
             </el-select>
 
             <template v-if="showSelectionStatus">
-              <el-button size="small" :type="filteredImagesSelected ? 'primary' : undefined" plain @click="toggleFilteredSelection">
+              <el-button size="small" :disabled="!canSelect" :type="filteredImagesSelected ? 'primary' : undefined" plain @click="toggleFilteredSelection">
                 {{ filteredImagesSelected ? '取消当前全选' : '全选当前类型' }}
               </el-button>
-              <span class="archive-wall-selected-count" aria-live="polite">已选 {{ selectedCount }} 张</span>
             </template>
 
             <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
               退出调阅
             </el-button>
-            <div v-else class="archive-wall-toolbar-actions">
-              <el-button
-                size="small"
-                :type="downloadButtonType || undefined"
-                :icon="Download"
-                :loading="downloadButtonLoading"
-                :disabled="loading || idCardLoading"
-                @click="handleDownloadAction"
-              >
-                {{ downloadButtonLabel }}
-              </el-button>
-              <el-button
-                v-if="showSelectionStatus"
-                size="small"
-                :icon="Download"
-                :disabled="!selectedCount"
-                :loading="selectedZipCreating || selectedZipCancelling || selectedZipDownloading"
-                @click="handleSelectedZipAction"
-              >
-                {{ selectedZipLabel }}
-              </el-button>
-              <el-button size="small" :icon="Printer" :loading="printing" :disabled="!selectedCount" @click="handlePrint">
-                打印选中页面
-                <template v-if="selectedCount">
-                  （{{ selectedCount }}）
-                </template>
-              </el-button>
-              <el-button
-                size="small"
-                :type="pdfButtonType || undefined"
-                :icon="Document"
-                :loading="pdfButtonLoading"
-                :disabled="!pdfJob && !selectedCount"
-                @click="handleExportPdfAction"
-              >
-                {{ pdfButtonLabel }}
-              </el-button>
-            </div>
-            <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
           </div>
+          <ArchiveOutputActions v-if="!isExternalTicketMode" wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint()" />
+          <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         </div>
       </section>
 
@@ -1241,10 +1296,12 @@ onUnmounted(() => {
             :loading="loading || idCardLoading"
             :show-back="showBackToStatisticsDetail"
             :can-refresh="showViewer"
+            :can-lookup-next="canLookupNext"
             :lookup-presentation="!showViewer"
             :show-history-trigger="showViewer"
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
+            @next-lookup="searchBarRef?.focusRecordNumber()"
             @jump="selectImage"
             @logout="exitExternalArchive"
             @back="goBack"
@@ -1253,18 +1310,19 @@ onUnmounted(() => {
           />
 
           <ArchiveSearchBar
+            ref="searchBarRef"
             v-model:search-id-card="searchIdCard"
             v-model:search-bah="searchBah"
             v-model:search-sjh="searchSjh"
-            :loading="loading || idCardLoading"
+            :loading="searchPending"
             :labelled="!showViewer"
             @search="handleSearch"
           />
 
           <ArchiveCaseList
             :cases="archiveCases"
-            :active-bah="searchBah"
-            :active-sjh="searchSjh"
+            :active-bah="loadedImageQuery?.bah"
+            :active-sjh="loadedImageQuery?.sjh"
             :masked-id-card="maskedIdCard"
             :external="isExternalTicketMode"
             :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
@@ -1272,7 +1330,7 @@ onUnmounted(() => {
             @select="selectArchiveCase"
           />
 
-          <PatientCard :patient="patient" :sjh="currentImage?.sjh || searchSjh" :loading="patientLoading" :read-state="images.length && !isExternalTicketMode ? patientReadState : undefined" />
+          <PatientCard :patient="patient" :sjh="resultSjh" :loading="patientLoading" :read-state="images.length && !isExternalTicketMode ? patientReadState : undefined" />
 
           <ArchiveQueryFailure
             v-if="errorMsg && !isExternalTicketMode"
@@ -1293,6 +1351,7 @@ onUnmounted(() => {
               v-model:display-mode="typeDisplayMode"
               :type-stats="typeStats"
               :total-count="images.length"
+              :selection-disabled="!canSelect"
               :all-selected="allImagesSelected"
               :all-indeterminate="allImagesIndeterminate"
               :is-type-selected="isTypeSelected"
@@ -1310,7 +1369,7 @@ onUnmounted(() => {
               class="archive-empty-recent"
               heading-tag="h3"
               :limit="recentLookupLimit"
-              @select="selectRecentLookup"
+              @select="searchFromLookup"
             >
               <template #actions>
                 <el-button class="archive-history-link" text size="small" @click="archiveHeaderRef?.openAllHistory()">
@@ -1333,75 +1392,29 @@ onUnmounted(() => {
             </div>
           </template>
 
-          <!--
-            底部操作区：上排是「对选中影像」的三项操作，选中数量只写一次；下排是不依赖选择的整份下载。
-            按钮可见文字收短，完整说明（含进度）放在 aria-label / title 中。
-          -->
-          <div v-if="images.length > 0 && (showSelectionStatus || !isExternalTicketMode)" class="archive-bottom-actions">
-            <div class="archive-selection-actions" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
-              <span v-if="showSelectionStatus" class="archive-selection-count" aria-live="polite" :class="{ 'is-empty': !selectedCount }">
-                已选 <b>{{ selectedCount }}</b> 张
-              </span>
-              <el-button
-                v-if="showSelectionStatus"
-                :icon="Download"
-                :disabled="!selectedCount"
-                :loading="selectedZipCreating || selectedZipCancelling || selectedZipDownloading"
-                :aria-label="selectedZipLabel"
-                :title="selectedZipLabel"
-                @click="handleSelectedZipAction"
-              >
-                {{ selectedZipShortLabel }}
-              </el-button>
-              <el-button
-                v-if="!isExternalTicketMode"
-                :icon="Printer"
-                :loading="printing"
-                :disabled="!selectedCount"
-                :aria-label="`打印选中页面（${selectedCount}）`"
-                :title="`打印选中页面（${selectedCount}）`"
-                @click="handlePrint"
-              >
-                打印
-              </el-button>
-              <el-button
-                v-if="!isExternalTicketMode"
-                :type="pdfButtonType || undefined"
-                :icon="Document"
-                :loading="pdfButtonLoading"
-                :disabled="!pdfJob && !selectedCount"
-                :aria-label="pdfButtonLabel"
-                :title="pdfButtonLabel"
-                @click="handleExportPdfAction"
-              >
-                {{ pdfShortLabel }}
-              </el-button>
-            </div>
-            <el-button
-              v-if="!isExternalTicketMode"
-              class="archive-download-all"
-              :type="downloadButtonType || undefined"
-              :icon="Download"
-              :loading="downloadButtonLoading"
-              :disabled="loading || idCardLoading"
-              @click="handleDownloadAction"
-            >
-              {{ downloadButtonLabel }}
-            </el-button>
-          </div>
+          <ArchiveOutputActions
+            v-if="images.length && !isExternalTicketMode"
+            v-bind="outputControls"
+            @restore="restoreLoaded"
+            @review="selectionReviewOpen = true"
+            @print="handlePrint()"
+          />
         </section>
 
         <div v-if="showViewer" class="viewer-layout">
           <ThumbStrip
             ref="thumbStripRef"
-            v-model:view-mode="viewMode"
+            :view-mode="viewMode"
+            :show-view-switch="showSelectionStatus && images.length >= LARGE_ARCHIVE_THRESHOLD"
             :images="filteredImages"
             :empty-kind="viewerEmptyKind"
             :selected-index="selectedImageIndex"
             :is-selected="isSelected"
+            :selection-disabled="!canSelect"
             :thumbnail-size="archiveDisplaySettings.archiveThumbnailSize"
             :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
             :preload-count="archiveSettings.archivePreloadCount"
+            @update:view-mode="changeViewMode"
             @select="selectImage"
             @card-click="handleCardClick"
             @seek-viewport="(src, x, y) => previewPanelRef?.seekViewport(src, x, y)"
@@ -1414,17 +1427,20 @@ onUnmounted(() => {
           ref="previewPanelRef"
           v-model:display-mode="previewMode"
           :image="currentImage"
+          :page-print="pagePrint"
           :preview-list="previewList"
           :index="selectedImageIndex"
           :total="filteredImages.length"
           :is-selected="currentImage ? isSelected(currentImage) : false"
-          :show-selection-status="showSelectionStatus"
-          :saving-type="savingType"
-          :loading="loading || idCardLoading"
+          :show-selection-status="canSelect"
+          :saving-type="savingType || pendingResult"
+          :loading="pendingResult && !images.length"
           :fit-mode="archiveDisplaySettings.archiveFitMode"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
           :empty-kind="viewerEmptyKind"
+          @viewer-close="thumbStripRef?.restoreAfterViewer()"
+          @print-page="handlePrint"
           @toggle="toggleCurrent"
           @save-type="handleSaveType"
           @navigate="navigate"
@@ -1442,7 +1458,7 @@ onUnmounted(() => {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
-  padding: 8px;
+  padding: var(--mrr-space-2);
   background: var(--surface-muted);
 }
 
@@ -1468,99 +1484,102 @@ onUnmounted(() => {
 }
 
 .archive-wall-shell {
+  --wall-edge: var(--mrr-space-4);
+
   position: relative;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--mrr-space-2);
   width: 100%;
   min-width: 0;
   height: 100%;
-  min-height: 0;
 }
 
-/* Keep the floating surface in layout flow: the image scroller ends above
- * it, regardless of wrapping, selection counts or the current permissions. */
+/* 只在滚动内容末尾留出工具条的实际高度，键盘翻页也避开同一区域。 */
+.archive-wall-shell > .archive-wall {
+  --wall-clearance: calc(var(--wall-toolbar-height) + var(--wall-edge) + var(--mrr-space-2));
+
+  scroll-padding-bottom: var(--wall-clearance);
+}
+
+/* 留白随内容滚动，不改变平铺容器的可测尺寸。 */
+.archive-wall-shell > .archive-wall::after {
+  display: block;
+  height: var(--wall-clearance);
+  content: "";
+}
+
 .archive-wall-toolbar {
+  position: absolute;
+  right: 0;
+  bottom: var(--wall-edge);
+  left: 0;
   z-index: 20;
   box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2) var(--mrr-space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+  gap: var(--mrr-space-2);
   align-items: center;
-  justify-content: space-between;
-  width: min(100%, 1280px);
+  width: min(100% - 2 * var(--wall-edge), 1280px);
   min-width: 0;
-  min-height: 56px;
+  max-height: calc(100% - min(25%, 160px) - var(--wall-edge));
   padding: var(--mrr-space-2) var(--mrr-space-3);
   margin-inline: auto;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
   border-radius: var(--mrr-radius-xl);
-  box-shadow: var(--mrr-shadow-md);
+  box-shadow: var(--mrr-shadow-md), var(--mrr-shadow-sm);
 }
 
-.archive-wall-summary {
+.archive-wall-summary,
+.archive-wall-toolbar-controls {
   display: flex;
-  flex: 0 1 auto;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.archive-wall-record {
+  display: flex;
   flex-wrap: wrap;
-  gap: var(--mrr-space-1) var(--mrr-space-2);
+  column-gap: var(--mrr-space-2);
   align-items: center;
   min-width: 0;
   font-size: var(--mrr-font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .archive-wall-summary strong {
   color: var(--text-primary);
 }
 
-.archive-wall-summary span + span::before {
-  margin-right: var(--mrr-space-2);
-  color: var(--divider);
-  content: "·";
-}
-
-.archive-wall-toolbar-controls,
-.archive-wall-toolbar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mrr-space-2);
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.archive-wall-toolbar-controls {
-  flex: 1 1 auto;
-  justify-content: flex-end;
-}
-
-.archive-wall-toolbar-actions {
-  flex: 0 1 auto;
-}
-
-.archive-wall-settings-trigger {
-  flex: none;
-  width: var(--mrr-control-height-compact);
-  padding: 0;
-}
-
-.archive-wall-type-select {
-  flex: 0 1 168px;
-  min-width: 0;
-}
-
-.archive-wall-selected-count {
-  flex: none;
-  font-size: var(--mrr-font-size-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+.archive-wall-total {
   white-space: nowrap;
 }
 
+.archive-wall-shelf {
+  word-break: break-all;
+  text-wrap: balance;
+}
+
+.archive-wall-settings-trigger {
+  width: var(--mrr-control-height-compact);
+}
+
+.archive-wall-type-select {
+  --mrr-field-padding-x-sm: 6px;
+
+  width: clamp(144px, 12vw, 168px);
+  min-width: 0;
+}
+
+.archive-wall-type-select :deep(.el-select__wrapper) {
+  gap: var(--mrr-space-1);
+}
+
 .archive-wall-toolbar :deep(.el-button),
-.archive-wall-toolbar :deep(.el-select__wrapper) {
+.archive-wall-toolbar :deep(.el-select__wrapper),
+.archive-wall-toolbar :deep(.archive-wall-selected-count) {
   box-sizing: border-box;
   height: var(--mrr-control-height-compact);
   min-height: var(--mrr-control-height-compact);
@@ -1572,6 +1591,10 @@ onUnmounted(() => {
   padding-inline: var(--mrr-space-2);
 }
 
+.archive-wall-toolbar .archive-wall-settings-trigger {
+  padding: 0;
+}
+
 .archive-sidebar {
   display: flex;
   flex-direction: column;
@@ -1581,61 +1604,6 @@ onUnmounted(() => {
 
 .has-viewer .archive-sidebar {
   overflow: hidden auto;
-}
-
-.archive-bottom-actions {
-  display: grid;
-  flex: none;
-  gap: var(--mrr-space-2);
-  padding-top: var(--mrr-space-3);
-  margin-top: auto;
-}
-
-/* flex 而非固定列：外部 / 兼容模式下按钮数量不同，余下按钮平分宽度。 */
-.archive-selection-actions {
-  display: flex;
-  gap: var(--mrr-space-2);
-  align-items: center;
-  min-width: 0;
-}
-
-.archive-selection-actions :deep(.el-button) {
-  flex: 1 1 0;
-  padding-inline: var(--mrr-space-2);
-}
-
-.archive-selection-actions :deep(.el-button > span) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.archive-selection-count {
-  flex: none;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--mrr-muted-foreground);
-  white-space: nowrap;
-}
-
-.archive-selection-count b {
-  font-family: var(--mrr-font-mono);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--mrr-foreground);
-}
-
-.archive-selection-count.is-empty b {
-  color: var(--mrr-muted-foreground);
-}
-
-.archive-download-all {
-  width: 100%;
-}
-
-.archive-bottom-actions :deep(.el-button) {
-  min-width: 0;
-  margin: 0;
 }
 
 .archive-workspace.is-empty {
@@ -1797,6 +1765,18 @@ onUnmounted(() => {
   right: 0;
 }
 
+@media (min-width: 1101px) {
+  .has-viewer .archive-sidebar {
+    gap: var(--mrr-space-2);
+  }
+
+  .has-viewer .archive-sidebar > :deep(.type-bar) {
+    flex: 0 1 auto;
+    min-height: 116px;
+    overflow-y: auto;
+  }
+}
+
 @media (max-width: 1100px) {
   .viewer-layout::before {
     display: none;
@@ -1823,8 +1803,13 @@ onUnmounted(() => {
     min-height: initial;
   }
 
-  .archive-workspace.has-viewer.is-wall-layout {
-    height: 100%;
+  /* 窄屏的外层页面随内容增高，平铺区单独限制高度，滚动影像时保留工具条。 */
+  .archive-wall-shell {
+    --wall-edge: var(--mrr-space-2);
+    --wall-inset: calc(var(--g-header-actual-height, 0px) + var(--g-tabbar-actual-height, 0px) + 2 * var(--mrr-space-2));
+
+    height: calc(100vh - var(--wall-inset));
+    height: calc(100dvh - var(--wall-inset));
   }
 
   .archive-workspace.is-empty {
@@ -1845,17 +1830,18 @@ onUnmounted(() => {
     min-height: 0;
   }
 
-  .archive-wall-shell {
-    grid-template-rows: minmax(240px, 60vh) auto;
-    height: auto;
-  }
-
   .archive-wall-toolbar {
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
-  .archive-wall-toolbar-controls {
-    justify-content: flex-start;
+  .archive-wall-toolbar :deep(.archive-selection-actions),
+  .archive-wall-toolbar :deep(.archive-download-all) {
+    order: 1;
+  }
+
+  .archive-wall-toolbar :deep(.archive-download-all) {
+    grid-column: 2 / -1;
+    width: 100%;
   }
 }
 
@@ -1893,12 +1879,6 @@ onUnmounted(() => {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .archive-bottom-actions {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    margin-top: 0;
-  }
-
   .archive-workspace.has-viewer .viewer-layout {
     height: min(68vh, 640px);
     min-height: 420px;
@@ -1919,17 +1899,38 @@ onUnmounted(() => {
 }
 
 @media (max-width: 720px) {
-  .archive-wall-toolbar-actions {
-    flex-basis: 100%;
+  .archive-wall-toolbar {
+    padding-inline: var(--mrr-space-2);
   }
 
-  .archive-wall-type-select {
-    flex-basis: 148px;
+  .archive-wall-toolbar :deep(.archive-selection-actions) {
+    gap: var(--mrr-space-1);
   }
 }
 
-/*
- * 底部工具条底色为不透明表面（毛玻璃已在生产 UI 下线），86 与现代浏览器表现一致，
- * 无需额外回退。
- */
+@media (max-width: 639px) {
+  .archive-wall-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .archive-wall-summary,
+  .archive-wall-toolbar :deep(.archive-selection-actions),
+  .archive-wall-toolbar :deep(.archive-download-all) {
+    grid-column: 1 / -1;
+  }
+
+  .archive-wall-type-select {
+    flex: 1;
+  }
+}
+
+@media (max-width: 360px) {
+  .archive-wall-shell {
+    --wall-edge: var(--mrr-space-1);
+  }
+
+  .archive-wall-toolbar {
+    padding-inline: var(--mrr-space-1);
+  }
+}
 </style>

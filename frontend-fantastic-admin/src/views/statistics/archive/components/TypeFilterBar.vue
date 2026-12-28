@@ -8,6 +8,7 @@ defineOptions({ name: 'TypeFilterBar' })
 const props = defineProps<{
   typeStats: TypeStatItem[]
   totalCount: number
+  selectionDisabled?: boolean
   allSelected: boolean
   allIndeterminate: boolean
   isTypeSelected: (type: number) => boolean
@@ -46,7 +47,7 @@ function onSelection(value: number | 'all') {
         <el-checkbox
           :model-value="props.allSelected"
           :indeterminate="props.allIndeterminate"
-          :disabled="props.totalCount === 0"
+          :disabled="props.selectionDisabled || props.totalCount === 0"
           aria-label="选择全部病案"
           @change="onSelection('all')"
         />
@@ -64,7 +65,7 @@ function onSelection(value: number | 'all') {
         <el-checkbox
           :model-value="props.isTypeSelected(item.value)"
           :indeterminate="props.isTypeIndeterminate(item.value)"
-          :disabled="item.count === 0"
+          :disabled="props.selectionDisabled || item.count === 0"
           :aria-label="`选择${item.label}病案`"
           @change="onSelection(item.value)"
         />

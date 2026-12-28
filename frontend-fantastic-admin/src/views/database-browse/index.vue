@@ -84,6 +84,12 @@ function formatRowCount(value?: number | null, estimated = true): string {
   return `${estimated ? '约 ' : ''}${value.toLocaleString('zh-CN')} 行`
 }
 
+// 字段名使用等宽字体。按每字符约 8px 加两侧留白估算，避免收窄时表头突然多一行。
+// 超长字段仍可换行，避免单列宽于窄屏工作区。
+function columnMinWidth(name: string) {
+  return Math.min(240, Math.max(140, name.length * 8 + 32))
+}
+
 function tableOptionLabel(item: DbBrowseTableSummary): string {
   return `${item.label} · ${item.tableKey}`
 }
@@ -511,7 +517,7 @@ onMounted(loadTables)
           :key="column.name"
           :label="column.label"
           :prop="column.name"
-          min-width="140"
+          :min-width="columnMinWidth(column.name)"
           show-overflow-tooltip
         >
           <template #header>

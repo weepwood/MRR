@@ -7,13 +7,23 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashSet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -65,6 +75,108 @@ class AsyncLogServiceImplTest {
         org.assertj.core.api.Assertions.assertThat(asyncLogService.pendingCount()).isEqualTo(1000);
         org.assertj.core.api.Assertions.assertThat(asyncLogService.droppedCount()).isEqualTo(100);
         verify(logMapper,times(1)).batchInsert(anyList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {49, 50, 51})
+    void rejectedRowsCannotBlockHealthyRowsOrEachOther(int prefix) {
+        var accepted = new ArrayList<Log>();
+        var rejected = new HashSet<Log>();
+        var input = IntStream.range(0, 1001).mapToObj(this::newLog).toList();
+        rejected.addAll(input.subList(0, prefix));
+        when(logMapper.batchInsert(anyList())).thenAnswer(call -> {
+            List<Log> batch = call.getArgument(0);
+            if (batch.stream().anyMatch(rejected::contains)) throw new DataIntegrityViolationException("synthetic");
+            accepted.addAll(batch);
+            return batch.size();
+        });
+        when(logMapper.insert(any(Log.class))).thenAnswer(call -> {
+            Log row = call.getArgument(0);
+            if (rejected.contains(row)) throw new DataIntegrityViolationException("synthetic");
+            accepted.add(row);
+            return 1;
+        });
+
+        input.forEach(asyncLogService::saveLogAsync);
+        for (int tick = 0; tick < 4; tick++) {
+            asyncLogService.flushPendingLogs();
+            assertThat(accepted.size() + asyncLogService.pendingCount() + asyncLogService.droppedCount()).isEqualTo(input.size());
+        }
+        assertThat(accepted).hasSize(input.size() - prefix).containsExactlyInAnyOrderElementsOf(input.subList(prefix, input.size()));
+        assertThat(asyncLogService.pendingCount()).isEqualTo(prefix);
+        assertThat(asyncLogService.droppedCount()).isZero();
+
+        // The last row in a second retry batch can recover while the first batch still fails.
+        Log recovered = input.get(prefix - 1);
+        rejected.remove(recovered);
+        asyncLogService.flushPendingLogs();
+        asyncLogService.flushPendingLogs();
+        assertThat(accepted).containsOnlyOnce(recovered);
+        assertThat(asyncLogService.pendingCount()).isEqualTo(prefix - 1);
+        rejected.clear();
+        asyncLogService.destroy();
+        assertThat(asyncLogService.pendingCount()).isZero();
+        assertThat(accepted).containsExactlyInAnyOrderElementsOf(input);
+    }
+
+    @Test
+    void outageDuringReconciliationPausesFreshWritesAndNeverReplaysAnAcknowledgedRow() {
+        var uncertain = newLog(0);
+        uncertain.setRequestId("synthetic-uncertain");
+        var outage = new org.springframework.dao.DataAccessResourceFailureException("synthetic outage");
+        when(logMapper.batchInsert(anyList())).thenThrow(outage).thenAnswer(call -> {
+            List<Log> batch = call.getArgument(0);
+            assertThat(batch).doesNotContain(uncertain);
+            return batch.size();
+        });
+        when(logMapper.containsAudit(uncertain)).thenThrow(outage).thenReturn(true);
+        asyncLogService.saveLogAsync(uncertain);
+        asyncLogService.flushPendingLogs();
+        for (int i = 1; i <= 50; i++) asyncLogService.saveLogAsync(newLog(i));
+
+        asyncLogService.flushPendingLogs();
+        assertThat(asyncLogService.pendingCount()).isEqualTo(51);
+        verify(logMapper, times(1)).batchInsert(anyList());
+        verify(logMapper, times(1)).containsAudit(uncertain);
+        asyncLogService.flushPendingLogs();
+        assertThat(asyncLogService.pendingCount()).isOne();
+        asyncLogService.flushPendingLogs();
+        assertThat(asyncLogService.pendingCount()).isZero();
+        verify(logMapper, never()).insert(any(Log.class));
+        verify(logMapper, times(2)).containsAudit(uncertain);
+    }
+
+    @Test
+    void inFlightSlotsAreReservedAndConcurrentFlushDoesNotWriteTwice() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var accepted = new ArrayList<Log>();
+        when(logMapper.batchInsert(anyList())).thenAnswer(call -> {
+            entered.countDown();
+            assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            List<Log> batch = call.getArgument(0);
+            accepted.addAll(batch);
+            return batch.size();
+        });
+        try (var writer = Executors.newSingleThreadExecutor()) {
+            var active = writer.submit(() -> {
+                for (int i = 0; i < 50; i++) asyncLogService.saveLogAsync(newLog(i));
+            });
+            try {
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+                for (int i = 50; i <= 1000; i++) asyncLogService.saveLogAsync(newLog(i));
+                asyncLogService.flushPendingLogs();
+                assertThat(asyncLogService.pendingCount()).isEqualTo(1000);
+                assertThat(asyncLogService.droppedCount()).isOne();
+                verify(logMapper, times(1)).batchInsert(anyList());
+            } finally {
+                release.countDown();
+            }
+            active.get(5, TimeUnit.SECONDS);
+        }
+        asyncLogService.destroy();
+        assertThat(accepted).hasSize(1000).doesNotHaveDuplicates();
+        assertThat(asyncLogService.pendingCount()).isZero();
     }
 
     @Nested
@@ -119,8 +231,7 @@ class AsyncLogServiceImplTest {
 
             asyncLogService.destroy();
 
-            // destroy 调用 batchInsertLogs -> batchInsert 一次（传入 10 条）
-            verify(logMapper).batchInsert(anyList());
+            verify(logMapper).batchInsert(argThat(rows -> rows.size() == 10));
             verify(logMapper, never()).insert(any(Log.class));
         }
 
@@ -152,23 +263,17 @@ class AsyncLogServiceImplTest {
     @DisplayName("batchSaveLogsAsync — 显式批量")
     class BatchSaveLogsAsync {
 
-        @Test
-        @DisplayName("空列表直接短路返回")
-        void batchSaveLogsAsync_emptyList_returns() {
-            asyncLogService.batchSaveLogsAsync(new ArrayList<>());
-            verifyNoInteractions(logMapper);
-        }
-
-        @Test
-        @DisplayName("null 列表直接短路返回")
-        void batchSaveLogsAsync_nullList_returns() {
-            asyncLogService.batchSaveLogsAsync(null);
+        @ParameterizedTest
+        @NullAndEmptySource
+        @DisplayName("显式批量无记录时不写库")
+        void batchSaveLogsAsync_noRecords(List<Log> logs) {
+            asyncLogService.batchSaveLogsAsync(logs);
             verifyNoInteractions(logMapper);
         }
 
         @Test
         @DisplayName("非空列表批量 insert")
-        void batchSaveLogsAsync_insertsEach() {
+        void batchSaveLogsAsync_insertsOneBatch() {
             List<Log> logs = List.of(newLog(1), newLog(2), newLog(3));
 
             asyncLogService.batchSaveLogsAsync(logs);

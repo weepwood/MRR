@@ -22,6 +22,20 @@ export default antfu(
     },
   },
   {
+    files: ['src/{views,layouts,ui}/**/*.{vue,ts,tsx,js,jsx}'],
+    ignores: ['**/__tests__/**', '**/*.{spec,test}.*'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [{
+          name: 'axios',
+          allowTypeImports: true,
+          allowImportNames: ['isAxiosError'],
+          message: '请通过 src/api/modules 使用统一请求实例。',
+        }],
+      }],
+    },
+  },
+  {
     // Standalone CLI verification uses Node's test runner, not Vitest.
     files: ['scripts/*.test.mjs', 'experiments/design-vocabulary/*.test.mjs'],
     rules: { 'test/no-import-node-test': 'off' },

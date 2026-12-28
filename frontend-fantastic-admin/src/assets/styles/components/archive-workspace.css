@@ -80,6 +80,12 @@ body.archive-immersive .archive-workspace {
 }
 
 @media (max-width: 1100px) {
+  /* 窄屏档案袋在页面内滚动。避开底部浮动阅读工具和向上展开的更多菜单。 */
+  body.archive-immersive .mrr-back-to-top {
+    top: calc(var(--g-header-actual-height, 0px) + var(--g-tabbar-actual-height, 0px) + var(--mrr-space-4));
+    bottom: auto;
+  }
+
   body.archive-immersive .layout .wrapper .main-container {
     height: auto;
     min-height: calc(100vh - var(--g-header-actual-height));

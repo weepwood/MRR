@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { CSSProperties } from 'vue'
-import { X } from 'lucide-vue-next'
+import { Eye, X } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { defaultReaderDisplay, magnifierGeometry, readerFilter } from '../utils/reader-display'
+import { focusReadingSurface } from '../utils/reader-focus'
+import ParameterControl from './ParameterControl.vue'
 
 const props = defineProps<{ src: string, open: boolean, magnifier: boolean, inline?: boolean }>()
 const emit = defineEmits<{ close: [], changed: [active: boolean] }>()
@@ -19,7 +21,7 @@ let frame = 0
 const lensSize = 180
 
 function clearLens() {
-  cancelAnimationFrame(frame)
+  if (frame) { cancelAnimationFrame(frame) }
   frame = 0
   lens.value = null
 }
@@ -29,15 +31,31 @@ function reset() {
   original.value = false
 }
 
+function close(event: KeyboardEvent | MouseEvent) {
+  emit('close')
+  if (!host) { return }
+  if (event instanceof KeyboardEvent || !event.detail) {
+    const trigger = host.querySelector<HTMLElement>('.reader-pinned-tools [data-tool-id="enhance"] button, .reader-more-trigger')
+    if (trigger) { trigger.focus({ preventScroll: true }); return }
+  }
+  focusReadingSurface(host)
+}
+
+// 对照原图期间继续调整，立刻显示新值。回到中性值也不能留在不可退出的对照状态。
+watch(settings, () => { original.value = false }, { deep: true, flush: 'sync' })
+
 function onPointerMove(event: PointerEvent) {
-  if (!props.magnifier || event.pointerType === 'touch' || event.buttons !== 0) { clearLens(); return }
+  if (!props.magnifier) { return }
+  if (event.pointerType === 'touch' || event.buttons !== 0) { clearLens(); return }
   const target = event.target
   if (!(target instanceof HTMLImageElement) || !target.matches('.el-image-viewer__img, .fullscreen-long-reader .long-image-viewport > img, .inline-image-viewport > img') || !target.naturalWidth) { clearLens(); return }
-  cancelAnimationFrame(frame)
+  if (frame) { cancelAnimationFrame(frame) }
   frame = requestAnimationFrame(() => {
+    frame = 0
     if (!host || !target.isConnected || !props.magnifier) { return }
     const rect = target.getBoundingClientRect()
-    const matrix = new DOMMatrixReadOnly(getComputedStyle(target).transform === 'none' ? undefined : getComputedStyle(target).transform)
+    const transform = getComputedStyle(target).transform
+    const matrix = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform)
     // Reject the transparent corners of a rotated image.
     const dx = event.clientX - rect.left - rect.width / 2
     const dy = event.clientY - rect.top - rect.height / 2
@@ -69,31 +87,26 @@ function placePanel() {
   if (!host || !toolbar || !el) { return }
   const inset = 8
   const gap = 8
-  // A tall strip generally has little vertical room. Anchor its popover to
-  // the inward-facing side, falling back to the existing vertical placement.
-  if (toolbar.classList.contains('is-toolbar-vertical')) {
-    const left = toolbar.offsetLeft - inset - gap
-    const right = host.clientWidth - toolbar.offsetLeft - toolbar.offsetWidth - inset - gap
-    if (Math.max(left, right) >= el.offsetWidth) {
-      el.style.maxHeight = `${host.clientHeight - 2 * inset}px`
-      el.style.left = `${right >= left ? toolbar.offsetLeft + toolbar.offsetWidth + gap : toolbar.offsetLeft - el.offsetWidth - gap}px`
-      el.style.top = `${Math.max(inset, Math.min(host.clientHeight - el.offsetHeight - inset, toolbar.offsetTop))}px`
-      el.style.right = 'auto'
-      el.style.bottom = 'auto'
-      return
-    }
-  }
-  const availableBottom = host.clientHeight - toolbar.offsetTop - toolbar.offsetHeight - gap - inset
-  const availableTop = toolbar.offsetTop - gap - inset
-  const below = availableBottom >= el.offsetHeight || availableBottom >= availableTop
-  const available = Math.max(0, below ? availableBottom : availableTop)
-  el.style.maxHeight = `${available}px`
-  const x = Math.max(inset, Math.min(host.clientWidth - el.offsetWidth - inset, toolbar.offsetLeft + toolbar.offsetWidth - el.offsetWidth))
-  const y = below ? toolbar.offsetTop + toolbar.offsetHeight + gap : toolbar.offsetTop - el.offsetHeight - gap
-  el.style.left = `${x}px`
-  el.style.top = `${Math.max(inset, y)}px`
-  el.style.right = 'auto'
-  el.style.bottom = 'auto'
+  const top = toolbar.offsetTop - gap - inset
+  const bottom = host.clientHeight - toolbar.offsetTop - toolbar.offsetHeight - gap - inset
+  const left = toolbar.offsetLeft - inset - gap
+  const right = host.clientWidth - toolbar.offsetLeft - toolbar.offsetWidth - inset - gap
+  const sideRoom = Math.max(left, right)
+  const side = toolbar.classList.contains('is-toolbar-vertical') && sideRoom >= 240
+  const height = Math.max(0, host.clientHeight - inset * 2)
+  const width = Math.min(304, side ? sideRoom : host.clientWidth - inset * 2)
+  // 工具栏居中且上下都很窄时允许面板局部覆盖工具栏，保留可滚动的调节区和关闭按钮。
+  const room = side ? height : Math.min(height, Math.max(top, bottom, 196))
+  el.style.width = `${Math.max(0, width)}px`
+  el.style.maxHeight = `${room}px`
+  const x = side
+    ? right >= left ? toolbar.offsetLeft + toolbar.offsetWidth + gap : toolbar.offsetLeft - width - gap
+    : toolbar.offsetLeft + toolbar.offsetWidth - width
+  const y = side
+    ? toolbar.offsetTop
+    : bottom >= top ? toolbar.offsetTop + toolbar.offsetHeight + gap : toolbar.offsetTop - el.offsetHeight - gap
+  el.style.left = `${Math.max(inset, Math.min(host.clientWidth - width - inset, x))}px`
+  el.style.top = `${Math.max(inset, Math.min(host.clientHeight - el.offsetHeight - inset, y))}px`
 }
 watch(panel, (el) => {
   panelObserver?.disconnect()
@@ -142,27 +155,22 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="reader-display-tools">
-    <section v-if="props.open" ref="panel" class="reader-adjustments" aria-label="影像显示增强" @keydown.stop @keydown.esc.prevent="emit('close')" @wheel.stop>
+    <section v-if="props.open" ref="panel" class="reader-adjustments" aria-label="影像显示增强" @keydown.stop @keydown.esc.prevent="close" @wheel.stop @touchstart.stop @touchend.stop>
       <header class="reader-adjustments-header">
         <strong>影像显示增强</strong>
-        <button type="button" class="reader-adjustments-close" aria-label="关闭" title="关闭" @click="emit('close')">
+        <span class="reader-display-state" :class="{ active: enhanced && !original }" role="status">
+          {{ original ? '原图对照' : enhanced ? '已增强' : '原图' }}
+        </span>
+        <button type="button" class="reader-adjustments-close" aria-label="关闭" title="关闭" @click="close">
           <X :size="16" />
         </button>
       </header>
       <div class="reader-adjustments-body">
         <p class="reader-adjustments-note">
-          仅调整显示，不修改原件或导出。
+          仅本页显示，打印和下载不受影响。
         </p>
-        <div class="reader-adjustments-group">
-          <label>
-            <span>亮度 <output>{{ settings.brightness }}%</output></span>
-            <input v-model.number="settings.brightness" type="range" min="50" max="150" step="5" aria-label="亮度" :style="{ '--range-progress': `${settings.brightness - 50}%` }">
-          </label>
-          <label>
-            <span>对比度 <output>{{ settings.contrast }}%</output></span>
-            <input v-model.number="settings.contrast" type="range" min="50" max="150" step="5" aria-label="对比度" :style="{ '--range-progress': `${settings.contrast - 50}%` }">
-          </label>
-        </div>
+        <ParameterControl v-model="settings.brightness" live label="亮度" unit="%" :min="50" :max="150" :precision="0" :default-value="100" />
+        <ParameterControl v-model="settings.contrast" live label="对比度" unit="%" :min="50" :max="150" :precision="0" :default-value="100" />
         <div class="reader-adjustments-options">
           <el-checkbox v-model="settings.grayscale">
             灰度
@@ -173,10 +181,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <footer class="reader-adjustments-footer">
-        <el-button size="small" :aria-pressed="original" :disabled="!enhanced" @click="original = !original">
+        <el-button size="small" :icon="Eye" :type="original ? 'primary' : 'default'" :aria-pressed="original" :disabled="!enhanced" @click="original = !original">
           {{ original ? '恢复增强' : '查看原图' }}
         </el-button>
-        <el-button size="small" @click="reset">
+        <el-button size="small" :disabled="!enhanced" @click="reset">
           恢复默认
         </el-button>
       </footer>
@@ -195,13 +203,13 @@ onBeforeUnmount(() => {
 
 .reader-adjustments {
   position: absolute;
-  right: 24px;
-  bottom: 116px;
+  top: 8px;
+  left: 8px;
   z-index: 2;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: min(300px, calc(100% - 16px));
+  width: min(304px, calc(100% - 16px));
   padding: 12px;
   overflow: hidden;
   font-size: var(--mrr-font-size-sm);
@@ -215,21 +223,30 @@ onBeforeUnmount(() => {
   box-shadow: var(--mrr-shadow-md);
 }
 
-.reader-adjustments-header,
-.reader-adjustments label > span {
+.reader-adjustments-header {
   display: flex;
+  flex: none;
   gap: 8px;
   align-items: center;
-  justify-content: space-between;
-}
-
-.reader-adjustments-header {
-  flex: none;
   margin-bottom: 4px;
 }
 
 .reader-adjustments-header strong {
   font-weight: 600;
+}
+
+.reader-display-state {
+  padding: 2px 7px;
+  margin-right: auto;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+  border-radius: var(--mrr-control-radius);
+}
+
+.reader-display-state.active {
+  color: var(--mrr-primary);
+  background: hsl(var(--primary) / 9%);
 }
 
 .reader-adjustments-close {
@@ -253,77 +270,15 @@ onBeforeUnmount(() => {
 
 .reader-adjustments-body {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
   min-height: 0;
+  padding: 0 3px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.reader-adjustments-group {
-  display: grid;
-  gap: 8px;
-}
-
-.reader-adjustments label {
-  display: grid;
-  gap: 4px;
-}
-
-.reader-adjustments output {
-  min-width: 44px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  text-align: right;
-}
-
-.reader-adjustments input[type="range"] {
-  width: 100%;
-  height: 20px;
-  margin: 0;
-  appearance: none;
-  cursor: pointer;
-  background: transparent;
-}
-
-.reader-adjustments input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
-  background: linear-gradient(to right, var(--mrr-primary) var(--range-progress), var(--divider) var(--range-progress));
-  border-radius: 2px;
-}
-
-.reader-adjustments input[type="range"]::-webkit-slider-thumb {
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  appearance: none;
-  background: var(--surface);
-  border: 2px solid var(--mrr-primary);
-  border-radius: 50%;
-}
-
-.reader-adjustments input[type="range"]::-moz-range-track {
-  height: 4px;
-  background: var(--divider);
-  border-radius: 2px;
-}
-
-.reader-adjustments input[type="range"]::-moz-range-progress {
-  height: 4px;
-  background: var(--mrr-primary);
-}
-
-.reader-adjustments input[type="range"]::-moz-range-thumb {
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  background: var(--surface);
-  border: 2px solid var(--mrr-primary);
-  border-radius: 50%;
-}
-
-.reader-adjustments-close:focus-visible,
-.reader-adjustments input[type="range"]:focus-visible {
+.reader-adjustments-close:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 2px;
 }
@@ -341,8 +296,18 @@ onBeforeUnmount(() => {
 }
 
 .reader-adjustments-options :deep(.el-checkbox) {
-  height: 28px;
+  box-sizing: border-box;
+  justify-content: center;
+  height: 32px;
   margin: 0;
+  background: var(--surface-muted);
+  border: 1px solid transparent;
+  border-radius: var(--mrr-control-radius);
+}
+
+.reader-adjustments-options :deep(.el-checkbox.is-checked) {
+  background: hsl(var(--primary) / 8%);
+  border-color: hsl(var(--primary) / 30%);
 }
 
 .reader-adjustments-footer {

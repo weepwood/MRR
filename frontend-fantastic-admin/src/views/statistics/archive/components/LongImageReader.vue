@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { createWheelTurnGate, ReaderViewportSession, ViewportNavigation } from '../utils/reader-viewport'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
-import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { archiveScrollbarModeKey } from '../utils/reader-scrollbar'
 import { unit, wheelZoomFactor } from '../utils/reader-viewport'
@@ -266,7 +266,11 @@ function reset(useOriginal = false) {
   })
 }
 
-defineExpose({ changeZoom, reset, original, seekPoint, ready, scale, special, inlineHint, canZoomIn: computed(() => scale.value / baseScale.value < maxZoom.value - 0.000001), canZoomOut: computed(() => scale.value / baseScale.value > minZoom.value + 0.000001) })
+function isReadyFor(src: string) {
+  return ready.value && src === props.src && isLoadedImage(image.value, src)
+}
+
+defineExpose({ isReadyFor, changeZoom, reset, original, seekPoint, ready, scale, special, inlineHint, canZoomIn: computed(() => scale.value / baseScale.value < maxZoom.value - 0.000001), canZoomOut: computed(() => scale.value / baseScale.value > minZoom.value + 0.000001) })
 
 function axisMetrics() {
   const el = viewport.value
@@ -456,6 +460,7 @@ function onError() {
   if (props.inline) { emit('viewport', null) }
 }
 function retryImage() {
+  if (viewport.value) { focusReadingSurface(viewport.value) }
   failed.value = false
   retryVersion.value++
 }
@@ -513,12 +518,12 @@ onUnmounted(() => observer?.disconnect())
     <div ref="viewport" class="long-image-viewport mrr-focus-surface" :class="props.inline ? 'inline-image-viewport' : ['archive-scroll-region', `scrollbars-${scrollbarMode}`] " tabindex="0" :aria-label="props.inline ? '单页影像视口' : '长图滚动区域'" @scroll.passive="updatePosition" @wheel="onWheel" @keydown="onKey" @touchstart.passive="onTouchStart" @touchend="onTouchEnd" @touchcancel="gesture = undefined" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="cancelPointer" @lostpointercapture="cancelPointer">
       <div v-if="failed" class="long-image-error preview-image-placeholder" role="status">
         <span>影像加载失败</span>
-        <el-button size="small" @click="retryImage">
+        <el-button size="small" @click="retryImage" @keydown.space.stop @keydown.enter.stop>
           重试当前影像
         </el-button>
       </div>
       <img v-else :key="retryVersion" ref="image" :class="{ 'preview-image': props.inline, 'fit-image': props.inline && !special, 'is-loaded': dimensions.width > 0 && !failed, 'can-open-fullscreen': props.inline && ready && !overflow }" :src="src" :alt="alt" :style="imageStyle" decoding="async" draggable="false" @click="imageClick" @load="onLoad" @error="onError">
-      <span v-if="props.inline && !failed" class="img-loading-tip" aria-hidden="true">影像加载中…</span>
+      <span v-if="props.inline && !failed" class="img-loading-tip" role="status">{{ alt }}加载中…</span>
     </div>
     <span v-if="props.inline && inlineHint" class="inline-reader-hint" aria-live="polite">{{ inlineHint }}</span>
     <div v-if="dimensions.width && !props.inline" class="long-image-navigation">

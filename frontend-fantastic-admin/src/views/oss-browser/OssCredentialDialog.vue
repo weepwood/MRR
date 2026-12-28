@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OssCredentialStatus } from '@/api/modules/oss-credentials'
-import axios from 'axios'
+import { isAxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { getBackendRestartStatus, requestBackendRestart } from '@/api/modules/backend-restart'
@@ -141,7 +141,7 @@ async function restart() {
   }
   catch (error) {
     if (generation !== requestGeneration || !visible.value) { return }
-    const code = axios.isAxiosError(error)
+    const code = isAxiosError(error)
       ? error.response?.data?.code
       : (error as { code?: number } | undefined)?.code
     if ([400, 401, 403, 409, 429].includes(Number(code))) {

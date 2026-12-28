@@ -2,11 +2,12 @@
 import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, ArrowRight, ListFilter, Square, SquareCheck } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Pencil, Square, SquareCheck } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { hasPermission } from '@/utils/session'
+import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { useToolbarAppearance } from '../utils/reader-settings'
@@ -21,6 +22,7 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   menu?: boolean
   image: GalleryImage | null
+  ready: boolean
   index: number
   total: number
   isSelected?: boolean
@@ -39,6 +41,9 @@ const emit = defineEmits<{
   navigate: [delta: number]
   toggle: [intent?: SelectionIntent]
 }>()
+
+const categoryOpen = ref(false)
+keepToolbarOpen(() => categoryOpen.value)
 
 function navigate(delta: number, event: MouseEvent) {
   emit('navigate', delta)
@@ -66,7 +71,8 @@ const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
 
-const canEdit = computed(() => archiveAccessMode.value !== 'external-ticket' && hasPermission('record:edit') && !props.savingType)
+const canEdit = computed(() => props.ready && archiveAccessMode.value !== 'external-ticket' && hasPermission('record:edit') && !props.savingType)
+const selectionDisabled = computed(() => !props.showSelectionStatus || !props.image || (!props.ready && !props.isSelected))
 let revision = 0
 let disposed = false
 onScopeDispose(() => { disposed = true; revision++ })
@@ -102,7 +108,7 @@ watch([() => props.image, canEdit], () => {
 
 <template>
   <div :class="{ 'preview-toolbar': !props.item, 'preview-toolbar--inline': props.inline, 'preview-toolbar--single-item': props.item, 'preview-toolbar--navigation-only': !props.showSelectionStatus, 'preview-toolbar--compact': props.compact, 'preview-toolbar--menu': props.menu }" :style="props.inline && props.item ? { '--reader-category-width': `${categorySize.trigger}px` } : undefined">
-    <span v-if="props.menu && props.item === 'category'" class="reader-menu-category-label">影像分类</span>
+    <span v-if="props.menu && props.item === 'category'" class="reader-menu-category-label">{{ canEdit ? '修改本页分类' : '本页分类' }}</span>
     <el-select
       v-if="!props.item || props.item === 'category'"
       v-model="pendingType"
@@ -111,15 +117,16 @@ watch([() => props.image, canEdit], () => {
       :popper-style="props.inline && props.item ? categoryPopperStyle : undefined"
       :offset="props.inline && props.item ? 16 : 12"
       :aria-label="props.compact ? `影像分类：${getTypeLabel(currentType, props.showTypeCode)}` : '影像分类'"
-      :title="getTypeLabel(currentType, props.showTypeCode)"
+      :title="`${canEdit ? '修改本页分类' : '本页分类'} · ${getTypeLabel(currentType, props.showTypeCode)}`"
       :placement="props.compact ? 'right-start' : 'bottom-start'"
       :fallback-placements="props.compact ? ['left-start', 'bottom-start', 'top-start'] : ['top-start', 'right-start', 'left-start']"
       :disabled="!canEdit" :loading="props.savingType"
       size="small"
+      @visible-change="categoryOpen = $event"
       @change="confirmType"
     >
       <template v-if="props.compact" #prefix>
-        <ListFilter :size="18" />
+        <Pencil :size="16" aria-hidden="true" />
       </template>
       <el-option v-for="option in TYPE_OPTIONS" :key="option.value" :label="getTypeLabel(option.value, props.showTypeCode)" :value="option.value" />
     </el-select>
@@ -133,11 +140,11 @@ watch([() => props.image, canEdit], () => {
         <el-button :circle="!props.inline" size="small" :icon="ArrowLeft" :disabled="props.index === 0" aria-label="上一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(-1, $event)" />
         <el-button :circle="!props.inline" size="small" :icon="ArrowRight" :disabled="props.index >= props.total - 1" aria-label="下一张影像" @keydown.space.stop @keydown.enter.stop @click="navigate(1, $event)" />
       </div>
-      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="!props.showSelectionStatus || !props.image" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
+      <button v-if="props.item === 'selection'" type="button" class="viewer-action viewer-selection-action" :disabled="selectionDisabled" :aria-pressed="props.isSelected" :aria-label="`P${props.image?.pages ?? '-'} ${props.isSelected ? '已选' : '选中'}`" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         <component :is="props.isSelected ? SquareCheck : Square" :size="props.menu ? 16 : 18" />
         <span v-if="props.menu">{{ props.isSelected ? '取消选中影像' : '选中影像' }}</span>
       </button>
-      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :plain="!props.isSelected" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
+      <el-button v-else-if="props.showSelectionStatus" size="small" type="primary" :disabled="selectionDisabled" :plain="!props.isSelected" aria-keyshortcuts="Enter Shift+Enter Space" title="Enter 选中 · Shift + Enter 取消 · 点击切换" @keydown="selectionKey" @click="toggle">
         P{{ props.image?.pages ?? '-' }} {{ props.isSelected ? '已选' : '选中' }}
       </el-button>
     </div>

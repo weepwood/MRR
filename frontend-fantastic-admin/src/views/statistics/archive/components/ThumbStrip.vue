@@ -5,10 +5,9 @@ import type { GalleryImage, ViewMode } from '../types'
 import { useVirtualList } from '@vueuse/core'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useThumbLayout } from '../composables/useThumbLayout'
-import { ARCHIVE_EMPTY_COPY, getTypeLabel } from '../constants'
+import { ARCHIVE_EMPTY_COPY, getTypeLabel, LARGE_ARCHIVE_THRESHOLD } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
-import { isFocusSelectSuppressed } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import ThumbnailViewportNavigator from './ThumbnailViewportNavigator.vue'
 
@@ -19,9 +18,11 @@ const props = withDefaults(defineProps<{
   selectedIndex: number
   isSelected: (img: GalleryImage) => boolean
   thumbnailSize?: number
+  selectionDisabled?: boolean
   preloadCount?: number
   emptyKind?: ArchiveEmptyKind
   showTypeCode?: boolean
+  showViewSwitch?: boolean
 }>(), {
   emptyKind: 'idle',
   showTypeCode: false,
@@ -42,28 +43,45 @@ function setThumbRef(index: number, element: Element | ComponentPublicInstance |
   thumbRefs.value[index] = element instanceof HTMLElement ? element : null
 }
 const failedImageKeys = ref<Set<string>>(new Set())
+const viewOptions = [{ label: '缩略图', value: 'thumb' }, { label: '列表', value: 'list' }]
 const viewMode = defineModel<ViewMode>('viewMode', { default: 'thumb' })
-const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= 100, '.thumb-item', '400px')
+const windowImages = computed(() => viewMode.value === 'thumb' && props.images.length >= LARGE_ARCHIVE_THRESHOLD)
+const shouldMountImage = useImageResourceWindow(thumbsContainer, () => windowImages.value, '.thumb-item', '400px')
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
-const { isVirtual, thumbItemWidth, pageSize, visibleCount, resetVisible } = useThumbLayout(
+const { rows, isVirtual, thumbItemWidth, thumbColumns, pageSize, visibleCount, resetVisible } = useThumbLayout(
   thumbsContainer,
   viewMode,
   thumbnailSize,
   preloadCount,
-  () => props.images.length,
+  () => props.images,
 )
 
 // Reuse VueUse's fixed-row virtualizer only for large list-mode dossiers.
 const VIRTUAL_ROW_HEIGHT = 48
 const virtualSource = computed(() => isVirtual.value ? props.images : [])
 const virtual = useVirtualList(virtualSource, { itemHeight: VIRTUAL_ROW_HEIGHT, overscan: 6 })
-const displayed = computed(() => isVirtual.value
-  ? virtual.list.value
-  : props.images.slice(0, visibleCount.value).map((data, index) => ({ data, index })))
-const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : undefined)
-watch([thumbsContainer, isVirtual], ([container, enabled]) => {
+const { geometry, step, focused } = rows
+// 卡片、复选框和读屏提示共用同一份勾选与分类结果，切换当前页不必重复计算。
+function card(data: GalleryImage, index: number) {
+  return { data, index, checked: props.isSelected(data), label: getTypeLabel(data.btype, props.showTypeCode) }
+}
+const displayed = computed(() => {
+  if (isVirtual.value) { return virtual.list.value.map(({ data, index }) => card(data, index)) }
+  if (geometry.value) { return rows.indices.value.map(index => card(props.images[index], index)) }
+  return props.images.slice(0, visibleCount.value).map(card)
+})
+const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : rows.style.value)
+// 窄屏切换列数或列宽时，两侧都可能使用逐批加载，仍需跟随当前页。
+const fallbackGrid = computed(() => viewMode.value === 'thumb' && !geometry.value ? [thumbColumns.value, thumbItemWidth.value] : null)
+watch([geometry, thumbnailSize, preloadCount, fallbackGrid], () => {
+  void nextTick(() => {
+    if (!isVirtual.value) { scrollToIndex(props.selectedIndex) }
+  })
+}, { flush: 'post' })
+// 筛选结果可能不足百张，两种目录都不虚拟化，仍须在重置首批数量后定位当前页。
+watch([thumbsContainer, isVirtual, viewMode], ([container, enabled]) => {
   virtual.containerProps.ref.value = enabled ? container : null
   if (container) {
     container.scrollTop = 0
@@ -78,14 +96,13 @@ watch([thumbsContainer, isVirtual], ([container, enabled]) => {
   })
 }, { flush: 'post' })
 watch(() => props.images, (images) => {
-  const keys = new Set(images.map(imageKey))
-  failedImageKeys.value = new Set([...failedImageKeys.value].filter(key => keys.has(key)))
+  focused.value = null
+  if (failedImageKeys.value.size) {
+    const keys = new Set(images.map(imageKey))
+    failedImageKeys.value = new Set([...failedImageKeys.value].filter(key => keys.has(key)))
+  }
   thumbRefs.value.length = Math.min(images.length, isVirtual.value ? images.length : visibleCount.value)
 })
-
-function selectItem(index: number) {
-  emit('select', index)
-}
 
 function onCardClick(index: number, event: MouseEvent) {
   emit('cardClick', index, event)
@@ -102,19 +119,23 @@ function onCardContextMenu(index: number, event: MouseEvent) {
   restoreReaderFocusAfterPointer(event, true)
 }
 
+let restoringFocus = false
 function onCardFocus(index: number) {
-  // 全屏查看器关闭时 focus-trap 会还原焦点到打开前的卡片，
-  // 还原引发的 focus 不切换预览（避免 P1→P5 关闭后回跳 P1）
-  if (isFocusSelectSuppressed()) {
-    return
-  }
-  if (index !== props.selectedIndex) {
-    selectItem(index)
-  }
+  if (!restoringFocus && index !== props.selectedIndex) { emit('select', index) }
+}
+
+function restoreAfterViewer() {
+  // 卸载时焦点陷阱会先还焦给旧缩略图。复用目录定位逻辑，让焦点跟随最终页。
+  restoringFocus = true
+  void nextTick(() => {
+    restoringFocus = false
+    if (thumbsContainer.value?.contains(document.activeElement)) { scrollToIndex(props.selectedIndex) }
+  })
 }
 
 function toggleItem(img: GalleryImage, event: Event) {
   event.stopPropagation()
+  if (props.selectionDisabled) { return }
   emit('toggle', img)
   if (event instanceof MouseEvent) { restoreReaderFocusAfterPointer(event) }
 }
@@ -158,7 +179,7 @@ function onImgLoad(event: Event) {
  * 焦点跟随预览（@focus=selectItem），无需卡片本地处理；
  * 勾选框是独立控件，Enter/Shift+Enter 明确选择，Space 切换。 */
 function onToggleKeydown(img: GalleryImage, event: KeyboardEvent) {
-  handleSelectionControlKey(event, intent => emit('toggle', img, intent))
+  if (!props.selectionDisabled) { handleSelectionControlKey(event, intent => emit('toggle', img, intent)) }
 }
 
 function scrollToIndex(index: number) {
@@ -193,6 +214,10 @@ function scrollToIndex(index: number) {
     nextTick(alignKeyboardFocus)
     return
   }
+  if (rows.reveal(index)) {
+    nextTick(alignKeyboardFocus)
+    return
+  }
   if (index >= visibleCount.value) {
     visibleCount.value = Math.min(props.images.length, index + pageSize.value)
   }
@@ -217,24 +242,34 @@ function scrollToIndex(index: number) {
   })
 }
 
-defineExpose({ resetVisible, scrollToIndex })
+defineExpose({ resetVisible, scrollToIndex, restoreAfterViewer })
 </script>
 
 <template>
   <section class="thumb-panel" :class="viewMode">
+    <el-segmented
+      v-if="props.showViewSwitch"
+      v-model="viewMode"
+      class="thumb-view-switch"
+      aria-label="影像目录视图"
+      size="small" block :options="viewOptions"
+      @click="restoreReaderFocusAfterPointer"
+    />
     <div ref="thumbsContainer" class="thumb-strip archive-scroll-region" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
-      <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual }" :style="virtualStyle">
+      <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual, 'thumb-items--window': geometry }" :style="virtualStyle">
         <div
-          v-for="{ data: img, index } in displayed"
+          v-for="{ data: img, index, checked, label } in displayed"
           :key="img.id || img.filename || index"
           :ref="(el: Element | ComponentPublicInstance | null) => setThumbRef(index, el)"
           class="thumb-item"
-          :class="{ active: index === props.selectedIndex, checked: props.isSelected(img) }"
-          :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px` } : {}"
+          :class="{ active: index === props.selectedIndex, checked }"
+          :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px`, top: geometry ? `${index * step}px` : undefined } : {}"
           role="button"
           :aria-current="index === props.selectedIndex ? 'true' : undefined"
-          :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(img.btype, props.showTypeCode)}`"
+          :aria-label="`第 ${index + 1} 张影像，${label}`"
           tabindex="0"
+          @focusin="focused = index"
+          @focusout="focused = null"
           @focus="onCardFocus(index)"
           @click="onCardClick(index, $event)"
           @contextmenu="onCardContextMenu(index, $event)"
@@ -253,7 +288,7 @@ defineExpose({ resetVisible, scrollToIndex })
               <span>加载失败</span>
             </div>
             <img
-              v-else-if="shouldMountImage(thumbRefs[index])"
+              v-else-if="!windowImages || shouldMountImage(thumbRefs[index])"
               :key="img.imageUrl"
               :src="img.imageUrl"
               :alt="`第 ${index + 1} 张影像缩略图`"
@@ -273,19 +308,20 @@ defineExpose({ resetVisible, scrollToIndex })
             <!-- 勾选框放在页码前面：影像左上角不再压一块角标，meta 行就是「勾选 + 页码 + 类型」 -->
             <span
               class="thumb-check"
-              :class="{ checked: props.isSelected(img) }"
+              :class="{ checked }"
               role="checkbox"
               aria-keyshortcuts="Enter Shift+Enter Space"
-              :aria-checked="props.isSelected(img)"
+              :aria-checked="checked"
               :aria-label="`勾选第 ${index + 1} 张影像`"
-              tabindex="0"
+              :aria-disabled="props.selectionDisabled"
+              :tabindex="props.selectionDisabled ? -1 : 0"
               @click="toggleItem(img, $event)"
               @keydown="onToggleKeydown(img, $event)"
             >
-              <svg v-if="props.isSelected(img)" viewBox="0 0 16 16" width="10" height="10"><path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" /></svg>
+              <svg v-if="checked" viewBox="0 0 16 16" width="10" height="10"><path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" /></svg>
             </span>
             <span class="thumb-page">P{{ img.pages ?? '-' }}</span>
-            <small>{{ getTypeLabel(img.btype, props.showTypeCode) }}</small>
+            <small>{{ label }}</small>
           </div>
         </div>
       </div>
@@ -293,7 +329,7 @@ defineExpose({ resetVisible, scrollToIndex })
         <ArchiveEmptyIllustration v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" variant="thumb" />
         <span>{{ ARCHIVE_EMPTY_COPY[props.emptyKind].thumbnails }}</span>
       </div>
-      <div v-else-if="!isVirtual && visibleCount < props.images.length" class="load-hint">
+      <div v-else-if="!isVirtual && !geometry && visibleCount < props.images.length" class="load-hint">
         滚动加载更多（{{ visibleCount }}/{{ props.images.length }}）
       </div>
     </div>
@@ -309,8 +345,26 @@ defineExpose({ resetVisible, scrollToIndex })
   min-height: 0;
 }
 
+.thumb-view-switch {
+  flex: none;
+  margin: var(--mrr-space-1) var(--mrr-space-2);
+}
+
 .thumb-items {
   display: contents;
+}
+
+.thumb-items--window {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 100%;
+  overflow-anchor: none;
+}
+
+.thumb-items--window .thumb-item {
+  position: absolute;
+  left: 0;
 }
 
 .thumb-items--virtual {
@@ -477,6 +531,11 @@ defineExpose({ resetVisible, scrollToIndex })
 .thumb-check:hover {
   background: rgb(255 255 255 / 86%);
   border-color: rgb(255 255 255 / 95%);
+}
+
+.thumb-check[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .thumb-check.checked {

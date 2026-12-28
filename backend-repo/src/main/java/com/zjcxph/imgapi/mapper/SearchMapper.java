@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.mapper;
 
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -62,23 +63,36 @@ public interface SearchMapper {
     @Select("select " + PATIENT_EDIT_COLUMNS + ", archive_id as archiveId from mr_patient where id = #{id} for update")
     Patient findPatientByIdForUpdate(@Param("id") Integer id);
 
-    @Select("""
-            select exists (
-                select 1
-                from mr_patient
-                where id <> #{id}
-                  and bah is not distinct from #{bah}
-                  and sjh is not distinct from #{sjh}
-                  and name is not distinct from #{name}
-                  and idcard is not distinct from #{idCard}
-                  and ruyuan is not distinct from #{ruyuan}
-                  and admissiontime is not distinct from #{admissiontime}
-                  and department is not distinct from #{department}
-                  and bingqu is not distinct from #{bingqu}
-                  and chuangwei is not distinct from #{chuangwei}
-            )
-            """)
-    boolean existsDuplicatePatient(Patient patient);
+    // p 是库中登记，s 是导入暂存行或编辑后的候选行。两条入口使用相同的源值比较。
+    String SAME_REGISTRATION = """
+            p.bah = s.bah
+            AND (p.name, p.idcard, p.ruyuan, p.admissiontime, p.department, p.bingqu, p.chuangwei)
+                IS NOT DISTINCT FROM
+                (s.name, s.idcard, s.ruyuan, s.admissiontime, s.department, s.bingqu, s.chuangwei)
+            """;
+    String MISSING_ONE_SHELF = "(p.sjh IS NULL) <> (s.sjh IS NULL)";
+    String SAME_SHELF = "p.sjh IS NOT DISTINCT FROM s.sjh";
+    String PATIENT_WRITE_LOCK = "select 1 from pg_advisory_xact_lock(hashtext('mrr.patient.import'))";
+
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    @Select(PATIENT_WRITE_LOCK)
+    int lockPatientRegistrations();
+
+    enum RegistrationConflict { DUPLICATE, MISSING_SHELF }
+
+    @Select({
+            "select case",
+            "when bool_or(" + SAME_SHELF + ") then 'DUPLICATE'",
+            "when bool_or(" + MISSING_ONE_SHELF + ") then 'MISSING_SHELF' end",
+            """
+            from mr_patient p
+            join (select #{bah}::text bah, #{name}::text name, #{idCard}::text idcard, #{ruyuan}::date ruyuan,
+                         #{admissiontime}::text admissiontime, #{department}::text department,
+                         #{bingqu}::text bingqu, #{chuangwei}::text chuangwei, #{sjh}::text sjh) s
+            """,
+            "on", SAME_REGISTRATION, "where p.id <> #{id}"
+    })
+    RegistrationConflict patientRegistrationConflict(Patient patient);
 
     @Update("""
             update mr_patient

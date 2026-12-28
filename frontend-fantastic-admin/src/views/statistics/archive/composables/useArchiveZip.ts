@@ -35,11 +35,18 @@ export function useArchiveZip(input: {
     downloading.value = false
   }
 
-  function resetExternalDownload() {
-    if (isExternalTicketMode()) { resetDownload() }
+  function resetArchiveDownload(keepWhole = false) {
+    if (disposed) { return }
+    if (isExternalTicketMode()) { resetDownload(); return }
+    if (keepWhole || !downloadArchiveKey) { return }
+    // 清空、无效输入和身份证改查都可能没有下一次 bind，必须在旧结果移除时失效。
+    downloadArchiveKey = ''
+    resetDownload()
+    void exportJob.discard()
   }
 
   function dismissDownloadJob() {
+    downloadArchiveKey = ''
     resetDownload()
     exportJob.dismiss()
   }
@@ -131,9 +138,11 @@ export function useArchiveZip(input: {
 
   return {
     bindDownloadArchive,
-    resetExternalDownload,
+    resetArchiveDownload,
     downloading,
     downloadJob: exportJob.job,
+    downloadPollIssue: exportJob.pollIssue,
+    retryDownloadStatus: exportJob.retryStatus,
     downloadJobCancelling: exportJob.cancelling,
     downloadJobDownloading: exportJob.downloading,
     handleDownload,

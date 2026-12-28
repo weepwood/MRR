@@ -38,10 +38,6 @@ public interface ArchiveBoxRecordMapper {
             """)
     int update(ArchiveBoxRecord record);
 
-    @Select("""
-            SELECT id, bah, sjh, box_no AS boxNo, expected_box_no AS expectedBoxNo, status, remark
-            FROM mr_archive_box_record WHERE id = #{id} FOR UPDATE
-            """)
     ArchiveBoxRecord lockCodes(@Param("id") Long id);
 
     @Update("""
@@ -68,19 +64,6 @@ public interface ArchiveBoxRecordMapper {
     @Delete("DELETE FROM mr_archive_box_record WHERE id = #{id}")
     int deleteById(@Param("id") Long id);
 
-    @Select("""
-            SELECT id,
-                   bah,
-                   sjh,
-                   box_no AS boxNo,
-                   expected_box_no AS expectedBoxNo,
-                   status,
-                   remark,
-                   created_at AS createdAt,
-                   updated_at AS updatedAt
-            FROM mr_archive_box_record
-            WHERE id = #{id}
-            """)
     ArchiveBoxRecord findById(@Param("id") Long id);
 
     @Select("""

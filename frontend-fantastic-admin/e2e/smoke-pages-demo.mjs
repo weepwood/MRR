@@ -351,9 +351,10 @@ async function smokePagesDemo() {
     assert.notEqual(execution.root.data.entries[0].key, execution.next.data.entries[0].key)
 
     const boxes = await page.evaluate(async () => {
-      const request = (path, method = 'GET', body) => fetch(`/proxy/api/v1/archive-box-records${path}`, {
+      const request = (path, method = 'GET', body, headers) => fetch(`/proxy/api/v1/archive-box-records${path}`, {
         method,
-        ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        headers: body ? { 'Content-Type': 'application/json' } : headers,
+        ...(body ? { body: JSON.stringify(body) } : {}),
       }).then(response => response.json())
       const before = await request('/summary')
       const rows = await request('?page=1&size=100')
@@ -364,10 +365,13 @@ async function smokePagesDemo() {
       const lookup = await request('/record/99999991')
       const group = await request('/boxes?keyword=DEMO-NEW')
       const detail = await request('/box/DEMO-NEW')
-      await request(`/${id}`, 'DELETE')
+      const unversioned = await request(`/${id}`, 'DELETE')
+      const stale = await request(`/${id}`, 'DELETE', undefined, { 'X-Record-Version': created.data.editVersion })
+      const retained = await request(`/${id}`)
+      const removed = await request(`/${id}`, 'DELETE', undefined, { 'X-Record-Version': moved.data.editVersion })
       const missing = await request(`/${id}`)
       const after = await request('/summary')
-      return { before, rows, created, duplicate, moved, lookup, group, detail, missing, after }
+      return { before, rows, created, duplicate, moved, lookup, group, detail, unversioned, stale, retained, removed, missing, after }
     })
     assert.ok(boxes.rows.data.list.length > 0)
     assert.ok(boxes.rows.data.list.every(row => allScans.some(scan => scan.bah === row.bah && scan.sjh === row.sjh)))
@@ -376,6 +380,15 @@ async function smokePagesDemo() {
     assert.equal(boxes.lookup.data[0].id, boxes.created.data.id)
     assert.equal(boxes.group.data.list[0].recordCount, 1)
     assert.equal(boxes.detail.data[0].id, boxes.created.data.id)
+    assert.match(boxes.created.data.editVersion, /^[0-9a-f]{64}$/)
+    assert.match(boxes.moved.data.editVersion, /^[0-9a-f]{64}$/)
+    assert.notEqual(boxes.moved.data.editVersion, boxes.created.data.editVersion)
+    assert.equal(boxes.unversioned.code, 409)
+    assert.equal(boxes.stale.code, 409)
+    assert.equal(boxes.retained.code, 200)
+    assert.equal(boxes.retained.data.boxNo, 'DEMO-NEW')
+    assert.equal(boxes.retained.data.editVersion, boxes.moved.data.editVersion)
+    assert.equal(boxes.removed.code, 200)
     assert.equal(boxes.missing.code, 404)
     assert.deepEqual(boxes.before.data, boxes.after.data)
 

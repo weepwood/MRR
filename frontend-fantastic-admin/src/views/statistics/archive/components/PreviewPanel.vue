@@ -14,11 +14,10 @@ import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { usePreviewPreload } from '../composables/usePreviewPreload'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
 import { ARCHIVE_EMPTY_COPY } from '../constants'
-import { classifyImage, isLongImage } from '../utils/image-geometry'
+import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
 import { readReaderPreferences } from '../utils/reader-settings'
 import { createWheelTurnGate } from '../utils/reader-viewport'
-import { suppressFocusSelect } from '../utils/viewer-close-focus-guard'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
@@ -36,6 +35,7 @@ const props = withDefaults(defineProps<{
   total: number
   isSelected: boolean
   showSelectionStatus?: boolean
+  pagePrint?: 'enabled' | 'disabled'
   savingType?: boolean
   loading?: boolean
   fitMode?: ArchiveFitMode
@@ -53,6 +53,8 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  viewerClose: []
+  printPage: [image: GalleryImage]
   toggle: [intent?: SelectionIntent]
   saveType: [image: GalleryImage, type: number]
   navigate: [delta: number]
@@ -76,6 +78,13 @@ function pageSizeStyle(url: string) {
   return { '--reader-page-ratio': String(pageRatios.value[url] || 0.75), '--reader-page-padding': `${100 / (pageRatios.value[url] || 0.75)}%` }
 }
 const failedImageUrls = ref<Set<string>>(new Set())
+const scrollReady = ref(false)
+function syncScrollReady() {
+  scrollReady.value = displayMode.value === 'scroll'
+    && isLoadedImage(pageRefs.value[props.index]?.querySelector('img'), props.image?.imageUrl)
+}
+// 连续浏览时，当前页可能在成为阅读目标之前就已加载。
+watch([displayMode, () => props.image, () => props.index, () => shouldMountPage(pageRefs.value[props.index])], syncScrollReady, { flush: 'post' })
 const imageViewerIndex = ref(0)
 const shapes = ref<Record<string, ImageShape>>({})
 const knownShapes = new Set<string>()
@@ -91,6 +100,11 @@ function inlineCommand(id: ToolCommand) {
   switch (id) {
     case 'zoomIn': void reader?.changeZoom(1.2); break
     case 'zoomOut': void reader?.changeZoom(1 / 1.2); break
+    case 'printPage':
+      if (props.pagePrint === 'enabled' && props.image && isInlinePageReady(props.image, props.index)) {
+        emit('printPage', props.image)
+      }
+      break
     case 'fit': reader?.reset(); break
     case 'original': reader?.reset(true); break
     case 'magnifier': inlineMagnifier.value = !inlineMagnifier.value; break
@@ -109,7 +123,7 @@ watch(() => props.image?.imageUrl, () => {
   inlineAdjustments.value = false
   inlineEnhanced.value = false
 })
-const imageViewerRef = ref<{ setActiveItem: (index: number) => void } | null>(null)
+const imageViewerRef = ref<InstanceType<typeof ArchiveFullscreenViewer> | null>(null)
 const { markReady, clearReady } = usePreviewPreload(
   () => props.previewList,
   () => props.index,
@@ -161,6 +175,7 @@ function handlePreviewSwitch(index: number) {
 }
 
 function openImageViewer() {
+  if (!isPageReady(props.image, props.index)) { return }
   imageViewerIndex.value = props.index
   inlineAdjustments.value = false
   inlineMagnifier.value = false
@@ -168,10 +183,12 @@ function openImageViewer() {
 }
 
 function closeImageViewer() {
+  if (!isImageViewerOpen.value) { return }
   isImageViewerOpen.value = false
-  // focus-trap 释放时会把焦点还原到打开前的卡片并触发 @focus 回选旧图（P1→P5 关闭回跳 P1），
-  // 短暂抑制卡片 @focus 的预览切换，让预览停留在关闭时的那张。
-  suppressFocusSelect()
+  emit('viewerClose')
+  void nextTick(() => {
+    if (document.activeElement === document.body && !isImageViewerOpen.value) { focusReader() }
+  })
 }
 
 /* 页面级快捷键（空格开/关全屏）通过 ref 调用 */
@@ -179,7 +196,34 @@ function seekViewport(src: string, x: number, y: number) {
   if (displayMode.value === 'single' && !isImageViewerOpen.value && props.image?.imageUrl === src) { inlineReader.value?.seekPoint(x, y) }
 }
 watch([() => props.image?.imageUrl, displayMode, isImageViewerOpen], () => emit('viewport', null), { flush: 'sync' })
-defineExpose({ openImageViewer, closeImageViewer, seekViewport })
+// 键盘连续事件可能早于下一次渲染。核对父页面目标、当前组件及其实际显示的原图。
+function isInlinePageReady(image: GalleryImage | null, index: number) {
+  return displayMode.value === 'single' && !isImageViewerOpen.value && props.index === index && props.image === image
+    && !!image?.imageUrl && inlineReader.value?.isReadyFor(image.imageUrl) === true
+}
+
+function isCurrentVisible(image: GalleryImage | null, index: number) {
+  if (props.index !== index || props.image !== image) { return false }
+  if (isImageViewerOpen.value) { return imageViewerIndex.value === index }
+  if (displayMode.value === 'single') { return true }
+  const page = pageRefs.value[index]?.getBoundingClientRect()
+  const viewport = previewScroller.value?.getBoundingClientRect()
+  return !!page && !!viewport && page.bottom > viewport.top && page.top < viewport.bottom
+}
+
+function isPageReady(image: GalleryImage | null, index: number) {
+  if (props.index !== index || props.image !== image || !image?.imageUrl) { return false }
+  if (isImageViewerOpen.value) { return imageViewerRef.value?.isReadyFor(image.imageUrl, index) === true }
+  if (displayMode.value === 'scroll') {
+    return isLoadedImage(pageRefs.value[index]?.querySelector('img'), image.imageUrl)
+  }
+  return isInlinePageReady(image, index)
+}
+
+function focusReader() {
+  if (panelRoot.value) { focusReadingSurface(panelRoot.value) }
+}
+defineExpose({ isImageViewerOpen, openImageViewer, closeImageViewer, seekViewport, isInlinePageReady, isPageReady, isCurrentVisible, focusReader })
 
 function handleImageViewerSwitch(index: number) {
   imageViewerIndex.value = index
@@ -192,6 +236,7 @@ function imageUnavailable(imageUrl: string | undefined) {
 
 function retryImage(imageUrl: string | undefined) {
   if (!imageUrl) { return }
+  focusReader()
   const next = new Set(failedImageUrls.value)
   next.delete(imageUrl)
   failedImageUrls.value = next
@@ -204,6 +249,7 @@ function markImageFailed(imageUrl: string | undefined) {
   const next = new Set(failedImageUrls.value)
   next.add(imageUrl)
   failedImageUrls.value = next
+  if (imageUrl === props.image?.imageUrl) { scrollReady.value = false }
 }
 
 /**
@@ -223,6 +269,7 @@ function onImgLoad(event: Event) {
       if (url === props.image?.imageUrl && displayMode.value === 'single') {
         markReady(url)
       }
+      if (url === props.image?.imageUrl && displayMode.value === 'scroll') { syncScrollReady() }
     }
   }
 }
@@ -250,6 +297,7 @@ watch(() => props.previewList, (urls) => {
     <template v-if="props.image">
       <PreviewActionBar
         v-if="displayMode === 'scroll' && !isImageViewerOpen"
+        :ready="scrollReady"
         :image="props.image"
         :index="props.index"
         :total="props.total"
@@ -307,6 +355,7 @@ watch(() => props.previewList, (urls) => {
                 :original="!!inlineReader?.original"
                 :scale="inlineReader?.scale"
                 :ready="!!inlineReader?.ready"
+                :page-print="props.pagePrint"
                 :can-zoom-in="inlineReader?.canZoomIn"
                 :can-zoom-out="inlineReader?.canZoomOut"
                 :magnifier="inlineMagnifier"
@@ -323,6 +372,7 @@ watch(() => props.previewList, (urls) => {
                 <template #business="{ item, compact, menu }">
                   <PreviewActionBar
                     inline
+                    :ready="!!inlineReader?.ready"
                     :item="item"
                     :compact="compact"
                     :menu="menu"
@@ -357,9 +407,10 @@ watch(() => props.previewList, (urls) => {
         @switch="handleImageViewerSwitch"
         @navigate="navigateLongImage"
       >
-        <template #business="{ item, compact, menu }">
+        <template #business="{ item, compact, menu, ready }">
           <PreviewActionBar
             inline
+            :ready="ready"
             :item="item"
             :compact="compact"
             :menu="menu"
@@ -528,7 +579,12 @@ watch(() => props.previewList, (urls) => {
   height: auto;
   margin: 0 auto;
   background: var(--el-bg-color);
-  box-shadow: var(--mrr-shadow-xs);
+}
+
+/* 单页与连续阅读共用纸张外沿，不占用视口或改变原图尺寸。 */
+.preview-panel :deep(.preview-image.is-loaded) {
+  outline: 1px solid var(--mrr-border-strong);
+  box-shadow: var(--mrr-shadow-sm);
 }
 
 /* 滚动模式：每页图片按容器最大宽度显示（乘以缩放设置），高度随比例自适应——不裁切不变形 */

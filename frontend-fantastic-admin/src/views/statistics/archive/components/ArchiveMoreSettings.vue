@@ -134,6 +134,11 @@ function updateAutoLong(value: unknown) {
   readerPrefs.value.autoLong = value === 'long'
   writeReaderPreferences({ autoLong: readerPrefs.value.autoLong })
 }
+function updateAutoHide(value: boolean) {
+  readerPrefs.value.autoHide = value
+  if (!value) { readerPrefs.value.toolbar.collapsed = false }
+  writeReaderPreferences({ autoHide: value })
+}
 function updateDirection(value: unknown) {
   readerPrefs.value.toolbar.direction = value as ToolbarDirection
   writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar } })
@@ -150,10 +155,11 @@ function applyItems(items: ToolbarItemId[]) {
 function resetCategory(tab: ReadingSettingsTab) {
   if (tab === 'image') { updateAutoLong('whole') }
   if (tab === 'toolbar') {
+    readerPrefs.value.autoHide = true
     readerPrefs.value.toolbar = { position: null, direction: 'horizontal', collapsed: false }
     readerPrefs.value.items = normalizeToolbarItems(null)
     readerPrefs.value.appearance = { ...DEFAULT_TOOLBAR_APPEARANCE }
-    writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
+    writeReaderPreferences({ autoHide: true, toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
   }
   emit('resetCategory', tab)
 }
@@ -430,6 +436,10 @@ const mouseGestures: { keys: string[], label: string }[] = [
               </el-button>
             </header>
             <div class="settings-group settings-group--navigation">
+              <div class="settings-row">
+                <span>自动隐藏工具栏</span>
+                <el-switch :model-value="readerPrefs.autoHide" aria-label="自动隐藏工具栏" @update:model-value="updateAutoHide($event === true)" />
+              </div>
               <div class="settings-row">
                 <span>排列方向</span>
                 <el-radio-group class="reader-settings-radio" :model-value="readerPrefs.toolbar.direction" aria-label="工具栏排列方向" @update:model-value="updateDirection">

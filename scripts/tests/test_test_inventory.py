@@ -47,10 +47,12 @@ class TestInventoryTest(unittest.TestCase):
                         "test.only('matrix', async () => {})")
             self._write(root, "frontend-fantastic-admin/e2e/helpers/utility.ts",
                         "export const utility = true")
+            self._write(root, "frontend-fantastic-admin/e2e-live/db.spec.ts",
+                        "test.describe.serial.only('live', () => {})")
             inventory = build_inventory(root)
-            self.assertEqual(inventory.frontend_e2e_files, 1)
-            self.assertEqual(inventory.total_files, 1)
-            self.assertEqual(len(inventory.focused_or_disabled), 1)
+            self.assertEqual(inventory.frontend_e2e_files, 2)
+            self.assertEqual(inventory.total_files, 2)
+            self.assertEqual(len(inventory.focused_or_disabled), 2)
 
     def test_markdown_contains_all_test_layers(self):
         with tempfile.TemporaryDirectory() as temp_dir:

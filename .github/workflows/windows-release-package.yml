@@ -119,7 +119,7 @@ jobs:
           python scripts/test_inventory.py --fail-on-focused
           python scripts/release_baseline.py validate
           python scripts/check_main_branch_references.py
-          python scripts/check_engineering_docs.py
+          python -m scripts.check_repository
           test "$(git rev-parse HEAD)" = "${SOURCE_SHA}"
           echo "PRODUCT_VERSION=$(tr -d '\r\n' < VERSION)" >> "${GITHUB_ENV}"
           echo "MRR_GIT_COMMIT=${SOURCE_SHA}" >> "${GITHUB_ENV}"

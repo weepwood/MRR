@@ -6,12 +6,15 @@ from __future__ import annotations
 import argparse
 import re
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Iterable
 
 
 FRONTEND_TEST_SUFFIXES = (".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")
-FOCUSED_FRONTEND_PATTERN = re.compile(r"\b(?:describe|it|test)\.only\s*\(")
+FOCUSED_FRONTEND_PATTERN = re.compile(
+    r"\b(?:describe|it|test)(?:\.(?:each|concurrent|serial|parallel|sequential))*\.only\s*(?:\(|\.each\b)"
+)
 DISABLED_JAVA_PATTERN = re.compile(r"@Disabled\b")
 
 
@@ -47,7 +50,6 @@ def build_inventory(root: Path) -> TestInventory:
     backend_test_root = root / "backend-repo" / "src" / "test" / "java"
     frontend_root = root / "frontend-fantastic-admin"
     frontend_src = frontend_root / "src"
-    frontend_e2e = frontend_root / "e2e"
 
     backend_unit = 0
     backend_integration = 0
@@ -74,7 +76,8 @@ def build_inventory(root: Path) -> TestInventory:
         if FOCUSED_FRONTEND_PATTERN.search(text):
             focused_or_disabled.append(f"{_relative(path, root)}: contains focused test")
 
-    for path in _iter_files(frontend_e2e, "*.ts"):
+    for path in chain(_iter_files(frontend_root / "e2e", "*.ts"),
+                      _iter_files(frontend_root / "e2e-live", "*.ts")):
         if not path.name.endswith((".spec.ts", ".qualification.ts")):
             continue
         frontend_e2e_count += 1

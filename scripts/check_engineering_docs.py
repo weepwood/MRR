@@ -5,6 +5,30 @@ import re
 import xml.etree.ElementTree as ET
 
 
+LOCAL_LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+
+
+def skill_problems(path: Path, text: str, routes: set[Path]) -> list[str]:
+    # MRR stores identity and description as top-level, single-line YAML scalars.
+    header = re.match(r"\A---\n(.*?)\n---(?:\n|$)", text, re.S)
+    if not header:
+        return ["missing skill frontmatter"]
+    problems = []
+    for field in ("name", "description"):
+        values = re.findall(rf"^{field}:[ \t]*(.*)$", header[1], re.M)
+        value = values[0].strip() if len(values) == 1 else ""
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+        if not value or value.startswith("#") or value in {"~", "null", "|", ">"}:
+            problems.append(f"missing or duplicate skill {field}")
+        elif field == "name" and (value != path.parent.name or len(value) > 64
+                                  or not re.fullmatch("[a-z0-9]+(?:-[a-z0-9]+)*", value)):
+            problems.append("skill name must match its kebab-case directory")
+    if path.resolve() not in routes:
+        problems.append("unlisted skill in docs/product/AI-DEVELOPMENT.md")
+    return problems
+
+
 def validate(root: Path) -> list[str]:
     problems: list[str] = []
     version = (root / "VERSION").read_text(encoding="utf-8").strip()
@@ -38,19 +62,27 @@ def validate(root: Path) -> list[str]:
     skills = sorted((root / ".agents/skills").glob("*/SKILL.md"))
     entries = (
         "README.md", "CONTRIBUTING.md", "DESIGN.md", "CHANGELOG.md",
-        "AGENTS.md", "CLAUDE.md", "ROADMAP.md", "docs/README.md",
-        "docs/product/AI-DEVELOPMENT.md", "docs/engineering/ai-handoff.md",
+        "AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "ROADMAP.md", "docs/README.md",
+        "frontend-fantastic-admin/ENGINEERING.md", "backend-repo/ENGINEERING_GUIDE.md",
+        "docs/engineering/ai-assisted-development-governance.md", "docs/product/AI-DEVELOPMENT.md", "docs/engineering/ai-handoff.md",
     )
+    index = root / "docs/product/AI-DEVELOPMENT.md"
+    routes = set()
+    if index.is_file():
+        routes = {(index.parent / link).resolve()
+                  for link in LOCAL_LINK.findall(index.read_text(encoding="utf-8"))
+                  if link.endswith("/SKILL.md") and not re.match(r"[a-zA-Z][\w+.-]*:", link)}
     for path in [root / name for name in entries] + skills:
         if not path.is_file():
             continue
         relative = path.relative_to(root)
         content = path.read_text(encoding="utf-8")
         if path in skills:
+            problems.extend(f"{relative}: {problem}" for problem in skill_problems(path, content, routes))
             for frozen in ("docs/product/ROADMAP.md", "docs/backend/ROADMAP.md"):
                 if frozen in content:
                     problems.append(f"{relative}: frozen task list {frozen}")
-        for link in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", content):
+        for link in LOCAL_LINK.findall(content):
             if re.match(r"[a-zA-Z][\w+.-]*:", link):
                 continue
             target = (path.parent / link).resolve()

@@ -17,9 +17,6 @@ class ToolchainContractTest(unittest.TestCase):
             result = subprocess.run(['node', str(script)], env=os.environ | {'npm_config_user_agent': agent}, capture_output=True)
             self.assertEqual(expected, result.returncode)
 
-    def test_repository_configuration_agrees(self):
-        self.assertEqual([], configuration_problems(ROOT))
-
     def test_rejects_node_image_and_global_maven_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

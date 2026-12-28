@@ -108,7 +108,12 @@ test('全景换档只在提交有效条件时切换，Esc 恢复原图和选择�
 test('全景最近查询只复用当前会话的成功记录，点击时不携带身份证草稿', async ({ page }) => {
   const queries = await prepareReader(page)
   // 全景换档加载期间会重新挂载标准检索头，服务端重读应能看到已保存的记录。
-  const records: Record<string, unknown>[] = [{ id: 1, bah: '00009400', sjh: '', success: false, imageCount: 0, searchedAt: '2026-01-01T00:00:00' }]
+  // 两条记录都在保留期内，避免失败项因过期或历史尚未加载而误通过。
+  const searchedAt = new Date(Date.now() - 60_000).toISOString()
+  const records: Record<string, unknown>[] = [
+    { id: 1, bah: '00009400', sjh: '', success: false, imageCount: 0, searchedAt },
+    { id: 2, bah: '00009399', sjh: '', success: true, imageCount: 2, searchedAt },
+  ]
   let reads = 0
   await page.route('**/api/v1/archive-search-history**', (route) => {
     if (route.request().method() === 'GET') {
@@ -127,6 +132,7 @@ test('全景最近查询只复用当前会话的成功记录，点击时不携�
   await expect(page.locator('.archive-wall-summary')).toContainText(nextBah)
   const before = reads
   await next(page).click()
+  await expect(modal(page).getByRole('button', { name: /打开病案号 00009399/ })).toBeVisible()
   await expect(modal(page).getByRole('button', { name: /打开病案号 00009400/ })).toHaveCount(0)
   expect(reads).toBe(before)
   await modal(page).locator(idCard).fill('000000200001010001')

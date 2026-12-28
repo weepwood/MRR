@@ -9,6 +9,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
       menu: { mode: 'single' },
       layout: { enableMobileAdaptation: true },
     })), { palette, theme })
+    const now = Date.now()
     await page.route('**/api/v1/archive-search-history**', route => route.fulfill({
       json: {
         code: 200,
@@ -20,7 +21,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['gr8r', 'dark']] as const) {
           imageCount: 2,
           queryCount: 1,
           favorite: i === 0,
-          searchedAt: new Date(2026, 10, 28, 12, i).toISOString(),
+          searchedAt: new Date(now - (6 - i) * 60_000).toISOString(),
         })),
       },
     }))

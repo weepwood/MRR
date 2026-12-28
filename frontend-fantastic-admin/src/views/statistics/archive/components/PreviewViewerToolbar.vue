@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
-import { normalizeToolbarItems, splitToolbarItems, toolbarAvailableSpace } from '../utils/toolbar-registry'
+import { normalizeToolbarItems, splitToolbarItems, toolbarSpace } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 import ReaderToolbarTool from './ReaderToolbarTool.vue'
 
@@ -57,14 +57,15 @@ function scheduleHostResize() {
 }
 const vertical = computed(() => props.direction === 'vertical')
 const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.total)).length * 16))
-const available = computed(() => toolbarAvailableSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline))
+const scaleLabel = computed(() => props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—')
 const items = computed(() => {
   // 先过滤不适用于当前阅读模式的操作，避免占用常驻栏或在更多菜单中重复出现。
   const applicable = (id: ToolbarItemId) => id !== 'printPage' || !!(props.inline && props.pagePrint)
   // 单页没有旋转和长图模式切换，保留在更多菜单中提示全屏可用。
   const candidates = configured.value.filter(id => applicable(id) && !(props.inline && (id === 'rotate' || id === 'mode')))
-  const { pinned, overflow } = splitToolbarItems(candidates, props.direction, available.value, 4, props.showTypeCode)
-  return { pinned, overflow: overflow.filter(applicable) }
+  const { available, scaleInMenu } = toolbarSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline, candidates)
+  const { pinned, overflow } = splitToolbarItems(candidates, props.direction, available, 4, props.showTypeCode)
+  return { pinned, overflow: overflow.filter(applicable), scaleInMenu }
 })
 const hiddenActiveTools = computed(() =>
   (props.magnifier && items.value.overflow.includes('magnifier'))
@@ -281,7 +282,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </template>
       </ReaderToolbarTool>
     </div>
-    <span v-if="props.inline" class="reader-inline-scale" title="当前影像缩放比例">{{ props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—' }}</span>
+    <span v-if="props.inline && !items.scaleInMenu" class="reader-inline-scale" title="当前影像缩放比例">{{ scaleLabel }}</span>
     <button v-if="props.inline" type="button" class="viewer-action" title="全屏预览" aria-label="全屏" :disabled="!props.ready" @click="emit('fullscreen')" @keydown.space.stop @keydown.enter.stop>
       <Expand :size="18" aria-hidden="true" />
     </button>
@@ -293,6 +294,7 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
       <template v-if="!customizing">
         <div v-if="items.overflow.length || props.inline" class="reader-menu-heading">
           影像工具
+          <span v-if="items.scaleInMenu">缩放 <span title="当前影像缩放比例">{{ scaleLabel }}</span></span>
         </div>
         <ReaderToolbarTool v-for="id in items.overflow" v-bind="toolState" :id="id" :key="id" menu @command="(id, event) => command(id, event, true)">
           <template #business="slotProps">
@@ -530,6 +532,8 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
 }
 
 .reader-menu-heading {
+  display: flex;
+  justify-content: space-between;
   padding: 3px 8px;
   font-size: var(--mrr-font-size-xs);
   color: var(--text-secondary);

@@ -623,6 +623,8 @@ let selectionAnchor: { scope: GalleryImage[], index: number } | null = null
 
 // Only explicit user operations produce feedback; restore and pruning never do.
 let selectionMessage: ReturnType<typeof notify.info> | undefined
+// 全屏默认工具栏在顶部。选页提示悬停时会暂停计时，须避开工具栏的点击区域。
+const selectionMessageOffset = computed(() => reader.value?.isImageViewerOpen ? 80 : undefined)
 function withSelectionFeedback(change: () => void) {
   if (!canSelect.value) { return }
   const { archiveNotifySelected, archiveNotifyDeselected } = archiveDisplaySettings.value
@@ -633,7 +635,7 @@ function withSelectionFeedback(change: () => void) {
   if (before === after) { return }
   if (wasExporting) {
     dismissSelectionMessage()
-    selectionMessage = notify.info('选页已更改，已停止接收原选页导出结果')
+    selectionMessage = notify.info('选页已更改，已停止接收原选页导出结果', { offset: selectionMessageOffset.value })
     return
   }
   if (!archiveNotifySelected && !archiveNotifyDeselected) { return }
@@ -647,7 +649,8 @@ function withSelectionFeedback(change: () => void) {
   if (!parts.length) { return }
   selectionMessage?.close()
   const message = `${parts.join('，')} · 当前已选 ${after.size} 张`
-  selectionMessage = (added && archiveNotifySelected && !(removed && archiveNotifyDeselected) ? notify.success : notify.info)(message, { duration: 1500, grouping: false })
+  const show = added && archiveNotifySelected && !(removed && archiveNotifyDeselected) ? notify.success : notify.info
+  selectionMessage = show(message, { duration: 1500, grouping: false, offset: selectionMessageOffset.value })
 }
 function dismissSelectionMessage() {
   selectionMessage?.close()
@@ -1023,7 +1026,7 @@ function onKeydown(e: KeyboardEvent) {
     if (canSelect.value && !e.repeat && !viewerTurning && visibleShortcutTarget()) {
       if (!e.shiftKey && !reader.value?.isPageReady(currentImage.value, selectedImageIndex.value)) {
         dismissSelectionMessage()
-        selectionMessage = notify.info(`第 ${selectedImageIndex.value + 1} 张影像尚未就绪，请看清后再按回车`, { duration: 1800 })
+        selectionMessage = notify.info(`第 ${selectedImageIndex.value + 1} 张影像尚未就绪，请看清后再按回车`, { duration: 1800, offset: selectionMessageOffset.value })
         return
       }
       toggleCurrent(e.shiftKey ? 'deselect' : 'select')

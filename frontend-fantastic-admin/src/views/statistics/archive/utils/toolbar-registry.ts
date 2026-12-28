@@ -17,6 +17,9 @@ export const TOOLBAR_ITEMS = [
 ] as const
 export type ToolbarItemId = typeof TOOLBAR_ITEMS[number]['id']
 const printLayout: ToolbarItemId[] = ['selection', 'zoom', 'fit', 'printPage', 'category']
+function prefersPrint(items: ToolbarItemId[]) {
+  return items.length === printLayout.length && items.every((id, index) => id === printLayout[index])
+}
 export const TOOLBAR_PRESETS: { name: string, items: ToolbarItemId[] }[] = [
   { name: '查阅打印', items: printLayout },
   { name: '标准阅读', items: ['selection', 'zoom', 'fit', 'category', 'printPage'] },
@@ -34,12 +37,18 @@ export function normalizeToolbarItems(value: unknown): ToolbarItemId[] {
  * The external drag handle consumes no layout space. Keep dimensions in sync
  * with the 32px control, 4px group gap and 8px shell inset in viewer CSS.
  */
-export function toolbarAvailableSpace(host: { width: number, height: number }, direction: 'horizontal' | 'vertical', pageWidth: number, inline: boolean) {
+export function toolbarSpace(host: { width: number, height: number }, direction: 'horizontal' | 'vertical', pageWidth: number, inline: boolean, items: ToolbarItemId[]) {
   const inset = host.width <= 720 ? 16 : 32
   const mandatory = direction === 'vertical'
     ? 166 + (inline ? 72 : 0)
     : 122 + pageWidth + (inline ? 84 : 0)
-  return Math.max(0, (direction === 'vertical' ? host.height : host.width) - inset - mandatory)
+  const space = (direction === 'vertical' ? host.height : host.width) - inset - mandatory
+  // 窄屏先将只读的缩放比例（44px + 间距）移到更多，为勾选和打印各留 32px + 间距。
+  const reserved = prefersPrint(items) ? 72 : 0
+  const scaleInMenu = inline && direction === 'horizontal' && space < reserved
+  // 仅补足预留位，避免容器变窄时反而多展开一组工具。
+  const available = scaleInMenu ? Math.min(reserved, space + 48) : space
+  return { available: Math.max(0, available), scaleInMenu }
 }
 
 export function toolbarItemSize(id: ToolbarItemId, direction: 'horizontal' | 'vertical', showTypeCode = false) {
@@ -51,7 +60,7 @@ export function toolbarItemSize(id: ToolbarItemId, direction: 'horizontal' | 've
 // 仅查阅打印预设为打印留位。自定义布局按原顺序整组收起，翻页和加载状态不参与分配。
 export function splitToolbarItems(items: ToolbarItemId[], direction: 'horizontal' | 'vertical', available: number, gap = 4, showTypeCode = false) {
   const pinned: ToolbarItemId[] = []
-  const preferPrint = items.join(',') === printLayout.join(',')
+  const preferPrint = prefersPrint(items)
   const printCost = toolbarItemSize('printPage', direction) + gap
   let remaining = Math.max(0, available)
   for (const id of items) {

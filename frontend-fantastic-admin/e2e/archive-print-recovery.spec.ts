@@ -147,8 +147,10 @@ test('查阅打印按阅读区宽度保留本页入口，四位数选页不改�
   const bar = page.locator('.mrr-inline-toolbar')
   const print = bar.getByRole('button', { name: '打印本页', exact: true })
   const more = bar.getByRole('button', { name: '更多工具', exact: true })
-  for (const width of [1366, 1140, 1101, 1100, 390, 320]) {
+  // 375px 也覆盖桌面浏览器预留滚动条后，390px 窗口的实际可用宽度。
+  for (const width of [1366, 1140, 1101, 1100, 390, 375, 320]) {
     await page.setViewportSize({ width, height: 768 })
+    await settleGeometry(bar)
     const pinned = bar.locator('.reader-pinned-tools')
     await expect(pinned.locator('[data-tool-id=category]')).toHaveCount([1366, 1100].includes(width) ? 1 : 0)
     await expect(pinned.locator('[data-tool-id=printPage]')).toHaveCount(width === 320 ? 0 : 1)
@@ -174,6 +176,7 @@ test('查阅打印按阅读区宽度保留本页入口，四位数选页不改�
     }
     await more.click()
     await expect(print).toHaveCount(1)
+    await expect(bar.getByTitle('当前影像缩放比例')).toHaveText(/^\d+%$/)
     await expect(bar.locator('.preview-type-select')).toHaveCount(1)
     await more.click()
   }

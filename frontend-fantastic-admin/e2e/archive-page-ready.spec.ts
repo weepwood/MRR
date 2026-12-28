@@ -165,6 +165,11 @@ test('全屏失败后用鼠标重试当前页，恢复前不能选页、改分�
   await expect(viewer.getByRole('combobox', { name: '影像分类' })).toBeDisabled()
   const original = viewer.getByRole('button', { name: '按原始尺寸查看' })
   await expect(original).toBeDisabled()
+  // 提示被鼠标悬停时会暂停消失计时，不能挡住恢复后的尺寸切换按钮。
+  const notice = page.locator('.el-message').filter({ hasText: '尚未就绪' })
+  await expect(notice).toBeVisible()
+  const toolbar = await viewer.locator('.mrr-floating-viewer-toolbar').boundingBox()
+  expect(await notice.evaluate(el => el.offsetTop)).toBeGreaterThanOrEqual(toolbar!.y + toolbar!.height)
   fail = false
   await retry.click()
   await expect(viewer.locator('.el-image-viewer__img')).toHaveAttribute('src', /-1\.svg$/)

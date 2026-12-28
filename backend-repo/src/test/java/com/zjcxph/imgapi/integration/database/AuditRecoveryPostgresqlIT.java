@@ -39,6 +39,31 @@ class AuditRecoveryPostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void conflictingAuditIdentitiesDoNotBlockNewRowsDuringShutdown() {
+        var service = new AsyncLogServiceImpl(mapper);
+        String prefix = "synthetic-conflict-" + java.util.UUID.randomUUID() + "-";
+        var blocked = java.util.stream.IntStream.range(0, 50).mapToObj(i -> row(prefix + i)).toList();
+        Log healthy = row(prefix + "healthy");
+        try {
+            mapper.batchInsert(blocked);
+            for (Log conflict : blocked) {
+                conflict.setRequestUri("/different");
+                service.saveLogAsync(conflict);
+            }
+            assertThat(service.pendingCount()).isEqualTo(50);
+            service.saveLogAsync(healthy);
+            service.destroy();
+            assertThat(mapper.containsAudit(healthy)).isTrue();
+            assertThat(service.pendingCount()).isEqualTo(50);
+            assertThat(service.droppedCount()).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM app.access_log WHERE request_id LIKE ?", Long.class, prefix + "%"))
+                    .isEqualTo(51L);
+        } finally {
+            jdbc.update("DELETE FROM app.access_log WHERE request_id LIKE ?", prefix + "%");
+        }
+    }
+
+    @Test
     void realCommitThenLostAcknowledgementIsReconciledBeforeRetry() {
         var row=row("batch7-ack");
         var fault=mock(LogMapper.class,delegatesTo(mapper));

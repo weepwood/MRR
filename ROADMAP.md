@@ -7,6 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 本地基线 `6693a5d8`，打印调度断言 `4cffc689`、统一检查 `502de7e5`。两项前端任务的三组盲测各通过 36 项。按需读取领域规则。合并前核对 PR 与 Windows 打包门禁，回退按文档、检查、断言逆序。 |
 | P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | `8d51ee1d` 已合并同帧打印等待提示，减少目录勾选计算和重复测量。两轮 Chromium 回归通过。返回首张未稳定提速，窄屏大档及创建回执丢失后重复入队待处理。详见 A5，实际工作站及出纸待 #350。 |
 | P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | `c90c1fc1` 本地回归通过，浏览器按维护者要求仅验 Chromium。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
 | P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。`codex/playwright-runtime` 为历史验证分支。后续从统一开发入口按当前 SHA 核对浏览器耗时、偶发失败及用例完整性。 |
@@ -98,7 +99,7 @@
 
 - **2026-12-26 · P3 · AI 接手说明**　已补[业务索引与验证示例](docs/README.md#按业务追踪代码)、[交接模板](docs/engineering/ai-handoff.md#交接模板)和归档指引。在 `c20c4a28` 基线上核对文档及架构检查，45 项治理测试、导出示例 38 项 Vitest、7 项 JUnit 和 1 项 Chromium Mock 下载用例（另含预热）通过。仅改说明，可独立回退。未验真实存储、现场环境和 Chrome 86。
 
-- **2026-12-26 · P3 · 本地分支维护**　已将发版合入后的自动归档、独立恢复验证和开发分支对齐写入 [AGENTS.md](AGENTS.md#发版合并后自动归档开发历史并对齐主线)。1.2.15 已从 bundle 恢复核对 68 个提交，原开发基线由本地标签 `archive/local-development-1.2.15` 保留。
+- **2026-12-26 · P3 · 本地分支维护**　已将发版合入后的自动归档、独立恢复验证和开发分支对齐写入 [AGENTS.md](docs/engineering/ai-assisted-development-governance.md#发版合并后自动归档开发历史并对齐主线)。1.2.15 已从 bundle 恢复核对 68 个提交，原开发基线由本地标签 `archive/local-development-1.2.15` 保留。
 
 - **2026-12-26 · P1 · [1.2.15 累计审查](docs/engineering/release-review-1.2.15.md)**　整合写入一致性、权限刷新和中断恢复。合并和发布以 GitHub 记录为准，院内启用归 #350。
 

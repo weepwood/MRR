@@ -46,12 +46,12 @@ api/modules
 约束：
 
 - [跨页业务组件](docs/adr/0012-frontend-feature-boundaries.md)置于前端 `src/features/<业务>/`。保留页面装配方向，业务模块不得反向依赖页面或外壳。
-- 页面不得自行创建第二个 Axios 实例或绕过统一鉴权；
+- 页面通过 API 模块请求。[ESLint](frontend-fantastic-admin/eslint.config.js) 限制页面、布局和公共 UI 对 axios 的静态导入，允许类型和 isAxiosError。动态请求仍需复核统一鉴权；
 - 页面不得直接拼接受保护影像源 URL；
 - 公共 UI 组件不得依赖具体病案业务；
 - `src/ui` 禁止直接引入 API、Store 或页面。生产代码中的 `api`、`store`、`utils`、`components` 也不能反向引入 `views`。多层使用的无界面能力放到共享工具中，例如 [客户端 PDF](frontend-fantastic-admin/src/utils/client-pdf.ts)。用 [架构检查](scripts/check_architecture_boundaries.py) 核对直接引用。
 - Store 不直接访问数据库或存储源，只通过 API；
-- 权限展示使用统一权限指令，但后端仍是最终授权边界；
+- 页面展示使用 [useAuth](frontend-fantastic-admin/src/utils/composables/useAuth.ts)，最终授权由后端执行；
 - 新交互必须评估 Chrome 86；
 - 不因为局部页面方便而建立第二套主题、错误处理、日期或持久化机制。
 
@@ -125,4 +125,4 @@ PostgreSQL / storage adapters
 - 建立跨多个领域复用的新基础设施；
 - 修改本文列出的依赖方向或生产部署边界。
 
-所有 AI 辅助开发还必须遵守 `AGENTS.md` 和 `docs/engineering/ai-assisted-development-governance.md`。
+涉及上述变更时参照[提案模板](.github/ISSUE_TEMPLATE/change-proposal.yml)和[审查与恢复规则](docs/engineering/ai-assisted-development-governance.md)。

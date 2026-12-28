@@ -2,12 +2,13 @@
 import type { ArchiveDepartmentTheme, ArchiveDepartmentThemeHistory } from '@/utils/archive-department-theme'
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { getSystemSettings, setSetting } from '@/api/modules/settings'
 import { getDepartments } from '@/api/modules/statistics'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import {
   addArchiveDepartmentThemeHistoryToLocal,
@@ -19,10 +20,11 @@ import {
   loadArchiveDepartmentThemesFromLocal,
   normalizeArchiveDepartmentThemes,
   normalizeDepartmentName,
+  parseArchiveDepartmentThemeJson,
   resolveArchiveDepartmentTheme,
   saveArchiveDepartmentThemesToLocal,
 } from '@/utils/archive-department-theme'
-import { hasKey } from '@/utils/object'
+import { getRequestErrorStatus } from '@/utils/request-error-message'
 
 defineOptions({ name: 'DepartmentThemeSettings' })
 
@@ -35,7 +37,16 @@ interface EditableDepartmentTheme extends ArchiveDepartmentTheme {
 const loading = ref(false)
 /** 首次读取（服务器或本地回退）完成前，编辑区不展示「自动配色」空态。 */
 const loaded = ref(false)
-let original: string | null | undefined
+// undefined 表示还没有可信的服务端原值，null 表示已确认此键不存在。
+const original = ref<string | null>()
+const feedback = ref('')
+const importing = ref(false)
+const active = ref(true)
+const user = useUserStore()
+const session = user.sessionEpoch
+let generation = 0
+const currentSession = computed(() => active.value && session === user.sessionEpoch)
+const isCurrent = (attempt: number) => currentSession.value && generation === attempt
 const syncState = ref<'unknown' | 'local' | 'server' | 'save-failed'>('unknown')
 const saving = ref(false)
 const rows = ref<EditableDepartmentTheme[]>([])
@@ -53,9 +64,28 @@ let nextId = 1
 const colorPresets = ARCHIVE_DEPARTMENT_THEME_PRESETS.flatMap(item => [item.folderColor, item.stripColor])
 const hasRows = computed(() => rows.value.length > 0)
 const hasHistory = computed(() => history.value.length > 0)
-const controlsDisabled = computed(() => props.readOnly || !loaded.value || loading.value || saving.value)
-const isDirty = computed(() => loaded.value && JSON.stringify(normalizedRows()) !== JSON.stringify(persistedThemes.value))
-const configuredDepartments = computed(() => new Set(rows.value.map(r => r.department.trim().toLocaleLowerCase('zh-CN'))))
+const busy = computed(() => loading.value || saving.value || importing.value)
+const navigationBusy = computed(() => loaded.value && busy.value)
+const controlsDisabled = computed(() => props.readOnly || !currentSession.value || !loaded.value || busy.value)
+const isDirty = computed(() => {
+  if (!loaded.value) { return false }
+  const normalized = normalizedRows()
+  // 预览会跳过空名和重复行，并为无效颜色补默认色。离开页面时仍要保护这些编辑。
+  return normalized.length !== rows.value.length
+    || rows.value.some(row => !isArchiveThemeColor(row.folderColor) || !isArchiveThemeColor(row.stripColor))
+    || JSON.stringify(normalized) !== JSON.stringify(persistedThemes.value)
+})
+const needsReload = computed(() => loaded.value && original.value === undefined)
+const canSave = computed(() => !controlsDisabled.value && !needsReload.value && isDirty.value)
+const statusLabel = computed(() => {
+  if (!loaded.value || loading.value) { return '正在读取科室配色' }
+  if (saving.value) { return '正在保存科室配色' }
+  if (needsReload.value) { return '科室配色待重新核对' }
+  if (syncState.value === 'save-failed') { return '服务器保存失败 · 已保留本地配色' }
+  if (isDirty.value) { return '科室配色修改待保存' }
+  return syncState.value === 'server' ? '科室配色已与服务器同步' : '当前仅为浏览器本地配色'
+})
+const configuredDepartments = computed(() => new Set(rows.value.map(r => (r.department ?? '').trim().toLocaleLowerCase('zh-CN'))))
 const availableDepartments = computed(() => departments.value.filter(d => !configuredDepartments.value.has(d.toLocaleLowerCase('zh-CN'))))
 const previewDepartments = computed(() => {
   const names = [...departments.value, ...normalizedRows().map(row => row.department)]
@@ -95,17 +125,21 @@ function addDepartmentTheme() {
 }
 
 function removeDepartmentTheme(id: number) {
+  if (controlsDisabled.value) { return }
   rows.value = rows.value.filter(item => item.id !== id)
 }
 
 function resetToAutomaticThemes() {
+  if (controlsDisabled.value) { return }
+  const attempt = generation
   actionDialog.confirm(
     '恢复自动配色将清空所有已配置的科室颜色，确定继续？',
     '确认恢复',
     { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' },
   ).then(() => {
+    if (!isCurrent(attempt) || controlsDisabled.value) { return }
     rows.value = []
-    ElMessage.success('已切换为自动配色')
+    ElMessage.success('已切换为自动配色，请保存后生效')
   }).catch(() => {})
 }
 
@@ -116,7 +150,7 @@ function previewStyle(row: ArchiveDepartmentTheme) {
 function validateRows() {
   const normalizedNames = new Set<string>()
   for (const row of rows.value) {
-    const department = row.department.trim()
+    const department = (row.department ?? '').trim()
     if (!department) {
       ElMessage.warning('请填写科室名称')
       return false
@@ -154,85 +188,138 @@ function formatHistoryTime(value: string) {
 }
 
 function restoreHistory(item: ArchiveDepartmentThemeHistory) {
+  if (controlsDisabled.value) { return }
   setRows(item.themes)
   historyVisible.value = false
   ElMessage.success('历史配色已恢复，请保存后生效')
 }
 
+async function readServerThemes() {
+  const response = await getSystemSettings()
+  return response.data?.[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY] ?? null
+}
+
+function applyThemes(themes: ArchiveDepartmentTheme[], source: string | null | undefined) {
+  original.value = source
+  persistedThemes.value = themes
+  setRows(themes)
+  syncState.value = source == null ? 'local' : 'server'
+  if (source != null) { saveArchiveDepartmentThemesToLocal(themes) }
+  refreshHistory()
+  loaded.value = true
+}
+
 async function loadThemes() {
+  if (!currentSession.value || busy.value) { return }
+  const attempt = generation
   loading.value = true
-  let themes = loadArchiveDepartmentThemesFromLocal()
-  syncState.value = 'local'
   try {
-    const response = await getSystemSettings()
-    const settings = response.data ?? {}
-    original = settings[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY] ?? null
-    if (hasKey(settings, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY)) {
-      themes = normalizeArchiveDepartmentThemes(settings[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY])
-      saveArchiveDepartmentThemesToLocal(themes)
-      syncState.value = 'server'
+    if (isDirty.value) {
+      try {
+        await actionDialog.confirm('读取成功后将替换本页未保存的配色。需要保留草稿时，请先取消并导出配色。', '重新读取配色', {
+          confirmButtonText: '重新读取',
+          cancelButtonText: '取消',
+          type: 'warning',
+        })
+      }
+      catch { return }
+      if (!isCurrent(attempt)) { return }
     }
+    const source = await readServerThemes()
+    if (!isCurrent(attempt)) { return }
+    const themes = source === null ? loadArchiveDepartmentThemesFromLocal() : parseArchiveDepartmentThemeJson(source)
+    applyThemes(themes, source)
+    feedback.value = ''
   }
   catch {
-    ElMessage.warning('服务端设置读取失败，已加载本地科室配色')
+    if (!isCurrent(attempt)) { return }
+    if (!loaded.value) { applyThemes(loadArchiveDepartmentThemesFromLocal(), undefined) }
+    feedback.value = '服务端配色读取失败，已保留当前内容。请重新读取后再保存。'
   }
   finally {
-    setRows(themes)
-    persistedThemes.value = themes
-    refreshHistory()
-    loaded.value = true
-    loading.value = false
+    if (generation === attempt) { loading.value = false }
   }
 }
 
 async function loadDepartments() {
+  const attempt = generation
   departmentLoading.value = true
   departmentError.value = false
   try {
     const res = await getDepartments()
+    if (!isCurrent(attempt)) { return }
     departments.value = [...new Set((res.data ?? []).map(name => normalizeDepartmentName(name)))]
   }
   catch {
-    departmentError.value = true
+    if (isCurrent(attempt)) { departmentError.value = true }
   }
   finally {
-    departmentLoading.value = false
+    if (isCurrent(attempt)) { departmentLoading.value = false }
   }
 }
 
-async function saveThemes() {
-  if (controlsDisabled.value || !validateRows()) {
-    return
-  }
+function requireReload(message: string) {
+  original.value = undefined
+  syncState.value = 'save-failed'
+  feedback.value = message
+}
 
+async function saveThemes() {
+  const baseline = original.value
+  if (!canSave.value || baseline === undefined || !validateRows()) { return false }
+  const attempt = generation
   const themes = normalizedRows()
+  const snapshot = JSON.stringify(themes)
   saving.value = true
-  if (JSON.stringify(themes) !== JSON.stringify(persistedThemes.value)) {
-    history.value = addArchiveDepartmentThemeHistoryToLocal(persistedThemes.value)
-  }
-  saveArchiveDepartmentThemesToLocal(themes)
-  persistedThemes.value = themes
-  syncState.value = 'local'
   try {
-    if (original === undefined) { throw new Error('缺少服务器基线') }
-    const snapshot = JSON.stringify(themes)
-    await setSetting(ARCHIVE_DEPARTMENT_THEME_SETTING_KEY, snapshot, original)
-    original = snapshot
-    setRows(themes)
-    syncState.value = 'server'
+    try {
+      const receipt = await setSetting(ARCHIVE_DEPARTMENT_THEME_SETTING_KEY, snapshot, baseline)
+      if (receipt?.code !== 200) { throw new Error('保存回执不完整') }
+    }
+    catch (error) {
+      if (!isCurrent(attempt)) { return false }
+      const status = getRequestErrorStatus(error) ?? Number((error as { code?: unknown })?.code)
+      if (status === 409) {
+        requireReload('服务器无法确认配色原值。草稿仍在本页，可先导出，再重新读取配色。')
+        return false
+      }
+      // 回执中断时仅回读，不重发。只有原值仍然一致才允许用户重试。
+      let latest: string | null
+      try { latest = await readServerThemes() }
+      catch {
+        if (isCurrent(attempt)) { requireReload('无法确认保存结果。请先导出草稿，重新读取后核对。') }
+        return false
+      }
+      if (!isCurrent(attempt)) { return false }
+      if (latest !== snapshot) {
+        if (latest !== baseline) {
+          requireReload('服务器配色与原值不一致。草稿仍在本页，可先导出，再重新读取配色。')
+        }
+        else {
+          syncState.value = 'save-failed'
+          feedback.value = '本机原配色未变，草稿仅保留在本页。请检查后重试或导出配色。'
+        }
+        return false
+      }
+    }
+    if (!isCurrent(attempt)) { return false }
+    if (props.readOnly) {
+      requireReload('当前编辑权限已变更，请重新读取配色核对结果。')
+      return false
+    }
+    addArchiveDepartmentThemeHistoryToLocal(persistedThemes.value)
+    applyThemes(themes, snapshot)
+    feedback.value = ''
     ElMessage.success('科室档案袋配色已保存到服务器')
-  }
-  catch {
-    syncState.value = 'save-failed'
-    ElMessage.error('配色已保留在本机。请先导出草稿，再重新加载核对服务器配色。')
+    return true
   }
   finally {
-    saving.value = false
+    if (generation === attempt) { saving.value = false }
   }
 }
 
 function handleExport() {
-  if (controlsDisabled.value) { return }
+  if (controlsDisabled.value || !validateRows()) { return }
   const themes = normalizedRows()
   const url = URL.createObjectURL(new Blob([JSON.stringify(themes, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a')
@@ -255,32 +342,57 @@ async function handleImport(event: Event) {
     return
   }
 
+  const attempt = generation
+  importing.value = true
   try {
-    const data: unknown = JSON.parse(await file.text())
-    if (!Array.isArray(data)) {
-      throw new TypeError('配色文件必须是 JSON 数组')
-    }
-    setRows(normalizeArchiveDepartmentThemes(data))
+    const text = await file.text()
+    if (!isCurrent(attempt) || props.readOnly) { return }
+    setRows(parseArchiveDepartmentThemeJson(text))
     ElMessage.success('科室配色已导入，请保存后生效')
   }
   catch {
-    ElMessage.error('导入失败，请选择有效的科室配色 JSON 文件')
+    if (isCurrent(attempt)) { ElMessage.error('导入失败，请核对 JSON 格式、科室名称是否重复及两项颜色值。原配色未变。') }
   }
   finally {
+    if (generation === attempt) { importing.value = false }
     input.value = ''
   }
 }
 
-defineExpose({ isDirty, saving, saveThemes, loaded, syncState })
+defineExpose({ isDirty, busy: navigationBusy, saving, saveThemes, canSave, needsReload, statusLabel, syncState })
 
 onMounted(() => {
-  loadThemes()
-  loadDepartments()
+  void loadThemes()
+  void loadDepartments()
 })
+onActivated(() => {
+  if (active.value) { return }
+  active.value = true
+  if (!currentSession.value) { return }
+  if (!loaded.value) { void loadThemes() }
+  if (departmentLoading.value) { void loadDepartments() }
+})
+function deactivate() {
+  active.value = false
+  generation++
+  if (saving.value) { requireReload('页面切换中断了结果核对。请重新读取配色后再操作。') }
+  loading.value = false
+  saving.value = false
+  importing.value = false
+  historyVisible.value = false
+}
+onDeactivated(deactivate)
+onBeforeUnmount(deactivate)
 </script>
 
 <template>
   <section v-loading="loading && loaded" class="setting-section department-theme-settings">
+    <div v-if="feedback" class="department-preview-notice" role="status">
+      <span>{{ feedback }}</span>
+      <el-button link type="primary" :disabled="busy || !currentSession" @click="loadThemes">
+        重新读取配色
+      </el-button>
+    </div>
     <div class="setting-group">
       <div class="group-heading department-preview-heading">
         <div>

@@ -202,7 +202,7 @@ async function saveSettings(): Promise<boolean> {
       }
       catch { return false }
     }
-    if (!isCurrent(attempt)) { return false }
+    if (!isCurrent(attempt) || props.readOnly) { return false }
     await saveSystemSettings(payload, Object.fromEntries(items.map(item => [item.key, item.overrideValue ?? null])))
     applied = true
     if (!isCurrent(attempt) || !await readSettings(attempt, payload)) { return false }
@@ -222,8 +222,13 @@ async function saveSettings(): Promise<boolean> {
   finally { if (alive) { saving.value = false } }
 }
 
+function canClearOverride(item: SettingSchemaItem) {
+  return !controlsDisabled.value && item.effect !== 'RESTART_REQUIRED' && isOverridden(item)
+    && !changedItems.value.some(other => other.key !== item.key)
+}
+
 async function clearOverride(item: SettingSchemaItem) {
-  if (controlsDisabled.value || !schema.value.items.some(current => current.key === item.key)) { return }
+  if (!canClearOverride(item) || !schema.value.items.includes(item)) { return }
   const attempt = generation
   const key = item.key
   const original = item.overrideValue ?? null
@@ -234,13 +239,13 @@ async function clearOverride(item: SettingSchemaItem) {
   try {
     try {
       await actionDialog.confirm(
-        `将删除「${label}」的数据库覆盖，恢复配置默认值（${defaultLabel}）。重新读取会丢弃本页其他未保存修改。`,
+        `将删除「${label}」的数据库覆盖，恢复配置默认值（${defaultLabel}）。当前没有其他未保存修改，此项草稿将一并替换。`,
         '恢复配置默认',
         { type: 'warning', confirmButtonText: '确认恢复', cancelButtonText: '取消' },
       )
     }
     catch { return }
-    if (!isCurrent(attempt)) { return }
+    if (!isCurrent(attempt) || props.readOnly) { return }
     await deleteSetting(key, original)
     applied = true
     if (!isCurrent(attempt) || !await readSettings(attempt, { [key]: null })) { return }
@@ -319,7 +324,7 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
         </template>
       </div>
       <p class="runtime-note">
-        填入默认值仅修改草稿；单项“恢复配置默认”会删除数据库覆盖，并重新读取服务器配置。
+        填入默认值仅修改草稿。单项“恢复配置默认”会删除数据库覆盖并重新读取服务器配置。请先保存或撤销其他参数的修改。
       </p>
       <el-alert v-if="feedback" :title="feedback" type="warning" :closable="false" show-icon role="status" />
       <div v-if="loaded" class="runtime-filter">
@@ -367,7 +372,7 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
               <div class="runtime-input-line">
                 <el-switch v-if="item.type === 'boolean'" v-model="booleanValues[item.key]" :aria-label="item.label" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" />
                 <div v-else-if="isNumeric(item)" class="number-control">
-                  <el-input-number v-model="numberValues[item.key]" :aria-label="item.label" :min="item.min ?? undefined" :max="item.max ?? undefined" :step="item.type === 'decimal' ? 0.01 : 1" :precision="item.type === 'decimal' ? 2 : 0" :readonly="controlsDisabled" :disabled="item.effect === 'RESTART_REQUIRED'" controls-position="right" />
+                  <el-input-number v-model="numberValues[item.key]" :aria-label="item.label" :min="item.min ?? undefined" :max="item.max ?? undefined" :step="item.type === 'decimal' ? 0.01 : 1" :precision="item.type === 'decimal' ? 2 : 0" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" controls-position="right" />
                   <span v-if="item.unit" class="runtime-unit">{{ item.unit }}</span>
                 </div>
                 <el-select v-else-if="item.type === 'enum'" v-model="textValues[item.key]" :aria-label="item.label" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" class="runtime-text-control">
@@ -380,7 +385,7 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
                 <span v-if="rangeLabel(item)">{{ rangeLabel(item) }}</span>
                 <span v-if="itemChanged(item)">当前生效值 {{ savedMap[item.key] || '空' }}<template v-if="item.unit"> {{ item.unit }}</template></span>
               </div>
-              <el-button v-if="isOverridden(item)" link type="primary" size="small" class="reset-link" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" @click="clearOverride(item)">
+              <el-button v-if="isOverridden(item)" link type="primary" size="small" class="reset-link" :disabled="!canClearOverride(item)" @click="clearOverride(item)">
                 恢复配置默认
               </el-button>
             </div>

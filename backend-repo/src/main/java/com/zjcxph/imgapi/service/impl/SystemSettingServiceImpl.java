@@ -97,6 +97,10 @@ public class SystemSettingServiceImpl implements SystemSettingService {
             throw new BusinessException(409, "设置缺少原值，请刷新页面后重新核对");
         }
 
+        // 已有固定快照的外层事务在等到表锁之后仍可能看到旧值，不能用它判定原值一致。
+        if (systemSettingMapper.hasIncompatibleChangeIsolation()) {
+            throw new BusinessException(409, "无法在当前事务中核对系统设置，请使用 READ COMMITTED 事务重新提交");
+        }
         // 比较和写入共用一个短事务，包含尚未插入的键。普通读取不需等待。
         systemSettingMapper.lockForChange();
         Map<String, String> current = getAllSettings();

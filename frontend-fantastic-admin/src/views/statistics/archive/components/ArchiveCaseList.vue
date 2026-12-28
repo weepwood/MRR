@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveDepartmentTheme } from '@/utils/archive-department-theme'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { getSystemSettings } from '@/api/modules/settings'
 import { selectableArchiveCases } from '@/utils/archive-case-selection'
 import {
+  ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY,
   ARCHIVE_DEPARTMENT_THEME_SETTING_KEY,
   ARCHIVE_DEPARTMENT_THEME_UPDATED_EVENT,
   archiveDepartmentThemeCssVariables,
   loadArchiveDepartmentThemesFromLocal,
   normalizeArchiveDepartmentThemes,
+  parseArchiveDepartmentThemeJson,
   resolveArchiveDepartmentTheme,
   saveArchiveDepartmentThemesToLocal,
 } from '@/utils/archive-department-theme'
 import { formatMedicalRecordCode, normalizeMedicalRecordCode } from '@/utils/medical-record-code'
-import { hasKey } from '@/utils/object'
+import { hasPermission } from '@/utils/session'
 
 const props = defineProps<{
   cases: IdCardArchiveCase[]
@@ -31,7 +33,7 @@ const emit = defineEmits<{
 }>()
 
 const caseCountLabel = computed(() => `${props.cases.length} 条记录`)
-const departmentThemes = ref<ArchiveDepartmentTheme[]>(loadArchiveDepartmentThemesFromLocal())
+const departmentThemes = ref<ArchiveDepartmentTheme[]>([])
 
 function normalizeDate(value: unknown) {
   const text = String(value ?? '').trim()
@@ -60,30 +62,56 @@ function departmentStyle(department: string | undefined) {
   return archiveDepartmentThemeCssVariables(resolveArchiveDepartmentTheme(department, departmentThemes.value)) as Record<string, string>
 }
 
+const active = ref(false)
+const needsServerThemes = computed(() => active.value && !props.external && !!props.departmentColorsEnabled
+  && props.cases.length > 0 && hasPermission('system:read'))
+let generation = 0
+
 function handleDepartmentThemeUpdate(event: Event) {
+  generation++
   const detail = event instanceof CustomEvent ? event.detail : null
   departmentThemes.value = detail ? normalizeArchiveDepartmentThemes(detail) : loadArchiveDepartmentThemesFromLocal()
 }
 
-async function loadDepartmentThemes() {
+function handleStorage(event: StorageEvent) {
+  if (event.key === ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY || event.key === null) { handleDepartmentThemeUpdate(event) }
+}
+
+// 仅在需要显示关联病案配色时读取。新配色通知、切档清空或离页后不再发布迟到的结果。
+watch(needsServerThemes, async (enabled) => {
+  const attempt = ++generation
+  if (!enabled) { return }
   try {
     const response = await getSystemSettings()
-    const settings = response.data ?? {}
-    if (hasKey(settings, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY)) {
-      departmentThemes.value = normalizeArchiveDepartmentThemes(settings[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY])
+    if (attempt !== generation || !needsServerThemes.value) { return }
+    const value = response.data?.[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY]
+    if (value !== undefined) {
+      departmentThemes.value = parseArchiveDepartmentThemeJson(value)
       saveArchiveDepartmentThemesToLocal(departmentThemes.value)
     }
   }
   catch {
     // 服务端设置不可用时继续使用本地配色。
   }
-}
-
-onMounted(() => {
-  window.addEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATED_EVENT, handleDepartmentThemeUpdate)
-  void loadDepartmentThemes()
 })
-onBeforeUnmount(() => window.removeEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATED_EVENT, handleDepartmentThemeUpdate))
+
+function startObserving() {
+  if (active.value) { return }
+  departmentThemes.value = loadArchiveDepartmentThemesFromLocal()
+  window.addEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATED_EVENT, handleDepartmentThemeUpdate)
+  window.addEventListener('storage', handleStorage)
+  active.value = true
+}
+function stopObserving() {
+  active.value = false
+  generation++
+  window.removeEventListener(ARCHIVE_DEPARTMENT_THEME_UPDATED_EVENT, handleDepartmentThemeUpdate)
+  window.removeEventListener('storage', handleStorage)
+}
+onMounted(startObserving)
+onActivated(startObserving)
+onDeactivated(stopObserving)
+onBeforeUnmount(stopObserving)
 </script>
 
 <template>

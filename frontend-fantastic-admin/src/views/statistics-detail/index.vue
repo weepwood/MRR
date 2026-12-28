@@ -10,11 +10,12 @@ import {
   archiveDepartmentThemeCssVariables,
   loadArchiveDepartmentThemesFromLocal,
   normalizeArchiveDepartmentThemes,
+  parseArchiveDepartmentThemeJson,
   resolveArchiveDepartmentTheme,
   saveArchiveDepartmentThemesToLocal,
 } from '@/utils/archive-department-theme'
 import useAuth from '@/utils/composables/useAuth'
-import { hasKey } from '@/utils/object'
+import { hasPermission } from '@/utils/session'
 import ArchiveDetailContent from './ArchiveDetailContent.vue'
 
 defineOptions({ name: 'StatisticsDetailThemePage' })
@@ -61,11 +62,11 @@ async function loadDepartmentThemes() {
   const current = () => isCurrent() && requestId === generation
   let nextThemes = loadArchiveDepartmentThemesFromLocal()
   try {
-    const response = await getSystemSettings()
+    const response = hasPermission('system:read') ? await getSystemSettings() : undefined
     if (!current()) { return }
-    const settings = response.data ?? {}
-    if (hasKey(settings, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY)) {
-      nextThemes = normalizeArchiveDepartmentThemes(settings[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY])
+    const value = response?.data?.[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY]
+    if (value !== undefined) {
+      nextThemes = parseArchiveDepartmentThemeJson(value)
       departmentThemes = nextThemes
       saveArchiveDepartmentThemesToLocal(nextThemes)
       scheduleDepartmentThemeApply()

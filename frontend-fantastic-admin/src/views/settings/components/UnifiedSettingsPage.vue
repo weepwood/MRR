@@ -29,11 +29,14 @@ import SystemInfoSettings from './SystemInfoSettings.vue'
 defineOptions({ name: 'UnifiedSettingsPage' })
 
 interface DepartmentThemeSettingsRef {
+  busy: boolean
   saving: boolean
   isDirty: boolean
-  saveThemes: () => Promise<void>
+  canSave: boolean
+  needsReload: boolean
+  statusLabel: string
+  saveThemes: () => Promise<boolean>
   syncState: string
-  loaded: boolean
 }
 
 interface OcrClassificationSettingsRef {
@@ -266,9 +269,7 @@ async function handleDepartmentSave() {
   if (!panel) {
     return
   }
-  await panel.saveThemes()
-  await nextTick()
-  if (!panel.isDirty && panel.syncState === 'server') {
+  if (await panel.saveThemes() && panel === departmentThemeRef.value && !panel.isDirty) {
     showDepartmentSavedFeedback()
   }
 }
@@ -335,8 +336,7 @@ async function savePanelChanges(): Promise<boolean> {
     if (!await runtimeSettingsRef.value.saveSettings()) { return false }
   }
   if (activeSection.value === 'department' && departmentThemeRef.value?.isDirty) {
-    await departmentThemeRef.value.saveThemes()
-    if (departmentThemeRef.value?.isDirty || departmentThemeRef.value?.syncState !== 'server') { return false }
+    if (!await departmentThemeRef.value.saveThemes() || departmentThemeRef.value?.isDirty) { return false }
   }
   return true
 }
@@ -370,7 +370,10 @@ async function confirmLeavingUnsavedChanges(context: 'section' | 'page'): Promis
     : '离开本页后这些修改会丢失'
   const details = context === 'page' ? changedItems.value : undefined
   const includeSettings = context === 'page' && isDirty.value
-  const issue = includeSettings && (saveBlocked.value ? '当前无法保存，请核对服务器配置' : settingsValidationError(settings.value))
+  const departmentBlocked = activeSection.value === 'department' && departmentThemeRef.value?.isDirty && departmentThemeRef.value.needsReload
+  const issue = departmentBlocked
+    ? '请先核对服务器配色，或导出草稿后再离开'
+    : includeSettings && (saveBlocked.value ? '当前无法保存，请核对服务器配置' : settingsValidationError(settings.value))
   const message = `${unsavedSummary(context)}，${consequence}。`
   if (issue) {
     try {
@@ -411,7 +414,7 @@ async function confirmLeavingUnsavedChanges(context: 'section' | 'page'): Promis
 
 const navigationBusy = computed(() => sectionSwitching.value || actionPending.value || (loaded.value && loading.value)
   || archiveRef.value?.routing?.busy || ocrSettingsRef.value?.saving
-  || runtimeSettingsRef.value?.saving || departmentThemeRef.value?.saving)
+  || runtimeSettingsRef.value?.saving || departmentThemeRef.value?.busy)
 
 /**
  * 切换设置分类：服务器配置共用同一份表单状态，切换分类不会丢修改，因此只在
@@ -660,14 +663,14 @@ onUnmounted(() => {
             <div class="save-status" role="status" :class="{ unavailable: departmentThemeRef?.syncState !== 'server' }">
               <span class="status-dot" />
               <div>
-                <strong>{{ !departmentThemeRef?.loaded ? '正在读取科室配色' : departmentThemeRef?.isDirty ? '科室配色修改待保存' : departmentThemeRef?.syncState === 'server' ? '科室配色已与服务器同步' : departmentThemeRef?.syncState === 'save-failed' ? '服务器保存失败 · 已保留本地配色' : '当前仅为浏览器本地配色' }}</strong>
+                <strong>{{ departmentThemeRef?.statusLabel ?? '正在读取科室配色' }}</strong>
                 <small>{{ canManage ? '配色表全院共享，是否显示由本机阅读设置决定。' : '只读 · 无系统管理权限' }}</small>
               </div>
             </div>
             <el-button
               :type="departmentSavedRecently ? 'success' : 'primary'"
               :loading="departmentThemeRef?.saving"
-              :disabled="!canManage || !departmentThemeRef?.loaded || (!departmentThemeRef?.isDirty && departmentThemeRef?.syncState !== 'save-failed')"
+              :disabled="!canManage || !departmentThemeRef?.canSave"
               @click="handleDepartmentSave"
             >
               <FaIcon

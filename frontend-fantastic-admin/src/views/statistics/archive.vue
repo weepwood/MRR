@@ -140,12 +140,7 @@ function takePendingLocalPosition(): PendingLocalPosition | null {
 const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
 const recentExpanded = ref(!archiveLocalPreferences.value.archiveRecentCollapsed)
 watch(() => archiveLocalPreferences.value.archiveRecentCollapsed, (collapsed) => { recentExpanded.value = !collapsed })
-const viewMode = ref<ViewMode>(archiveLocalPreferences.value.archiveViewMode ?? archiveSettings.archiveDefaultView)
-let viewModeRevision = 0
-function selectViewMode(mode: ViewMode) {
-  viewModeRevision++
-  viewMode.value = mode
-}
+const viewMode = computed<ViewMode>(() => archiveLocalPreferences.value.archiveViewMode ?? archiveSettings.archiveDefaultView)
 const previewMode = ref<ArchivePreviewMode>(archiveLocalPreferences.value.archivePreviewMode ?? archiveSettings.archivePreviewMode)
 const typeDisplayMode = ref<ArchiveTypeDisplayMode>(archiveLocalPreferences.value.archiveTypeDisplayMode ?? 'double-column')
 const searchBarRef = ref<InstanceType<typeof ArchiveSearchBar>>()
@@ -287,7 +282,7 @@ const { selectionStorageKey, forgetSelection } = useArchiveSelectionStorage(
   loadedImageQuery,
   selectedIds,
   keyOf,
-  () => archiveSettings.archiveRememberSelection,
+  () => readingSource.value && showSelectionStatus.value ? archiveSettings.archiveRememberSelection : undefined,
 )
 
 function sanitizeParam(val: unknown): string {
@@ -296,11 +291,8 @@ function sanitizeParam(val: unknown): string {
   return text.startsWith(':') ? '' : text
 }
 
-function applyArchiveSettings(settings: EffectiveSystemSettings, applyDefaultView = true) {
+function applyArchiveSettings(settings: EffectiveSystemSettings) {
   Object.assign(archiveSettings, settings)
-  if (applyDefaultView) {
-    viewMode.value = archiveLocalPreferences.value.archiveViewMode ?? settings.archiveDefaultView
-  }
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
@@ -313,14 +305,12 @@ function updateArchiveLocalPreferences(preferences: ArchiveLocalPreferences) {
 }
 
 function changeViewMode(mode: ViewMode) {
-  selectViewMode(mode)
   updateArchiveLocalPreferences({ archiveViewMode: mode })
 }
 
 function resetArchiveLocalPreferences() {
   clearArchiveLocalPreferences()
   archiveLocalPreferences.value = {}
-  selectViewMode(archiveSettings.archiveDefaultView)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
@@ -334,7 +324,6 @@ function resetArchiveCategory(tab: ReadingSettingsTab) {
   }
   const next = { ...archiveLocalPreferences.value }
   for (const key of keys[tab] ?? []) { delete next[key] }
-  if (tab === 'display') { selectViewMode(archiveSettings.archiveDefaultView) }
   archiveLocalPreferences.value = next
   writeArchiveLocalPreferences(next)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
@@ -365,25 +354,22 @@ function followReadingDefaults() {
   readerBehavior.follow('autoLong')
   archiveLocalPreferences.value = next
   writeArchiveLocalPreferences(next)
-  viewModeRevision = 0
-  viewMode.value = archiveSettings.archiveDefaultView
   previewMode.value = archiveSettings.archivePreviewMode
 }
 
 async function loadArchiveSettings() {
-  const revision = viewModeRevision
   const epoch = userStore.sessionEpoch
   const { settings, source } = await loadArchiveDefaults(hasPermission('system:read'))
   if (epoch !== userStore.sessionEpoch) { return }
   readingSource.value = source
-  applyArchiveSettings(settings, revision === viewModeRevision)
+  applyArchiveSettings(settings)
 }
 
 function handleRuntimeSettingsUpdated(event: Event) {
   const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
   if (settings) {
     readingSource.value = 'server'
-    applyArchiveSettings(settings, viewModeRevision === 0)
+    applyArchiveSettings(settings)
   }
 }
 
@@ -618,7 +604,6 @@ async function handleSearch() {
 
 async function handleRefresh() {
   forgetSelection()
-  selectedIds.value = new Set()
   await syncSearchFromRoute(true)
 }
 
@@ -1160,6 +1145,24 @@ function onKeydown(e: KeyboardEvent) {
     selectImage(filteredImages.value.length - 1)
   }
 }
+
+// 分类保存期间可能已经翻页或切换分类。只处理同档保存成功的等长替换。
+watch(images, (next, previous) => {
+  const type = selectedType.value
+  if (!savingType.value || type === 'all' || !previous.length || next.length !== previous.length) { return }
+  const index = selectedImageIndex.value
+  const current = previous.filter(item => Number(item.btype) === type)[index]
+  if (!current) { return }
+  if (!filteredImages.value.length) {
+    selectedType.value = 'all'
+    selectedImageIndex.value = previous.indexOf(current)
+  }
+  else {
+    const retained = filteredImages.value.indexOf(current)
+    selectedImageIndex.value = retained >= 0 ? retained : Math.min(index, filteredImages.value.length - 1)
+  }
+  if (type !== selectedType.value || index !== selectedImageIndex.value) { syncPositionToRoute() }
+}, { flush: 'sync' })
 
 watch(filteredImages, () => {
   selectionAnchor = null

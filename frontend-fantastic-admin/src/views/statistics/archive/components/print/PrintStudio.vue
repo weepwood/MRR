@@ -3,7 +3,7 @@ import type { PrintPreparation } from '../../composables/useArchivePrint'
 import type { GalleryImage } from '../../types'
 import type { InitialPrintLayout, PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
-import { useIntersectionObserver, useRefHistory } from '@vueuse/core'
+import { useEventListener, useIntersectionObserver, useRefHistory } from '@vueuse/core'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CircleAlert, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw, toRef, watch } from 'vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
@@ -14,7 +14,7 @@ import { getTypeLabel } from '../../constants'
 import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages, PRINT_PAPERS } from '../../utils/print-document'
 import { defaultEnhancement, enhancementActive } from '../../utils/print-enhancement'
 import { prepareEnhancedPlan, supportsDirectPdf } from '../../utils/print-output'
-import { capturePrintLayout, MAX_PRINT_PRESETS, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
+import { capturePrintLayout, LEGACY_PRINT_PRESET_KEY, MAX_PRINT_PRESETS, PRINT_PRESETS_KEY, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
 import { marginPresetValue, movePrintItem, PRINT_MARGIN_PRESETS, resolvePrintFilename } from '../../utils/print-ui'
 import ParameterControl from '../ParameterControl.vue'
 import PrintImageCompare from './PrintImageCompare.vue'
@@ -111,13 +111,6 @@ const deletePending = ref(false)
 const presetStatus = ref('')
 const presetError = ref(false)
 const presetsAvailable = ref(true)
-try {
-  presets.value = readPrintPresets(localStorage)
-}
-catch {
-  presetsAvailable.value = false
-  presetStatus.value = '无法读取打印预设，原有数据未修改'
-}
 function presetCommand(command: string) {
   if (props.printing) { return }
   if (command === 'save') { presetEditing.value = !presetEditing.value; deletePending.value = false }
@@ -128,18 +121,59 @@ function presetMessage(message: string, error = false) {
   presetStatus.value = message
   presetError.value = error
 }
-function commitPresets(next: PrintPreset[]) {
-  // Do not mutate the visible list if storage rejects the operation.
+// 刷新已落盘的列表，保留预览中的排版。选中项在其他窗口被改动时禁止用旧参数覆盖。
+function refreshPresets() {
+  const name = activePreset.value
+  const expected = presets.value.find(item => item.name === name)
+  try {
+    presets.value = readPrintPresets(localStorage)
+    if (!presetsAvailable.value) { presetMessage('') }
+    presetsAvailable.value = true
+  }
+  catch {
+    presetsAvailable.value = false
+    presetMessage('无法读取打印预设，原有数据未修改', true)
+    return false
+  }
+  const actual = presets.value.find(item => item.name === name)
+  if (name && (!actual || JSON.stringify(expected?.layout) !== JSON.stringify(actual.layout))) {
+    activePreset.value = ''
+    deletePending.value = false
+    presetMessage('预设已在其他页面更改，请重新选择或使用新名称', true)
+    return false
+  }
+  return true
+}
+refreshPresets()
+useEventListener(window, 'storage', (event) => {
+  if (!event.key || event.key.startsWith(PRINT_PRESETS_KEY) || event.key.startsWith(LEGACY_PRINT_PRESET_KEY)) {
+    refreshPresets()
+  }
+})
+
+function commitPreset(name: string, action: 'create' | 'update' | 'delete') {
+  if (!name || !refreshPresets()) { return false }
+  const next = presets.value.slice()
+  const index = next.findIndex(item => item.name === name)
+  if (action === 'create' && index >= 0) {
+    presetMessage('名称已存在，请使用其他名称或更新已有预设', true)
+    return false
+  }
+  if (action !== 'create' && index < 0) { return false }
+  if (action === 'delete') { next.splice(index, 1) }
+  else {
+    const preset = { name, layout: capturePrintLayout(settings) }
+    if (action === 'create') { next.push(preset) }
+    else { next[index] = preset }
+  }
   presets.value = writePrintPresets(localStorage, next)
+  return true
 }
 function savePreset() {
   try {
     const name = validatePresetName(presetName.value)
-    if (presets.value.some(item => item.name === name)) {
-      throw new Error('名称已存在，请使用其他名称或更新已有预设')
-    }
     createPrintPlan(items.value, settings)
-    commitPresets([...presets.value, { name, layout: capturePrintLayout(settings) }])
+    if (!commitPreset(name, 'create')) { return }
     activePreset.value = name
     presetEditing.value = false
     presetName.value = ''
@@ -165,14 +199,14 @@ function restorePreset(name: string) {
 function updatePreset() {
   try {
     createPrintPlan(items.value, settings)
-    commitPresets(presets.value.map(item => item.name === activePreset.value ? { name: item.name, layout: capturePrintLayout(settings) } : item))
+    if (!commitPreset(activePreset.value, 'update')) { return }
     presetMessage('已更新当前预设')
   }
   catch { presetMessage('无法更新预设，请检查打印参数或本地存储', true) }
 }
 function deletePreset() {
   try {
-    commitPresets(presets.value.filter(item => item.name !== activePreset.value))
+    if (!commitPreset(activePreset.value, 'delete')) { return }
     activePreset.value = ''
     deletePending.value = false
     presetMessage('已删除预设，当前打印参数不变')

@@ -170,7 +170,8 @@ export function buildPrintDocument(plan: PrintPlan, previewIndex?: number) {
     .print-page { position:relative; width:${width}mm; height:${height - 0.6}mm; padding:${s.margins.top}mm ${s.margins.right}mm ${s.margins.bottom}mm ${s.margins.left}mm; overflow:hidden; break-after:page; page-break-after:always; break-inside: avoid; page-break-inside:avoid; }
     .print-page:last-child { break-after:auto; page-break-after:auto; }
     header,footer { height:7mm; font-size:9pt; display:flex; align-items:center; overflow:hidden; white-space:nowrap; }
-    footer { justify-content:space-between; gap:3mm; }
+    footer > :first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    footer > :last-child:not(:empty) { flex:0 0 20mm; text-align:right; }
     .print-grid { display:grid; grid-template-columns:repeat(${plan.columns},${cellWidth}mm); grid-template-rows:repeat(${plan.rows},${cellHeight}mm); gap:${plan.gap}mm; }
     .print-cell { width:${cellWidth}mm; height:${cellHeight}mm; overflow:hidden; }
     .print-image-box { position:relative; width:${cellWidth}mm; height:${imageBoxHeight}mm; border:${borderWidth}mm solid #111827; overflow:hidden; }

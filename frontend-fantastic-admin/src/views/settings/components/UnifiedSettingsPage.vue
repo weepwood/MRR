@@ -6,6 +6,7 @@ import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
+import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
 import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import AppConfigPanel from '@/features/settings/AppConfigPanel.vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
@@ -54,6 +55,7 @@ interface AppConfigPanelRef {
   openGroup: (group: string) => void
 }
 
+const archiveRef = ref<InstanceType<typeof ArchiveSettings>>()
 const departmentThemeRef = ref<DepartmentThemeSettingsRef>()
 const ocrSettingsRef = ref<OcrClassificationSettingsRef>()
 const runtimeSettingsRef = ref<RuntimeSettingsRef>()
@@ -94,6 +96,16 @@ const {
   actionPending,
   settings,
   changedKeys,
+  changedItems,
+  canManage,
+  saveBlocked,
+  needsCheck,
+  conflicts,
+  resolveConflict,
+  checkLatest,
+  groupDirty,
+  storedCount,
+  groupKeys,
   isDirty,
   isServerSettingSection,
   selectSection,
@@ -110,10 +122,21 @@ const navGroups = [
   { title: '个性化', keys: ['appearance'] },
 ].map(group => ({ title: group.title, items: settingsNavItems.filter(item => group.keys.includes(item.key)) }))
 
+const scopeHints: Partial<Record<SettingsSection, string>> = {
+  'system': '登录页和工作区下次读取时使用新的系统标识。',
+  'login-support': '登录页下次加载时更新。对外显示联系方式还需开启公开展示。',
+  'documentation': '帮助中心下次读取时更新。留空表示未配置。',
+  'archive': '阅读默认值可被本机偏好覆盖。目录路由单独保存。',
+  'security': '全院策略，具体操作仍按账号权限校验。',
+  'developer': '影响后续请求，仍受部署配置和来源限制。',
+}
 const serverSaveStatus = computed(() => {
   if (loading.value) { return '正在读取服务器配置' }
   if (saving.value) { return '正在保存设置' }
   if (!loaded.value) { return '尚未取得服务器配置' }
+  if (needsCheck.value) { return '保存结果待核实' }
+  if (conflicts.value.length) { return '存在冲突，尚未保存' }
+  if (!canManage.value) { return '只读 · 无系统管理权限' }
   if (loadError.value) { return isDirty.value ? '读取失败 · 修改尚未保存' : '读取失败 · 保留上次配置' }
   return isDirty.value ? '有未保存的修改' : '已与服务器同步'
 })
@@ -222,7 +245,7 @@ function showRuntimeSavedFeedback() {
 
 async function handleServerSave() {
   clearSavedFeedback()
-  if (await handleSave()) {
+  if (await handleSave() && !isDirty.value) {
     showSavedFeedback()
   }
 }
@@ -264,6 +287,7 @@ async function handleRuntimeSave() {
 
 /** 当前分类自管保存的配置面板是否有未保存修改（服务器配置区由 isDirty 统一判断）。 */
 function activePanelDirty(): boolean {
+  if (activeSection.value === 'archive') { return Boolean(archiveRef.value?.routing?.isDirty) }
   if (activeSection.value === 'ocr') { return Boolean(ocrSettingsRef.value?.isDirty) }
   if (activeSection.value === 'runtime') { return Boolean(runtimeSettingsRef.value?.isDirty) }
   if (activeSection.value === 'department') { return Boolean(departmentThemeRef.value?.isDirty) }
@@ -289,6 +313,11 @@ function unsavedSummary(context: 'section' | 'page'): string {
 }
 
 async function savePanelChanges(): Promise<boolean> {
+  const routing = archiveRef.value?.routing
+  if (activeSection.value === 'archive' && routing?.isDirty) {
+    await routing.save()
+    if (routing.isDirty) { return false }
+  }
   if (activeSection.value === 'ocr' && ocrSettingsRef.value?.isDirty) {
     if (!await ocrSettingsRef.value.saveSettings()) { return false }
   }
@@ -297,7 +326,7 @@ async function savePanelChanges(): Promise<boolean> {
   }
   if (activeSection.value === 'department' && departmentThemeRef.value?.isDirty) {
     await departmentThemeRef.value.saveThemes()
-    if (departmentThemeRef.value?.isDirty) { return false }
+    if (departmentThemeRef.value?.isDirty || departmentThemeRef.value?.syncState !== 'server') { return false }
   }
   return true
 }
@@ -305,7 +334,7 @@ async function savePanelChanges(): Promise<boolean> {
 async function saveUnsavedChanges(context: 'section' | 'page'): Promise<boolean> {
   // 切换分类时服务器配置区的修改会保留，不顺手写库：这条路径没有经过变更清单确认。
   // 用户已在离开提示里确认过保存意图，页面级保存也不再重复列出清单。
-  if (context === 'page' && isDirty.value && !await handleSave({ confirmChanges: false })) {
+  if (context === 'page' && isDirty.value && (!await handleSave({ confirmChanges: false }) || isDirty.value)) {
     return false
   }
   return savePanelChanges()
@@ -335,6 +364,7 @@ async function confirmLeavingUnsavedChanges(context: 'section' | 'page'): Promis
     {
       type: 'warning',
       confirmButtonText: context === 'section' ? '保存并继续' : '保存并离开',
+      details: context === 'page' ? changedItems.value : undefined,
       extraButtonText: '放弃修改',
       cancelButtonText: '取消',
     },
@@ -352,7 +382,7 @@ async function confirmLeavingUnsavedChanges(context: 'section' | 'page'): Promis
  * 当前分类由面板自管保存且存在未保存修改时提示，避免每次换分类都弹窗。
  */
 async function requestSection(section: SettingsSection) {
-  if (section === activeSection.value || sectionSwitching.value) { return }
+  if (section === activeSection.value || sectionSwitching.value || actionPending.value || archiveRef.value?.routing?.busy) { return }
   sectionSwitching.value = true
   try {
     if (activePanelDirty() && !await confirmLeavingUnsavedChanges('section')) { return }
@@ -391,7 +421,7 @@ function handleNavKey(event: KeyboardEvent) {
 onBeforeRouteLeave(async (to) => {
   // 会话失效后跳登录页时不拦截：此时保存请求大概率会 401，拦下来只会卡住跳转。
   if (to.name === 'login' || to.path.startsWith('/login')) { return true }
-  if (actionPending.value) { return false }
+  if (actionPending.value || archiveRef.value?.routing?.busy) { return false }
   if (!hasUnsavedChanges.value) { return true }
   return confirmLeavingUnsavedChanges('page')
 })
@@ -510,13 +540,13 @@ onUnmounted(() => {
               <el-button :disabled="loading || saving" @click="handleReload">
                 <FaIcon name="i-lucide:refresh-cw" class="mrr-icon-interactive" />重新加载
               </el-button>
-              <el-button :disabled="loading || saving || !loaded" @click="handleReset">
+              <el-button :disabled="loading || actionPending || !loaded || saveBlocked" title="仅恢复当前分区的默认值" @click="handleReset()">
                 <FaIcon name="i-lucide:rotate-cw" class="mrr-icon-interactive" />恢复默认
               </el-button>
               <el-button
                 :type="savedRecently ? 'success' : 'primary'"
                 :loading="saving"
-                :disabled="loading || saving || !loaded || !isDirty"
+                :disabled="loading || actionPending || !loaded || saveBlocked || !isDirty"
                 @click="handleServerSave"
               >
                 <FaIcon
@@ -533,13 +563,13 @@ onUnmounted(() => {
               <span class="status-dot" />
               <div>
                 <strong>{{ ocrSettingsRef?.loading ? '正在读取 OCR 配置' : !ocrSettingsRef?.loaded ? 'OCR 配置尚未读取' : ocrSettingsRef?.loadError ? 'OCR 配置读取失败 · 保留上次配置' : ocrSettingsRef?.isDirty ? 'OCR 配置修改待保存' : 'OCR 配置已同步' }}</strong>
-                <small>保存后写入系统数据库，并由后端再次校验安全阈值。</small>
+                <small>{{ canManage ? '影响后续识别任务。字典与分类规则单独管理。' : '系统配置只读。字典与分类规则按独立权限管理。' }}</small>
               </div>
             </div>
             <el-button
               :type="ocrSavedRecently ? 'success' : 'primary'"
               :loading="ocrSettingsRef?.saving"
-              :disabled="!ocrSettingsRef?.isDirty"
+              :disabled="!canManage || !ocrSettingsRef?.isDirty"
               @click="handleOcrSave"
             >
               <FaIcon
@@ -556,13 +586,13 @@ onUnmounted(() => {
               <span class="status-dot" />
               <div>
                 <strong>{{ runtimeSettingsRef?.statusLabel || '运行参数尚未读取' }}</strong>
-                <small>可在线修改的参数保存并核对后生效。</small>
+                <small>{{ canManage ? '可在线修改的参数保存并核对后生效。' : '只读 · 无系统管理权限' }}</small>
               </div>
             </div>
             <el-button
               :type="runtimeSavedRecently ? 'success' : 'primary'"
               :loading="runtimeSettingsRef?.saving"
-              :disabled="!runtimeSettingsRef?.canSave"
+              :disabled="!canManage || !runtimeSettingsRef?.canSave"
               @click="handleRuntimeSave"
             >
               <FaIcon
@@ -579,13 +609,13 @@ onUnmounted(() => {
               <span class="status-dot" />
               <div>
                 <strong>{{ !departmentThemeRef?.loaded ? '正在读取科室配色' : departmentThemeRef?.isDirty ? '科室配色修改待保存' : departmentThemeRef?.syncState === 'server' ? '科室配色已与服务器同步' : departmentThemeRef?.syncState === 'save-failed' ? '服务器保存失败 · 已保留本地配色' : '当前仅为浏览器本地配色' }}</strong>
-                <small>保存后立即应用到档案袋。</small>
+                <small>{{ canManage ? '配色表全院共享，是否显示由本机阅读设置决定。' : '只读 · 无系统管理权限' }}</small>
               </div>
             </div>
             <el-button
               :type="departmentSavedRecently ? 'success' : 'primary'"
               :loading="departmentThemeRef?.saving"
-              :disabled="!departmentThemeRef?.loaded || (!departmentThemeRef?.isDirty && departmentThemeRef?.syncState !== 'save-failed')"
+              :disabled="!canManage || !departmentThemeRef?.loaded || (!departmentThemeRef?.isDirty && departmentThemeRef?.syncState !== 'save-failed')"
               @click="handleDepartmentSave"
             >
               <FaIcon
@@ -633,18 +663,71 @@ onUnmounted(() => {
               @retry="handleReload"
             />
             <el-alert v-if="loaded && loadError" type="warning" :closable="false" show-icon title="重新读取失败，当前保留上次读取的配置及本地修改。" />
-            <el-form v-if="loaded" :model="settings" label-position="top" :disabled="loading || saving">
+            <div v-if="loaded" class="scope-summary">
+              <div>
+                <strong>{{ storedCount ? `全院设置 · 本组 ${storedCount} / ${groupKeys.length} 项已配置` : '全院默认 · 本组沿用内置值' }}</strong>
+                <span>{{ scopeHints[activeSection] }}<template v-if="canManage"> 恢复默认仅影响本组草稿。</template></span>
+              </div>
+              <div v-if="canManage && !saveBlocked" class="scope-actions">
+                <el-button v-if="groupDirty" link type="primary" :disabled="loading || actionPending || saveBlocked" @click="handleReset('discard')">
+                  放弃本组修改
+                </el-button>
+                <MrrCommandMenu :disabled="loading || actionPending || saveBlocked" @command="handleReset('all')">
+                  <el-button text size="small" :disabled="loading || actionPending || saveBlocked" aria-label="更多恢复选项">
+                    <FaIcon name="i-lucide:ellipsis" />
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="all">
+                        恢复六个普通分区的默认值
+                      </el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </MrrCommandMenu>
+              </div>
+            </div>
+            <div v-if="needsCheck" class="setting-group verification-note" role="alert">
+              <span>保存结果待核实，草稿已保留。请先核对服务器当前值。</span>
+              <el-button :disabled="loading || actionPending" @click="checkLatest">
+                核对最新值
+              </el-button>
+            </div>
+            <section v-if="conflicts.length" class="setting-group conflicts" aria-label="核对设置冲突">
+              <h3 role="alert">
+                其他管理员已修改以下设置，请逐项选择。保留草稿后仍需保存。
+              </h3>
+              <div v-for="item in conflicts" :key="item.key" class="conflict-row">
+                <strong>{{ item.label }}</strong>
+                <dl>
+                  <dt>打开时</dt>
+                  <dd>{{ item.before || '空' }}</dd>
+                  <dt>服务器</dt>
+                  <dd>{{ item.server || '空' }}</dd>
+                  <dt>我的草稿</dt>
+                  <dd>{{ item.mine || '空' }}</dd>
+                </dl>
+                <div class="scope-actions">
+                  <el-button size="small" @click="resolveConflict(item.key, true)">
+                    采用服务器值
+                  </el-button>
+                  <el-button size="small" type="primary" @click="resolveConflict(item.key, false)">
+                    保留我的草稿
+                  </el-button>
+                </div>
+              </div>
+            </section>
+            <el-form v-if="loaded" :model="settings" label-position="top" :disabled="loading || actionPending || saveBlocked">
               <SystemInfoSettings v-if="activeSection === 'system'" v-model="settings" />
               <LoginSupportSettings v-else-if="activeSection === 'login-support'" v-model="settings" />
               <DocumentationSettings v-else-if="activeSection === 'documentation'" v-model="settings" />
-              <ArchiveSettings v-else-if="activeSection === 'archive'" v-model="settings" />
+              <ArchiveSettings v-else-if="activeSection === 'archive'" ref="archiveRef" v-model="settings" />
               <SecuritySettings v-else-if="activeSection === 'security'" v-model="settings" />
               <DeveloperSettings v-else v-model="settings" />
             </el-form>
           </div>
-          <OcrClassificationSettings v-else-if="activeSection === 'ocr'" ref="ocrSettingsRef" />
-          <RuntimeSettings v-else-if="activeSection === 'runtime'" ref="runtimeSettingsRef" />
-          <DepartmentThemeSettings v-else-if="activeSection === 'department'" ref="departmentThemeRef" />
+          <OcrClassificationSettings v-else-if="activeSection === 'ocr'" ref="ocrSettingsRef" :read-only="!canManage" />
+          <RuntimeSettings v-else-if="activeSection === 'runtime'" ref="runtimeSettingsRef" :read-only="!canManage" />
+          <DepartmentThemeSettings v-else-if="activeSection === 'department'" ref="departmentThemeRef" :read-only="!canManage" />
           <ExternalLinksSettings v-else-if="activeSection === 'external-links'" ref="externalLinksRef" />
           <AppConfigPanel v-else ref="appConfigRef" :command-target="appearanceCommandTarget" />
         </div>

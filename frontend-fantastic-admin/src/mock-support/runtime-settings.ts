@@ -70,7 +70,7 @@ export function runtimeSchema(overrides: Record<string, string>) {
     groups: [{ key: 'security', label: '安全策略（演示）' }, { key: 'ops', label: '运维（演示）' }, { key: 'archive', label: '档案浏览（演示）' }],
     items: items.map(item => ({
       ...item,
-      overrideValue: overrides[item.key] || null,
+      overrideValue: overrides[item.key] ?? null,
       effectiveValue: overrides[item.key] || item.defaultValue,
     })),
   }

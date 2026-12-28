@@ -12,6 +12,10 @@ import java.util.List;
 @Mapper
 public interface SystemSettingMapper {
 
+    // 与 INSERT/UPDATE/DELETE 互斥，但不阻塞普通 SELECT。缺失的键无法用行锁保护。
+    @Update("LOCK TABLE mr_system_settings IN SHARE ROW EXCLUSIVE MODE")
+    void lockForChange();
+
     @Select("SELECT * FROM mr_system_settings ORDER BY setting_key")
     List<SystemSetting> findAll();
 

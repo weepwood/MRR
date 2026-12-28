@@ -7,6 +7,7 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { DIRECTORY_ROUTING_KEY } from './image-directory-routing'
 
+const props = defineProps<{ readOnly?: boolean }>()
 const schema = ref<SettingSchema>({ groups: [], items: [] })
 const booleanValues = reactive<Record<string, boolean>>({})
 const numberValues = reactive<Record<string, number>>({})
@@ -26,7 +27,7 @@ const filterOptions = [{ label: '全部', value: 'all' }, { label: '数据库覆
 let alive = true
 let generation = 0
 const isCurrent = (attempt: number) => alive && active.value && generation === attempt
-const controlsDisabled = computed(() => !active.value || loading.value || saving.value || !loaded.value || needsReload.value)
+const controlsDisabled = computed(() => props.readOnly || !active.value || loading.value || saving.value || !loaded.value || needsReload.value)
 
 function isNumeric(item: SettingSchemaItem) {
   return item.type === 'integer' || item.type === 'decimal'
@@ -202,7 +203,7 @@ async function saveSettings(): Promise<boolean> {
       catch { return false }
     }
     if (!isCurrent(attempt)) { return false }
-    await saveSystemSettings(payload)
+    await saveSystemSettings(payload, Object.fromEntries(items.map(item => [item.key, item.overrideValue ?? null])))
     applied = true
     if (!isCurrent(attempt) || !await readSettings(attempt, payload)) { return false }
     ElMessage.success('运行参数已保存并核对最新配置')
@@ -225,6 +226,7 @@ async function clearOverride(item: SettingSchemaItem) {
   if (controlsDisabled.value || !schema.value.items.some(current => current.key === item.key)) { return }
   const attempt = generation
   const key = item.key
+  const original = item.overrideValue ?? null
   const label = item.label
   const defaultLabel = defaultValueLabel(item)
   let applied = false
@@ -239,7 +241,7 @@ async function clearOverride(item: SettingSchemaItem) {
     }
     catch { return }
     if (!isCurrent(attempt)) { return }
-    await deleteSetting(key)
+    await deleteSetting(key, original)
     applied = true
     if (!isCurrent(attempt) || !await readSettings(attempt, { [key]: null })) { return }
     ElMessage.success(`${label} 已恢复并核对最新配置`)

@@ -20,6 +20,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -72,6 +74,38 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     public String getSetting(String key) {
         SystemSetting setting = systemSettingMapper.findByKey(key);
         return setting != null ? setting.getSettingValue() : null;
+    }
+
+    private static final List<Set<String>> RELATED_KEYS = List.of(
+            Set.of("systemAdminContactEnabled", "systemAdminPublicVisible", "systemAdminPhone", "systemAdminEmail"),
+            Set.of(DeveloperModeService.SETTING_KEY, DeveloperModeService.ALLOWED_SOURCES_SETTING_KEY,
+                    DeveloperApiAccessService.SETTING_KEY),
+            Set.of(OCR_ENABLED, OCR_PROFILE));
+
+    @Override
+    @Transactional
+    public void changeIfUnchanged(Map<String, String> changes, String deleteKey, Map<String, String> expected) {
+        if ((deleteKey == null) == changes.isEmpty()) {
+            throw new BusinessException(400, "请指定一组修改或一个待恢复的设置");
+        }
+        Set<String> keys = deleteKey == null ? changes.keySet() : Set.of(deleteKey);
+        if (!expected.keySet().containsAll(keys) || RELATED_KEYS.stream()
+                .anyMatch(group -> group.stream().anyMatch(keys::contains) && !expected.keySet().containsAll(group))) {
+            throw new BusinessException(409, "设置缺少原值，请刷新页面后重新核对");
+        }
+
+        // 比较和写入共用一个短事务，包含尚未插入的键。普通读取不需等待。
+        systemSettingMapper.lockForChange();
+        Map<String, String> current = getAllSettings();
+        if (expected.entrySet().stream().anyMatch(entry ->
+                !Objects.equals(current.get(entry.getKey()), entry.getValue()))) {
+            throw new BusinessException(409, "设置已被其他人修改，请核对最新值后再保存");
+        }
+        if (deleteKey == null) {
+            saveSettings(changes, null);
+        } else {
+            deleteSetting(deleteKey);
+        }
     }
 
     @Override

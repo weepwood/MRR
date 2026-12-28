@@ -11,7 +11,7 @@ import type { ViewMode } from '../types'
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ReadingSettingsTab, ToolbarAppearance } from '../utils/reader-settings'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
-import type { ArchivePreviewMode } from '@/utils/system-settings'
+import type { ArchivePreviewMode, SettingsSource } from '@/utils/system-settings'
 import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
@@ -22,6 +22,8 @@ import { normalizeToolbarItems } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 
 const props = defineProps<{
+  readingSource?: SettingsSource
+  overriddenFields?: string
   viewMode: ViewMode
   previewMode: ArchivePreviewMode
   typeDisplayMode: ArchiveTypeDisplayMode
@@ -42,6 +44,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'followDefaults': []
   'update:viewMode': [mode: ViewMode]
   'update:previewMode': [mode: ArchivePreviewMode]
   'update:typeDisplayMode': [mode: ArchiveTypeDisplayMode]
@@ -207,6 +210,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
     <section class="archive-more-settings" aria-label="本地显示设置">
       <div ref="content" class="settings-content">
         <div v-if="!detail" class="settings-overview">
+          <div class="reading-source">
+            <span>阅读默认值 · {{ props.readingSource === 'server' ? '全院设置' : props.readingSource === 'local' ? '暂用本机缓存' : props.readingSource === 'default' ? '内置默认' : '读取中' }}
+              <template v-if="props.overriddenFields"> · 已在本机调整{{ props.overriddenFields }}</template>
+            </span>
+            <el-button v-if="props.overriddenFields" :disabled="!props.readingSource" link type="primary" size="small" @click="emit('followDefaults')">
+              跟随默认值
+            </el-button>
+          </div>
           <section class="settings-category" aria-label="布局与显示">
             <header class="settings-category-header">
               <LayoutPanelLeft :size="17" aria-hidden="true" />
@@ -379,15 +390,15 @@ const mouseGestures: { keys: string[], label: string }[] = [
                   </el-radio-group>
                 </div>
 
-                <!-- 适应方向只作用于单页预览；滚动模式按容器最大宽度等比显示，没有方向可调 -->
+                <!-- 单页适应窗口时保留原有存储值，只调整显示文案 -->
                 <div v-if="props.previewMode === 'single'" class="settings-row">
-                  <span>适应方向</span>
-                  <el-radio-group class="reader-settings-radio" :model-value="props.fitMode" aria-label="适应方向" @update:model-value="emit('update:fitMode', $event as ArchiveFitMode)">
+                  <span>单页小图缩放</span>
+                  <el-radio-group class="reader-settings-radio" :model-value="props.fitMode" aria-label="单页小图缩放" @update:model-value="emit('update:fitMode', $event as ArchiveFitMode)">
                     <el-radio value="height">
-                      高度
+                      不放大小图
                     </el-radio>
                     <el-radio value="width">
-                      宽度
+                      允许放大
                     </el-radio>
                   </el-radio-group>
                 </div>
@@ -620,6 +631,16 @@ const mouseGestures: { keys: string[], label: string }[] = [
   display: grid;
   gap: 18px;
   align-content: start;
+}
+
+.reading-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mrr-space-2);
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--mrr-font-size-xs);
+  color: var(--mrr-muted-foreground);
 }
 
 .settings-category {

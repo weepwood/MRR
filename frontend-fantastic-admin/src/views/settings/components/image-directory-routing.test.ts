@@ -71,7 +71,7 @@ describe('目录路由编辑', () => {
     expect(confirm).toHaveBeenCalledTimes(1)
     resolve()
     await saving
-    expect(api.setSetting).toHaveBeenCalledExactlyOnceWith(DIRECTORY_ROUTING_KEY, '[]')
+    expect(api.setSetting).toHaveBeenCalledExactlyOnceWith(DIRECTORY_ROUTING_KEY, '[]', null)
     expect(api.saveSystemSettings).not.toHaveBeenCalled()
     expect(vm.rules).toEqual([])
   })
@@ -115,7 +115,7 @@ describe('目录路由编辑', () => {
     await vm.load()
     expect(vm.canRestore).toBe(true)
     await vm.save(true)
-    expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith(DIRECTORY_ROUTING_KEY)
+    expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith(DIRECTORY_ROUTING_KEY, 'broken')
     expect(vm.rules).toEqual(builtIn)
     expect(vm.needsReload).toBe(false)
   })

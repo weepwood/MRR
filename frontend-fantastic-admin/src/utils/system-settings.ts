@@ -1,5 +1,6 @@
 import type { LoginBranding } from '@/utils/login-branding'
 import { defaultLoginBranding } from '@/utils/login-branding'
+import { hasKey } from '@/utils/object'
 
 export const SYSTEM_SETTINGS_STORAGE_KEY = 'MRR-ADMIN:system-settings'
 export const SYSTEM_SETTINGS_UPDATED_EVENT = 'mrr:system-settings-updated'
@@ -246,10 +247,12 @@ function publishSystemSettings(settings: EffectiveSystemSettings): void {
  * 已被更新操作取代的读取仅返回最新回退值，serverReachable=false，不能作为可保存基线。
  * `serverReachable` 为 true 而 `source` 不是 server，表示服务器可达但还没有任何设置（全新部署）。
  */
-export async function loadEffectiveSystemSettings(): Promise<{
+export async function loadEffectiveSystemSettings(afterWrite = false): Promise<{
   settings: EffectiveSystemSettings
   source: SettingsSource
   serverReachable: boolean
+  /** 仅用于比对，禁止缓存未规范化字段。缺键与空串语义不同。 */
+  originals?: Record<string, string>
 }> {
   const requestId = ++readSequence
   const startSave = saveGeneration
@@ -281,12 +284,14 @@ export async function loadEffectiveSystemSettings(): Promise<{
     const response = await getSystemSettings()
     if (superseded()) { return fallback(false) }
     serverReachable = true
-    const serverSettings = response.data as Record<string, unknown> | undefined
+    const serverSettings = response.data
     if (serverSettings && Object.keys(serverSettings).length > 0) {
       const settings = parseSystemSettings(serverSettings)
       acceptedRead = requestId
-      publishSystemSettings(settings)
-      return { settings, source: 'server', serverReachable }
+      if (afterWrite) { writeLocalSystemSettings(settings) }
+      else { publishSystemSettings(settings) }
+      const originals = Object.fromEntries(Object.entries(serverSettings).filter(([key]) => hasKey(settings, key)))
+      return { settings, source: 'server', serverReachable, originals }
     }
   }
   catch {
@@ -294,6 +299,41 @@ export async function loadEffectiveSystemSettings(): Promise<{
   }
 
   return fallback(serverReachable && !superseded())
+}
+
+const archiveDefaultKeys = [
+  'archiveDefaultView',
+  'archivePreviewMode',
+  'archiveThumbnailSize',
+  'archivePreloadCount',
+  'archiveAutoFit',
+  'archiveRememberSelection',
+] as const
+
+/** 普通阅片者只读六项默认值。局部响应不能发布成整份管理配置。 */
+export async function loadArchiveDefaults(canReadSystem: boolean): Promise<{ settings: EffectiveSystemSettings, source: SettingsSource }> {
+  if (canReadSystem) {
+    const result = await loadEffectiveSystemSettings()
+    if (!result.serverReachable) { return result }
+    const stored = result.originals ?? {}
+    if (archiveDefaultKeys.some(key => stored[key] !== undefined)) { return result }
+    const defaults = createDefaultSystemSettings()
+    return { settings: { ...result.settings, ...Object.fromEntries(archiveDefaultKeys.map(key => [key, defaults[key]])) }, source: 'default' }
+  }
+  const cached = readLocalSystemSettings()
+  try {
+    const { getArchiveSettings } = await import('@/api/modules/settings')
+    const { data } = await getArchiveSettings()
+    const parsed = parseSystemSettings(data)
+    const display = Object.fromEntries(archiveDefaultKeys.map(key => [key, parsed[key]]))
+    return {
+      settings: { ...(cached ?? createDefaultSystemSettings()), ...display },
+      source: archiveDefaultKeys.some(key => data?.[key] !== undefined) ? 'server' : 'default',
+    }
+  }
+  catch {
+    return { settings: cached ?? createDefaultSystemSettings(), source: cached ? 'local' : 'default' }
+  }
 }
 
 function applyRuntimeSettings(settings: EffectiveSystemSettings): void {

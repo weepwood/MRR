@@ -38,11 +38,32 @@ OpenAPI YAML：/v3/api-docs.yaml
 | 系统监控 | 数据库、连接池、运行指标 | `system:read` |
 | 数据质量 | 手动执行、批次和问题明细 | 摘要 system:read；异常样本 system:read + record:read；检查写入 system:manage；工单与人工决策 system:manage + record:manage |
 | 系统设置 | 读取、保存和删除运行时设置 | 读 `system:read`，写与删 `system:manage` |
+| 阅片默认值 | 影像列表、预览模式、缩略图宽度、首批渲染数量、小图缩放和记住选择 | `record:read`（`GET /api/v1/settings/archive`） |
 | 界面外观设置 | 全局外观与导航外链 | 仅需登录（`GET /api/v1/settings/ui`） |
 | 文档会话 | 签发用户或内部文档 Cookie | 按目标文档校验 |
 | 公开状态 | 当前状态、每日可用率、异常区间 | 公开且脱敏 |
 
-关于界面外观设置的例外：`GET /api/v1/settings/ui` 由 `@AuthenticatedOnly` 保护，只要求登录会话，不要求 `system:read`。原因是它只承载需要被全体登录用户同步的展示型配置，且**仅返回 `adminAppSettings` 一个键**，不暴露任何安全或运维参数。写入仍走 `PUT /api/v1/settings`，需要 `system:manage`；因此无该权限的账号只能在本机生效，前端会明确提示生效范围。
+阅片接口只返回上述六项中已配置的键，未配置的项使用内置默认值。它不会返回水印、身份证策略、目录规则或运维参数。另一个独立接口 `GET /api/v1/settings/ui` 只返回已配置的 `adminAppSettings`，不要求 `system:read`。前端仅为有管理权限的账号同步全局外观与外链。
+
+### 系统设置的条件写入
+
+批量保存、单项保存与清除覆盖都需要 `system:manage`。请求体中的 `_expected` 逐项提供上次读取的原始字符串。键不存在时传 JSON 的 `null`，已保存的空串传 `""`。运行参数取 `overrideValue`，不能用格式化后的值或 `effectiveValue` 代替原值。
+
+| 操作 | 合成请求体示例 |
+| --- | --- |
+| `PUT /api/v1/settings` | `{"archiveThumbnailSize":"240","_expected":{"archiveThumbnailSize":"200"}}` |
+| `PUT /api/v1/settings/archiveThumbnailSize` | `{"value":"240","_expected":{"archiveThumbnailSize":null}}` |
+| `DELETE /api/v1/settings/archiveThumbnailSize` | `{"_expected":{"archiveThumbnailSize":"240"}}` |
+
+批量正文只写改动的键。以下联动组中，只要修改或删除其中任一键，就要在 `_expected` 中附上全组原值。
+
+- `systemAdminContactEnabled`、`systemAdminPublicVisible`、`systemAdminPhone`、`systemAdminEmail`。
+- `developerModeEnabled`、`developerModeAllowedSources`、`developerModeApiAccessEnabled`。
+- `ocrEnabled`、`ocrProfile`。
+
+比较和写入在同一事务中完成。缺少原值或原值已变化时返回业务码 `409`，本批不落库。重新读取后核对差异，再确认保存。响应丢失时先查最新值，避免重复提交。
+
+升级时同步更新前端、后端及其他写入方，刷新已打开的旧页面。现场确认代理保留 DELETE 的 JSON 请求体。回退前暂停编辑并核对已写入内容，前后端一起回退。
 
 关于文档会话：`/v3/api-docs`、`/v3/api-docs.yaml`、`/swagger-ui/**` 与 `/swagger-ui.html` 由后端文档访问拦截器校验 `MRR_DOCS_ACCESS` Cookie，未携带有效会话时返回 401，权限不足时返回 403。
 

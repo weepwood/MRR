@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -28,6 +27,33 @@ class SystemSettingControllerSecurityTest {
         return new SystemSettingController(service, registry, store);
     }
 
+    private static final Map<String, String> BEFORE = Map.of(
+            DeveloperModeService.SETTING_KEY, "false", "developerModeApiAccessEnabled", "false",
+            "developerModeAllowedSources", "127.0.0.1", "systemName", "before");
+
+    @Test
+    void oldOrMalformedRequestsCannotOverwriteNewerSettings() {
+        var service = mock(SystemSettingService.class);
+        var controller = controller(service);
+        assertThat(controller.saveSettings(Map.of("systemName", "old")).getCode()).isEqualTo(409);
+        assertThat(controller.setSetting("systemName", Map.of("value", "old")).getCode()).isEqualTo(409);
+        assertThat(controller.deleteSetting("systemName", null).getCode()).isEqualTo(409);
+        assertThat(controller.saveSettings(Map.of("systemName", "test", "_expected",
+                Map.of("unregisteredKey", "old"))).getCode()).isEqualTo(400);
+        org.mockito.Mockito.verifyNoInteractions(service);
+    }
+
+    @Test
+    void readerDefaultsOnlyIncludeDisplaySettings() {
+        var service = mock(SystemSettingService.class);
+        org.mockito.Mockito.when(service.getAllSettings()).thenReturn(Map.of(
+                "archiveThumbnailSize", "220", "archivePreviewMode", "scroll",
+                "developerModeEnabled", "false", "archiveWatermarkEnabled", "true",
+                "patientIdCardRevealEnabled", "false", "systemName", "example"));
+        assertThat(controller(service).getArchiveSettings().getData())
+                .containsOnlyKeys("archiveThumbnailSize", "archivePreviewMode");
+    }
+
     @Test
     void bulkSaveShouldPersistDeveloperModeWithOtherManagedSettings() {
         SystemSettingService service = mock(SystemSettingService.class);
@@ -37,10 +63,12 @@ class SystemSettingControllerSecurityTest {
                 "systemName", "MRR"
         );
 
-        var result = controller.saveSettings(settings);
+        var body = new java.util.HashMap<String, Object>(settings);
+        body.put("_expected", BEFORE);
+        var result = controller.saveSettings(body);
 
         assertThat(result.getCode()).isEqualTo(200);
-        verify(service).saveSettings(settings, null);
+        verify(service).changeIfUnchanged(settings, null, BEFORE);
     }
 
     @Test
@@ -50,11 +78,11 @@ class SystemSettingControllerSecurityTest {
 
         var result = controller.setSetting(
                 DeveloperModeService.SETTING_KEY,
-                Map.of("value", "true")
+                Map.of("value", "true", "_expected", BEFORE)
         );
 
         assertThat(result.getCode()).isEqualTo(200);
-        verify(service).setSetting(DeveloperModeService.SETTING_KEY, "true", null);
+        verify(service).changeIfUnchanged(Map.of(DeveloperModeService.SETTING_KEY, "true"), null, BEFORE);
     }
 
     @Test
@@ -62,10 +90,10 @@ class SystemSettingControllerSecurityTest {
         SystemSettingService service = mock(SystemSettingService.class);
         SystemSettingController controller = controller(service);
 
-        var result = controller.deleteSetting(DeveloperModeService.SETTING_KEY);
+        var result = controller.deleteSetting(DeveloperModeService.SETTING_KEY, Map.of("_expected", BEFORE));
 
         assertThat(result.getCode()).isEqualTo(200);
-        verify(service).deleteSetting(DeveloperModeService.SETTING_KEY);
+        verify(service).changeIfUnchanged(Map.of(), DeveloperModeService.SETTING_KEY, BEFORE);
     }
 
     @Test
@@ -88,7 +116,7 @@ class SystemSettingControllerSecurityTest {
         var service = mock(SystemSettingService.class);
         var controller = controller(service);
         assertThat(controller.setSetting(key, Map.of("value", "synthetic")).getCode()).isEqualTo(400);
-        assertThat(controller.deleteSetting(key).getCode()).isEqualTo(400);
+        assertThat(controller.deleteSetting(key, null).getCode()).isEqualTo(400);
         assertThat(controller.saveSettings(Map.of("systemName", "test", key, "test")).getCode()).isEqualTo(400);
         assertThat(controller.getSetting(key).getCode()).isEqualTo(404);
         org.mockito.Mockito.verifyNoInteractions(service);

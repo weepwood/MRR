@@ -8,7 +8,7 @@ import type { ReadingSettingsTab } from './archive/utils/reader-settings'
 import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
-import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
+import type { ArchivePreviewMode, EffectiveSystemSettings, SettingsSource } from '@/utils/system-settings'
 import { useElementSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { ListFilter, Settings } from 'lucide-vue-next'
@@ -32,7 +32,7 @@ import { notify } from '@/utils/notification'
 import { hasPermission } from '@/utils/session'
 import {
   createDefaultSystemSettings,
-  loadEffectiveSystemSettings,
+  loadArchiveDefaults,
   SYSTEM_SETTINGS_UPDATED_EVENT,
 } from '@/utils/system-settings'
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
@@ -118,6 +118,7 @@ const {
   saveImageType,
 } = lookup
 
+const readingSource = ref<SettingsSource>()
 const archiveSettings = reactive<EffectiveSystemSettings>(createDefaultSystemSettings())
 const selectedType = ref<number | 'all'>('all')
 const selectedImageIndex = ref(0)
@@ -333,15 +334,42 @@ function resetArchiveCategory(tab: ReadingSettingsTab) {
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
 
+const overriddenReadingFields = computed(() => {
+  const local = archiveLocalPreferences.value
+  return [
+    local.archiveViewMode && '影像列表',
+    local.archiveThumbnailSize && '缩略图宽度',
+    local.archivePreviewMode && '预览模式',
+    local.archiveFitMode && '小图缩放',
+  ].filter(Boolean).join('、')
+})
+
+function followReadingDefaults() {
+  const next = { ...archiveLocalPreferences.value }
+  delete next.archiveViewMode
+  delete next.archiveThumbnailSize
+  delete next.archivePreviewMode
+  delete next.archiveFitMode
+  archiveLocalPreferences.value = next
+  writeArchiveLocalPreferences(next)
+  viewModeRevision = 0
+  viewMode.value = archiveSettings.archiveDefaultView
+  previewMode.value = archiveSettings.archivePreviewMode
+}
+
 async function loadArchiveSettings() {
   const revision = viewModeRevision
-  const { settings } = await loadEffectiveSystemSettings()
+  const epoch = userStore.sessionEpoch
+  const { settings, source } = await loadArchiveDefaults(hasPermission('system:read'))
+  if (epoch !== userStore.sessionEpoch) { return }
+  readingSource.value = source
   applyArchiveSettings(settings, revision === viewModeRevision)
 }
 
 function handleRuntimeSettingsUpdated(event: Event) {
   const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
   if (settings) {
+    readingSource.value = 'server'
     applyArchiveSettings(settings, viewModeRevision === 0)
   }
 }
@@ -1167,6 +1195,8 @@ onUnmounted(() => {
       @close="closePrint"
     />
     <ArchiveMoreSettings
+      :reading-source="readingSource"
+      :overridden-fields="overriddenReadingFields"
       :view-mode="viewMode"
       :preview-mode="previewMode"
       :type-display-mode="typeDisplayMode"
@@ -1184,6 +1214,7 @@ onUnmounted(() => {
       :notify-selected="archiveDisplaySettings.archiveNotifySelected"
       :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
       :selection-enabled="showSelectionStatus"
+      @follow-defaults="followReadingDefaults"
       @update:view-mode="changeViewMode"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
       @update:type-display-mode="updateArchiveLocalPreferences({ archiveTypeDisplayMode: $event })"

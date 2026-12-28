@@ -18,9 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,10 +59,11 @@ class SystemSettingControllerTest {
     @Test
     @DisplayName("PUT /api/v1/settings — 批量保存成功")
     void saveSettings() {
-        Map<String, String> body = Map.of("systemName", "MRR-Prod");
-        doNothing().when(systemSettingService).saveSettings(anyMap(), eq(null));
+        var expected = Map.of("systemName", "MRR");
+        var body = Map.of("systemName", "MRR-Prod", "_expected", expected);
 
         Result<Void> result = systemSettingController.saveSettings(body);
+        verify(systemSettingService).changeIfUnchanged(Map.of("systemName", "MRR-Prod"), null, expected);
 
         assertThat(result.getCode()).isEqualTo(200);
     }
@@ -103,9 +102,10 @@ class SystemSettingControllerTest {
     @Test
     @DisplayName("DELETE /api/v1/settings/{key} — 删除成功")
     void deleteSetting() {
-        doNothing().when(systemSettingService).deleteSetting("loginMaxAttempts");
+        var expected = Map.of("loginMaxAttempts", "6");
 
-        Result<Void> result = systemSettingController.deleteSetting("loginMaxAttempts");
+        Result<Void> result = systemSettingController.deleteSetting("loginMaxAttempts", Map.of("_expected", expected));
+        verify(systemSettingService).changeIfUnchanged(Map.of(), "loginMaxAttempts", expected);
 
         assertThat(result.getCode()).isEqualTo(200);
     }

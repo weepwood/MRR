@@ -28,20 +28,20 @@ describe('settings api', () => {
   })
 
   it('saves settings through the batch update endpoint', () => {
-    saveSystemSettings({ loginMaxAttempts: '8' })
+    saveSystemSettings({ loginMaxAttempts: '8' }, { loginMaxAttempts: null })
 
-    expect(putRequest).toHaveBeenCalledWith('/api/v1/settings', { loginMaxAttempts: '8' })
+    expect(putRequest).toHaveBeenCalledWith('/api/v1/settings', { loginMaxAttempts: '8', _expected: { loginMaxAttempts: null } })
   })
 
   it('clears a database override by deleting the single key', () => {
-    deleteSetting('sessionExpireMinutes')
+    deleteSetting('sessionExpireMinutes', '30')
 
-    expect(deleteRequest).toHaveBeenCalledWith('/api/v1/settings/sessionExpireMinutes')
+    expect(deleteRequest).toHaveBeenCalledWith('/api/v1/settings/sessionExpireMinutes', { data: { _expected: { sessionExpireMinutes: '30' } } })
   })
 
   it('encodes keys that contain reserved characters', () => {
-    deleteSetting('weird/key ?')
+    deleteSetting('weird/key ?', '')
 
-    expect(deleteRequest).toHaveBeenCalledWith('/api/v1/settings/weird%2Fkey%20%3F')
+    expect(deleteRequest).toHaveBeenCalledWith('/api/v1/settings/weird%2Fkey%20%3F', { data: { _expected: { 'weird/key ?': '' } } })
   })
 })

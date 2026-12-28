@@ -14,6 +14,9 @@ public interface SystemSettingService {
     /** 获取单个设置值 */
     String getSetting(String key);
 
+    /** 在事务内比较服务器原值后保存或删除。expected 中 null 表示当时不存在该键。 */
+    void changeIfUnchanged(Map<String, String> changes, String deleteKey, Map<String, String> expected);
+
     /** 批量保存（UPSERT）设置 */
     void saveSettings(Map<String, String> settings, String updatedBy);
 

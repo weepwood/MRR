@@ -77,7 +77,7 @@ describe('运行参数提交安全', () => {
     vm.numberValues.accessLogCleanupBatchSize = 200
     decision.resolve()
     await saving
-    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ loginMaxAttempts: '10' })
+    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ loginMaxAttempts: '10' }, { loginMaxAttempts: '7' })
   })
   it('从确认开始防重，保存/恢复/加载互斥', async () => {
     const { vm } = await setup()
@@ -182,7 +182,7 @@ describe('运行参数提交安全', () => {
     vm.numberValues.accessLogCleanupBatchSize = 200
     expect(await vm.saveSettings()).toBe(true)
     expect(confirm).not.toHaveBeenCalled()
-    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ accessLogCleanupBatchSize: '200' })
+    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ accessLogCleanupBatchSize: '200' }, { accessLogCleanupBatchSize: null })
     expect(vm.synced).toBe(true)
   })
   it('与目录规则组合后仍从分组、基线和批量保存排除其专属设置', async () => {
@@ -200,7 +200,7 @@ describe('运行参数提交安全', () => {
     vi.mocked(api.getSettingsSchema).mockResolvedValueOnce(updated)
     vm.numberValues.loginMaxAttempts = 10
     expect(await vm.saveSettings()).toBe(true)
-    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ loginMaxAttempts: '10' })
+    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ loginMaxAttempts: '10' }, { loginMaxAttempts: '7' })
   })
   it('恢复确认固定key与说明，并明确其他草稿会被丢弃', async () => {
     const { vm } = await setup()
@@ -214,7 +214,7 @@ describe('运行参数提交安全', () => {
     await task
     expect(confirm.mock.calls[0][0]).toContain('登录失败上限')
     expect(confirm.mock.calls[0][0]).toContain('其他未保存修改')
-    expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith('loginMaxAttempts')
+    expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith('loginMaxAttempts', '7')
   })
   it.each([false, true])('恢复失败和恢复成功但回读失败均要求重新核对 applied=%s', async (applied) => {
     const { vm } = await setup()
@@ -318,5 +318,5 @@ it('单键恢复仅在确认覆盖消失且生效值等于默认值后同步', a
   await vm.clearOverride(vm.schema.items[0])
   expect(vm.synced).toBe(true)
   expect(vm.numberValues.loginMaxAttempts).toBe(5)
-  expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith('loginMaxAttempts')
+  expect(api.deleteSetting).toHaveBeenCalledExactlyOnceWith('loginMaxAttempts', '7')
 })

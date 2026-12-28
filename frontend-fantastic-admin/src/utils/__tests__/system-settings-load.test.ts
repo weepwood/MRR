@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/api/modules/settings'
 import {
   createDefaultSystemSettings,
+  loadArchiveDefaults,
   loadEffectiveSystemSettings,
   readLocalSystemSettings,
   SYSTEM_SETTINGS_STORAGE_KEY,
@@ -9,7 +10,7 @@ import {
   writeLocalSystemSettings,
 } from '../system-settings'
 
-vi.mock('@/api/modules/settings', () => ({ getSystemSettings: vi.fn() }))
+vi.mock('@/api/modules/settings', () => ({ getSystemSettings: vi.fn(), getArchiveSettings: vi.fn() }))
 
 type SettingsResponse = Awaited<ReturnType<typeof api.getSystemSettings>>
 const respond = (data: Record<string, string>) => ({ code: 200, data } as unknown as SettingsResponse)
@@ -141,5 +142,28 @@ describe('loadEffectiveSystemSettings 读取来源', () => {
       expect((await pending).settings.patientIdCardCopyEnabled).toBe(false)
     }
     finally { setItem.mockRestore() }
+  })
+})
+
+describe('普通阅片者读取展示默认值', () => {
+  beforeEach(() => { vi.resetAllMocks() })
+  afterEach(() => { localStorage.clear() })
+
+  it('只调用阅读接口，缺省展示项不继承旧值，也不发布局部数据到全局缓存', async () => {
+    const cached = { ...createDefaultSystemSettings(), archiveThumbnailSize: 300, archiveWatermarkOpacity: 25 }
+    localStorage.setItem(SYSTEM_SETTINGS_STORAGE_KEY, JSON.stringify(cached))
+    vi.mocked(api.getArchiveSettings).mockResolvedValueOnce(respond({ archiveAutoFit: 'false', archiveWatermarkOpacity: '5' }))
+    const result = await loadArchiveDefaults(false)
+    expect(result.source).toBe('server')
+    expect(result.settings).toMatchObject({ archiveAutoFit: false, archiveThumbnailSize: 200, archiveWatermarkOpacity: 25 })
+    expect(api.getSystemSettings).not.toHaveBeenCalled()
+    expect(readLocalSystemSettings()).toEqual(cached)
+  })
+
+  it('区分全院尚无覆盖值与无法读取时暂用本机缓存', async () => {
+    localStorage.setItem(SYSTEM_SETTINGS_STORAGE_KEY, JSON.stringify({ archiveThumbnailSize: 300 }))
+    vi.mocked(api.getArchiveSettings).mockResolvedValueOnce(respond({})).mockRejectedValueOnce(new Error('offline'))
+    expect(await loadArchiveDefaults(false)).toMatchObject({ source: 'default', settings: { archiveThumbnailSize: 200 } })
+    expect(await loadArchiveDefaults(false)).toMatchObject({ source: 'local', settings: { archiveThumbnailSize: 300 } })
   })
 })

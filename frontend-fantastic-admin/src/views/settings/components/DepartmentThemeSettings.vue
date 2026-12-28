@@ -26,6 +26,8 @@ import { hasKey } from '@/utils/object'
 
 defineOptions({ name: 'DepartmentThemeSettings' })
 
+const props = defineProps<{ readOnly?: boolean }>()
+
 interface EditableDepartmentTheme extends ArchiveDepartmentTheme {
   id: number
 }
@@ -33,6 +35,7 @@ interface EditableDepartmentTheme extends ArchiveDepartmentTheme {
 const loading = ref(false)
 /** 首次读取（服务器或本地回退）完成前，编辑区不展示「自动配色」空态。 */
 const loaded = ref(false)
+let original: string | null | undefined
 const syncState = ref<'unknown' | 'local' | 'server' | 'save-failed'>('unknown')
 const saving = ref(false)
 const rows = ref<EditableDepartmentTheme[]>([])
@@ -50,7 +53,7 @@ let nextId = 1
 const colorPresets = ARCHIVE_DEPARTMENT_THEME_PRESETS.flatMap(item => [item.folderColor, item.stripColor])
 const hasRows = computed(() => rows.value.length > 0)
 const hasHistory = computed(() => history.value.length > 0)
-const controlsDisabled = computed(() => !loaded.value || loading.value || saving.value)
+const controlsDisabled = computed(() => props.readOnly || !loaded.value || loading.value || saving.value)
 const isDirty = computed(() => loaded.value && JSON.stringify(normalizedRows()) !== JSON.stringify(persistedThemes.value))
 const configuredDepartments = computed(() => new Set(rows.value.map(r => r.department.trim().toLocaleLowerCase('zh-CN'))))
 const availableDepartments = computed(() => departments.value.filter(d => !configuredDepartments.value.has(d.toLocaleLowerCase('zh-CN'))))
@@ -163,6 +166,7 @@ async function loadThemes() {
   try {
     const response = await getSystemSettings()
     const settings = response.data ?? {}
+    original = settings[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY] ?? null
     if (hasKey(settings, ARCHIVE_DEPARTMENT_THEME_SETTING_KEY)) {
       themes = normalizeArchiveDepartmentThemes(settings[ARCHIVE_DEPARTMENT_THEME_SETTING_KEY])
       saveArchiveDepartmentThemesToLocal(themes)
@@ -210,14 +214,17 @@ async function saveThemes() {
   persistedThemes.value = themes
   syncState.value = 'local'
   try {
-    await setSetting(ARCHIVE_DEPARTMENT_THEME_SETTING_KEY, JSON.stringify(themes))
+    if (original === undefined) { throw new Error('缺少服务器基线') }
+    const snapshot = JSON.stringify(themes)
+    await setSetting(ARCHIVE_DEPARTMENT_THEME_SETTING_KEY, snapshot, original)
+    original = snapshot
     setRows(themes)
     syncState.value = 'server'
     ElMessage.success('科室档案袋配色已保存到服务器')
   }
   catch {
     syncState.value = 'save-failed'
-    ElMessage.error('服务端保存失败，配色已保存到当前浏览器')
+    ElMessage.error('配色已保留在本机。请先导出草稿，再重新加载核对服务器配色。')
   }
   finally {
     saving.value = false
@@ -325,7 +332,7 @@ onMounted(() => {
     <div class="setting-group">
       <div class="group-heading department-theme-header">
         <div>
-          <strong>自定义配色</strong>
+          <strong data-settings-search-target="department-colors" tabindex="-1">自定义配色</strong>
           <p>只保存需要单独设置的科室，其他科室继续使用自动配色。</p>
         </div>
         <div class="department-theme-actions">
@@ -348,7 +355,7 @@ onMounted(() => {
       </div>
       <input ref="importInput" class="import-input" type="file" accept="application/json,.json" @change="handleImport">
       <AppLoading v-if="!loaded" type="table" :rows="2" :cols="5" />
-      <div v-else-if="hasRows" class="theme-editor">
+      <div v-else-if="hasRows" class="theme-editor" :inert="controlsDisabled || undefined">
         <div v-for="row in rows" :key="row.id" class="theme-editor-row">
           <div class="department-name-field">
             <span class="color-field__label">科室名称</span>

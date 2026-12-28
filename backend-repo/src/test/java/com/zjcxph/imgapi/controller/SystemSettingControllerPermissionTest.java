@@ -13,6 +13,7 @@ class SystemSettingControllerPermissionTest {
 
     @Test
     void readEndpointsShouldRequireSystemRead() throws Exception {
+        assertPermission("getArchiveSettings", new Class<?>[0], "record:read");
         assertPermission("getAllSettings", new Class<?>[0], "system:read");
         assertPermission("getSetting", new Class<?>[]{String.class}, "system:read");
         assertPermission("getSettingsSchema", new Class<?>[0], "system:read");
@@ -22,7 +23,7 @@ class SystemSettingControllerPermissionTest {
     void writeEndpointsShouldRequireSystemManage() throws Exception {
         assertPermission("saveSettings", new Class<?>[]{Map.class}, "system:manage");
         assertPermission("setSetting", new Class<?>[]{String.class, Map.class}, "system:manage");
-        assertPermission("deleteSetting", new Class<?>[]{String.class}, "system:manage");
+        assertPermission("deleteSetting", new Class<?>[]{String.class, Map.class}, "system:manage");
     }
 
     /**

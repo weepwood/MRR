@@ -3,7 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive } from 'vue'
 import * as api from '@/api/modules/settings'
-import { createDefaultSystemSettings, loadEffectiveSystemSettings } from '@/utils/system-settings'
+import { hasPermission } from '@/utils/session'
+import { createDefaultSystemSettings, loadEffectiveSystemSettings, parseSystemSettings, serializeSystemSettings } from '@/utils/system-settings'
 import { useUnifiedSettings } from '../useUnifiedSettings'
 
 const { success, error, warning, info, confirm } = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ vi.mock('vue-router', () => ({
   useRoute: () => reactive({ query: {} }),
   useRouter: () => ({ replace: vi.fn().mockResolvedValue(undefined) }),
 }))
+vi.mock('@/utils/session', () => ({ hasPermission: vi.fn() }))
 vi.mock('@/api/modules/settings', () => ({ saveSystemSettings: vi.fn() }))
 vi.mock('@/utils/system-settings', async importOriginal => ({
   ...await importOriginal<typeof import('@/utils/system-settings')>(),
@@ -32,7 +34,7 @@ const serverSettings: EffectiveSystemSettings = { ...createDefaultSystemSettings
 /** 本地缓存：开发者模式开着——正是读取失败后最不能被静默写回去的那类值。 */
 const cachedSettings: EffectiveSystemSettings = { ...createDefaultSystemSettings(), systemName: '缓存名称', developerModeEnabled: true }
 
-const fromServer = (): LoadResult => ({ settings: { ...serverSettings }, source: 'server', serverReachable: true })
+const fromServer = (): LoadResult => ({ settings: { ...serverSettings }, originals: serializeSystemSettings(serverSettings), source: 'server', serverReachable: true })
 const serverDown = (): LoadResult => ({ settings: { ...cachedSettings }, source: 'local', serverReachable: false })
 const serverEmpty = (): LoadResult => ({ settings: { ...cachedSettings }, source: 'local', serverReachable: true })
 
@@ -53,6 +55,11 @@ async function setup(first: LoadResult) {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(hasPermission).mockReturnValue(true)
+  vi.mocked(loadEffectiveSystemSettings).mockImplementation(async () => {
+    const originals = { ...serializeSystemSettings(serverSettings), ...vi.mocked(api.saveSystemSettings).mock.lastCall?.[0] }
+    return { settings: parseSystemSettings(originals), source: 'server', originals, serverReachable: true }
+  })
   confirm.mockResolvedValue(undefined)
   vi.mocked(api.saveSystemSettings).mockResolvedValue({ data: undefined } as Awaited<ReturnType<typeof api.saveSystemSettings>>)
 })
@@ -86,7 +93,7 @@ describe('系统设置的可保存基线只来自服务器', () => {
     expect(api.saveSystemSettings).not.toHaveBeenCalled()
     Object.assign(state.settings.value, serverSettings, { archiveIpMaxChanges: 20 })
     expect(await state.handleSave()).toBe(true)
-    expect(api.saveSystemSettings).toHaveBeenCalledWith(expect.objectContaining({ archiveIpMaxChanges: '20' }))
+    expect(api.saveSystemSettings).toHaveBeenCalledWith({ archiveIpMaxChanges: '20' }, { archiveIpMaxChanges: '3' })
   })
 
   it('首次读取失败：不显示缓存值、不算修改、任何保存都不发请求', async () => {
@@ -117,7 +124,7 @@ describe('系统设置的可保存基线只来自服务器', () => {
     state.settings.value.systemShortName = '改动'
     expect(state.changedKeys.value).toEqual(['systemShortName'])
     expect(await state.handleSave()).toBe(true)
-    expect(api.saveSystemSettings).toHaveBeenCalledWith(expect.objectContaining({ systemShortName: '改动', imageSource: 'oss' }))
+    expect(api.saveSystemSettings).toHaveBeenCalledWith({ systemShortName: '改动' }, { systemShortName: 'MRR' })
   })
 
   it('已读取成功后再次重新加载失败：保留当前表单与基线，不报成功', async () => {
@@ -142,7 +149,7 @@ describe('系统设置的可保存基线只来自服务器', () => {
 
     state.settings.value.systemShortName = '改动'
     expect(await state.handleSave()).toBe(true)
-    expect(api.saveSystemSettings).toHaveBeenCalledWith(expect.objectContaining({ developerModeEnabled: 'false' }))
+    expect(api.saveSystemSettings).toHaveBeenCalledWith({ systemShortName: '改动' }, { systemShortName: null })
   })
 
   it('读取完成前不把默认值当作修改，离开页面不会触发「保存并离开」', async () => {
@@ -190,7 +197,6 @@ describe('系统设置的可保存基线只来自服务器', () => {
     let resolve!: () => void
     const decision = new Promise<void>((yes) => { resolve = yes })
     confirm.mockReturnValue(decision)
-    vi.mocked(loadEffectiveSystemSettings).mockResolvedValue(fromServer())
     const save = state.handleSave()
     const reload = state.handleReload()
     const reset = state.handleReset()
@@ -198,8 +204,8 @@ describe('系统设置的可保存基线只来自服务器', () => {
     resolve()
     await Promise.all([save, reload, reset])
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(loadEffectiveSystemSettings).toHaveBeenCalledTimes(1)
-    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ systemShortName: '合成草稿' }))
+    expect(loadEffectiveSystemSettings).toHaveBeenCalledTimes(2)
+    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ systemShortName: '合成草稿' }, { systemShortName: 'MRR' })
   })
 
   it('已确认开发者模式配置在第二次确认期间变化时拒绝提交', async () => {
@@ -237,11 +243,90 @@ describe('系统设置的可保存基线只来自服务器', () => {
     vi.mocked(api.saveSystemSettings).mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
     const task = state.handleSave()
     await flushPromises()
-    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ systemShortName: '合成已提交' }))
+    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ systemShortName: '合成已提交' }, { systemShortName: 'MRR' })
     state.settings.value.systemShortName = '合成后续草稿'
     resolve({ data: undefined } as Awaited<ReturnType<typeof api.saveSystemSettings>>)
     expect(await task).toBe(true)
     expect(state.settings.value.systemShortName).toBe('合成后续草稿')
     expect(state.changedKeys.value).toEqual(['systemShortName'])
+  })
+})
+
+describe('多人修改与分区恢复', () => {
+  it('两个旧页面分别修改缩略图和帮助链接，后保存的页面不回写旧宽度', async () => {
+    const first = await setup(fromServer())
+    const second = await setup(fromServer())
+    const db: Record<string, string> = { archiveThumbnailSize: '200' }
+    vi.mocked(loadEffectiveSystemSettings).mockImplementation(async () => ({
+      settings: parseSystemSettings(db),
+      source: 'server',
+      originals: { ...db },
+      serverReachable: true,
+    }))
+    vi.mocked(api.saveSystemSettings).mockImplementation(async (changes) => {
+      Object.assign(db, changes)
+      return { data: undefined } as Awaited<ReturnType<typeof api.saveSystemSettings>>
+    })
+    first.settings.value.archiveThumbnailSize = 240
+    second.settings.value.documentationUserGuideUrl = '/docs/guide/'
+    await first.handleSave()
+    await second.handleSave()
+    expect(db.archiveThumbnailSize).toBe('240')
+    expect(second.settings.value.archiveThumbnailSize).toBe(240)
+    expect(db.documentationUserGuideUrl).toBe('/docs/guide/')
+  })
+
+  it('档案浏览恢复默认只替换本组草稿，不改其他分区且不会立即写库', async () => {
+    const state = await setup(fromServer())
+    state.settings.value.systemName = '其他分区草稿'
+    state.activeSection.value = 'archive'
+    await state.handleReset()
+    expect(state.settings.value.imageSource).toBe('local')
+    expect(state.settings.value.systemName).toBe('其他分区草稿')
+    expect(api.saveSystemSettings).not.toHaveBeenCalled()
+  })
+
+  it('冲突显示三方值，采用服务器值只撤回冲突字段，保留其他修改', async () => {
+    const state = await setup(fromServer())
+    state.settings.value.systemName = '我的名称'
+    state.settings.value.documentationUserGuideUrl = ''
+    vi.mocked(api.saveSystemSettings).mockRejectedValueOnce({ code: 409 })
+    const current = { ...serverSettings, systemName: '其他管理员' }
+    vi.mocked(loadEffectiveSystemSettings).mockResolvedValueOnce({ ...fromServer(), settings: current, originals: serializeSystemSettings(current) })
+    expect(await state.handleSave()).toBe(false)
+    expect(state.conflicts.value).toEqual([expect.objectContaining({ before: '服务器名称', mine: '我的名称', server: '其他管理员' })])
+    expect(await state.handleSave()).toBe(false)
+    expect(api.saveSystemSettings).toHaveBeenCalledTimes(1)
+    state.resolveConflict('systemName', true)
+    expect(state.settings.value.systemName).toBe('其他管理员')
+    expect(state.changedKeys.value).toEqual(['documentationUserGuideUrl'])
+    expect(state.settings.value.documentationUserGuideUrl).toBe('')
+  })
+
+  it('回执中断后只核对原结果，关闭开关和主动清空都能写入', async () => {
+    const state = await setup(fromServer())
+    state.settings.value.archiveRememberSelection = false
+    state.settings.value.documentationUserGuideUrl = ''
+    vi.mocked(api.saveSystemSettings).mockRejectedValueOnce(new Error('timeout'))
+    expect(await state.handleSave()).toBe(false)
+    expect(state.needsCheck.value).toBe(true)
+    expect(await state.handleSave()).toBe(false)
+    await state.checkLatest()
+    expect(state.needsCheck.value).toBe(false)
+    expect(state.isDirty.value).toBe(false)
+    expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith(
+      { archiveRememberSelection: 'false', documentationUserGuideUrl: '' },
+      { archiveRememberSelection: 'true', documentationUserGuideUrl: '/docs/' },
+    )
+  })
+
+  it('无管理权限时禁止保存和恢复', async () => {
+    vi.mocked(hasPermission).mockReturnValue(false)
+    const state = await setup(fromServer())
+    state.settings.value.systemName = '只读'
+    await state.handleReset()
+    expect(await state.handleSave()).toBe(false)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(api.saveSystemSettings).not.toHaveBeenCalled()
   })
 })

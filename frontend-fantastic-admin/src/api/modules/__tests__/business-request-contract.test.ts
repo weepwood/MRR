@@ -205,10 +205,10 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
   it('单项设置读取、保存与移除覆盖值使用各自请求方法', () => {
     const path = '/api/v1/settings/synthetic%2Fkey'
     getSetting('synthetic/key')
-    setSetting('synthetic/key', 'false')
-    deleteSetting('synthetic/key')
+    setSetting('synthetic/key', 'false', null)
+    deleteSetting('synthetic/key', 'false')
     expect(http.getRequest).toHaveBeenCalledExactlyOnceWith(path)
-    expect(http.putRequest).toHaveBeenCalledExactlyOnceWith(path, { value: 'false' })
-    expect(http.deleteRequest).toHaveBeenCalledExactlyOnceWith(path)
+    expect(http.putRequest).toHaveBeenCalledExactlyOnceWith(path, { value: 'false', _expected: { 'synthetic/key': null } })
+    expect(http.deleteRequest).toHaveBeenCalledExactlyOnceWith(path, { data: { _expected: { 'synthetic/key': 'false' } } })
   })
 })

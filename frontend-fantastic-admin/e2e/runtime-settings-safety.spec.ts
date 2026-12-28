@@ -40,7 +40,7 @@ test('取消不提交，确认期间防重且固定提交内容', async ({ page 
   await expect(input).toHaveValue('10')
   await expect(panel).toContainText('运行参数已同步')
   await expect(panel.locator('.mrr-status-tag').filter({ hasText: '待保存' })).toHaveCount(0)
-  expect(writes).toEqual([{ loginMaxAttempts: '10' }])
+  expect(writes).toEqual([{ loginMaxAttempts: '10', _expected: { loginMaxAttempts: '7' } }])
 })
 
 for (const failure of ['write', 'read'] as const) {

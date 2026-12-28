@@ -219,6 +219,33 @@ describe('settings store — 全站界面配置同步', () => {
       expect(mocks.saveSystemSettings).toHaveBeenCalledTimes(1)
     })
 
+    it('第一次推送未完成时保留最新草稿，成功后用第一次写入的值做条件', async () => {
+      let finish!: () => void
+      mocks.saveSystemSettings.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+      mocks.getUiSettings.mockResolvedValueOnce({ data: { [SERVER_KEY]: '{}' } })
+      const store = useSettingsStore()
+      await store.loadUiSettings()
+      store.settings.app.themeColor = '#16803C'
+      await saveAndFlush(store)
+      store.settings.app.themeColor = '#DC2626'
+      await saveAndFlush(store)
+      expect(mocks.saveSystemSettings).toHaveBeenCalledTimes(1)
+      const [first, expected] = mocks.saveSystemSettings.mock.calls[0]
+      expect(expected).toEqual({ [SERVER_KEY]: '{}' })
+      finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.saveSystemSettings).toHaveBeenCalledTimes(2)
+      expect(mocks.saveSystemSettings.mock.calls[1][1]).toEqual(first)
+      expect(lastPushedPayload()).toMatchObject({ app: { themeColor: '#DC2626' } })
+    })
+
+    it('防抖期间切换账号不会把上一人的修改交给新会话提交', async () => {
+      useSettingsStore().saveAppSettings()
+      mocks.readAuthStorage.mockReturnValue(session('ADMIN', [], 'second-session'))
+      await vi.advanceTimersByTimeAsync(PUSH_DELAY_MS)
+      expect(mocks.saveSystemSettings).not.toHaveBeenCalled()
+    })
+
     it('白名单内容未变化时不重复推送（例如只折叠了侧栏）', async () => {
       const store = useSettingsStore()
 

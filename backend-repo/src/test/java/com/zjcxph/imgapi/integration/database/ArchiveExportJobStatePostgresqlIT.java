@@ -56,6 +56,37 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
     @TempDir Path directory;
 
     @Test
+    void lostCreationReplyReusesOnePendingRowAndOneSubmission() throws Exception {
+        var repository = new ArchiveExportJobRepository(jdbc);
+        var exporter = mock(ArchiveExportService.class);
+        when(exporter.summarizeArchive("732194", "732194"))
+                .thenReturn(new com.zjcxph.imgapi.dto.resp.ArchiveExportSummary(600, 6000000L));
+        var queue = new java.util.ArrayList<Runnable>();
+        var service = service(repository, exporter, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow(), queue::add);
+        var session = new com.zjcxph.imgapi.common.AuthSession();
+        session.setId(42L);
+        session.setUsername("synthetic-export-user");
+        session.setPermissions(List.of("record:read", "record:download"));
+        var request = new com.zjcxph.imgapi.dto.req.ArchiveExportJobRequest();
+        request.setFormat("ZIP");
+        request.setBah("732194");
+        request.setSjh("732194");
+        request.setIdempotencyKey("zip:" + UUID.randomUUID());
+
+        var original = service.create(session, request);
+        assertThat(original.status()).isEqualTo("PENDING");
+        assertThat(service.create(session, request).id()).isEqualTo(original.id());
+        request.setSjh("732195");
+        assertThatThrownBy(() -> service.create(session, request))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(409));
+        verify(exporter, times(1)).summarizeArchive(anyString(), anyString());
+        assertThat(repository.findActiveByOwner(42L, session.getUsername(), "ZIP", 20))
+                .extracting(ArchiveExportJob::getId).containsExactly(original.id());
+        assertThat(queue).hasSize(1);
+    }
+
+    @Test
     void legacyOwnerCannotLeakThroughIdempotencyOrListLookup() {
         var repository = new ArchiveExportJobRepository(jdbc);
         String id = insert(repository);
@@ -571,11 +602,16 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
 
     private ArchiveExportJobService service(ArchiveExportJobRepository repository, ArchiveExportService exporter,
             com.zjcxph.imgapi.service.ArchiveExportExecutionAccess access) throws Exception {
+        return service(repository, exporter, access, Runnable::run);
+    }
+
+    private ArchiveExportJobService service(ArchiveExportJobRepository repository, ArchiveExportService exporter,
+            com.zjcxph.imgapi.service.ArchiveExportExecutionAccess access, java.util.concurrent.Executor executor) throws Exception {
         ArchiveExportProperties properties = new ArchiveExportProperties();
         properties.setTempDirectory(directory.toString());
         var files = new ArchiveExportTempFileManager(properties);
         files.initialize();
-        return new ArchiveExportJobService(exporter, repository, files, properties, Runnable::run, access);
+        return new ArchiveExportJobService(exporter, repository, files, properties, executor, access);
     }
 
     @Test

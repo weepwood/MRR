@@ -12,7 +12,7 @@ import {
 } from '@/api/modules/archive-export'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { getRequestErrorStatus } from '@/utils/request-error-message'
-import { isTransientRequestFailure } from '@/utils/request-retry'
+import { isRequestCanceled, isTransientRequestFailure } from '@/utils/request-retry'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import {
   ArchiveFileRecoveryError,
@@ -27,18 +27,26 @@ function createIdempotencyKey(request: CreateArchiveExportJobRequest): string {
   return `${request.format.toLowerCase()}:${random}`
 }
 
-// 取消请求发生冲突、网络故障或服务端异常时，请求可能已经生效。
-// 这里只约束原任务的自动交付，不重发取消，也不扩大状态查询的重试范围。
-function uncertainCancellation(error: unknown) {
-  if (isTransientRequestFailure(error)) { return true }
+function responseStatuses(error: unknown) {
   interface Fields { code?: unknown, status?: unknown }
   const failure = error as (Fields & { response?: { data?: Fields } }) | null
   const body = failure?.response?.data
-  return [getRequestErrorStatus(error), body?.code, body?.status, failure?.code, failure?.status].some((value) => {
-    if (typeof value !== 'number' && typeof value !== 'string') { return false }
-    const status = Number(value)
-    return status === 409 || (Number.isInteger(status) && status >= 500 && status < 600)
-  })
+  return [getRequestErrorStatus(error), body?.code, body?.status, failure?.code, failure?.status]
+    .filter(value => typeof value === 'number' || typeof value === 'string')
+    .map(Number)
+    .filter(Number.isInteger)
+}
+
+// 取消请求发生冲突、网络故障或服务端异常时，请求可能已经生效。
+// 这里只约束原任务的自动交付，不重发取消，也不扩大状态查询的重试范围。
+function uncertainCancellation(error: unknown) {
+  return isTransientRequestFailure(error)
+    || responseStatuses(error).some(status => status === 409 || (status >= 500 && status < 600))
+}
+
+function creationRejected(error: unknown) {
+  return isRequestCanceled(error)
+    || responseStatuses(error).some(status => status >= 400 && status < 500 && status !== 408 && status !== 429)
 }
 
 export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
@@ -54,6 +62,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
   let pollRevision = 0
   let autoDownloadGeneration = -1
   let cancelGeneration = -1
+  let unconfirmed: { signature: string, key: string } | undefined
 
   function notifyCancelledRace() {
     ElMessage.warning('导出文件已生成，未自动下载，可按需手动下载')
@@ -183,14 +192,15 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
     stopPolling()
     const token = ++generation
     const previousDismissal = dismissal
+    // 只在本入口的下一次同范围人工重试中使用。与请求体一样将 ID 转成字符串，保留顺序。
+    const signature = JSON.stringify([request.format, request.bah, request.sjh, request.ids?.map(String) ?? []])
+    const key = request.idempotencyKey || (unconfirmed?.signature === signature ? unconfirmed.key : createIdempotencyKey(request))
+    unconfirmed = undefined
     downloading.value = false
     creating.value = true
     cancelling.value = false
     try {
-      const response = await createArchiveExportJob({
-        ...request,
-        idempotencyKey: request.idempotencyKey || createIdempotencyKey(request),
-      })
+      const response = await createArchiveExportJob({ ...request, idempotencyKey: key })
       if (typeof response.data?.id !== 'string' || !response.data.id.trim()) {
         if (disposed || token !== generation) { return null }
         throw new Error('服务器未返回有效的导出任务编号')
@@ -228,6 +238,9 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
     catch (error) {
       if (disposed || token !== generation) { return null }
       if (isSessionAccessDenied(error)) { dismiss() }
+      else if (!request.idempotencyKey && !creationRejected(error)) {
+        unconfirmed = { signature, key }
+      }
       throw error
     }
     finally {
@@ -285,6 +298,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
   }
 
   async function discard() {
+    unconfirmed = undefined
     const current = job.value
     generation++
     stopPolling()
@@ -333,6 +347,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
 
   function dismiss() {
     // 仅撤下本地任务，迟到的创建回执不能借用下一会话发起取消。
+    unconfirmed = undefined
     dismissal++
     generation++
     stopPolling()
@@ -347,6 +362,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
       if (mode !== 'internal') { dismiss() }
     }, { flush: 'sync' })
     onScopeDispose(() => {
+      unconfirmed = undefined
       disposed = true
       generation++
       downloading.value = false

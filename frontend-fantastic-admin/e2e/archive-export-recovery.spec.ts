@@ -65,6 +65,35 @@ async function interceptJobs(page: Page, offline = false) {
   return { creations, polls, cancellations }
 }
 
+test('三类导出创建已受理但响应丢失，再次点击分别复用原键', async ({ page }) => {
+  const { creations } = await interceptJobs(page)
+  const accepted = new Map<string, string>()
+  await page.route(jobs, (route) => {
+    const { format, ids, idempotencyKey } = route.request().postDataJSON()
+    const id = ids ? format.toLowerCase() : 'whole'
+    expect(idempotencyKey).toMatch(/^(pdf|zip):.+/)
+    if (!accepted.has(id)) {
+      accepted.set(id, idempotencyKey)
+      return route.abort('connectionreset')
+    }
+    expect(idempotencyKey).toBe(accepted.get(id))
+    return route.fallback()
+  })
+  await page.goto(`/archive?bah=${firstBah}`)
+  await page.locator('.thumb-check').first().click()
+  const actions = page.locator('.archive-bottom-actions')
+  for (const { name, id } of exportsToStart) {
+    const start = actions.getByRole('button', { name })
+    const lost = page.waitForEvent('requestfailed', request => request.url().endsWith('/archive-exports/jobs'))
+    await start.click()
+    await lost
+    await start.click()
+    await expect.poll(() => creations.includes(id)).toBe(true)
+  }
+  expect(new Set(accepted.values()).size).toBe(3)
+  expect(creations).toEqual(['whole', 'zip', 'pdf'])
+})
+
 for (const wall of [false, true]) {
   test(`${wall ? '全景断网' : '侧栏 503'}，三类任务分别恢复且不重复创建，取消另需确认`, async ({ page }) => {
     const { creations, polls, cancellations } = await interceptJobs(page, wall)

@@ -82,6 +82,88 @@ describe('useArchiveExportJob', () => {
     vi.useRealTimers()
   })
 
+  it('回执丢失后手动重试沿用同一键，找回任务只交付一次，明确重建换键', async () => {
+    const task = useArchiveExportJob()
+    const input = { format: 'PDF' as const, bah: '0012', sjh: '19', ids: [1, 2] }
+    api.createArchiveExportJob
+      .mockRejectedValueOnce(new Error('response lost'))
+      .mockRejectedValueOnce({ response: { status: 504 } })
+      .mockResolvedValueOnce({ data: job('found', 'PENDING') })
+      .mockResolvedValueOnce({ data: job('new', 'PENDING') })
+    api.getArchiveExportJob.mockResolvedValue({ data: job('found', 'SUCCESS') })
+
+    await expect(task.start(input)).rejects.toThrow('response lost')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.createArchiveExportJob).toHaveBeenCalledTimes(1)
+    await expect(task.start(input)).rejects.toMatchObject({ response: { status: 504 } })
+    const retry = task.start({ ...input, ids: ['1', '2'] })
+    expect(await task.start(input)).toBeNull()
+    await retry
+    const key = api.createArchiveExportJob.mock.calls[0][0].idempotencyKey
+    expect(key).toMatch(/^pdf:.+/)
+    expect(api.createArchiveExportJob.mock.calls.map(([r]) => r.idempotencyKey)).toEqual([key, key, key])
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api.getArchiveExportJob).toHaveBeenCalledExactlyOnceWith('found')
+    expect(exportDownload.downloadExportJobToBrowser).toHaveBeenCalledTimes(1)
+    await task.start(input)
+    expect(api.createArchiveExportJob.mock.calls[3][0].idempotencyKey).not.toBe(key)
+    expect(task.job.value?.id).toBe('new')
+  })
+
+  it('创建编号无效时保留原键，重试已完成的任务需主动下载', async () => {
+    const task = useArchiveExportJob()
+    const input = { format: 'ZIP' as const, bah: '0012' }
+    api.createArchiveExportJob.mockResolvedValueOnce({ data: {} })
+      .mockResolvedValueOnce({ data: { ...job('found', 'SUCCESS', 'ZIP'), scope: 'WHOLE_ARCHIVE' } })
+    await expect(task.start(input)).rejects.toThrow('编号')
+    await task.start(input)
+    expect(api.createArchiveExportJob.mock.calls[1][0]).toEqual(api.createArchiveExportJob.mock.calls[0][0])
+    expect(exportDownload.downloadExportJobToBrowser).not.toHaveBeenCalled()
+    await task.download()
+    expect(exportDownload.downloadExportJobWithResume).toHaveBeenCalledTimes(1)
+  })
+
+  it('确认前更换病案、住院号、格式、范围、顺序或选页均不沿用原键，显式键优先', async () => {
+    const task = useArchiveExportJob()
+    const request = { format: 'ZIP' as const, bah: '0012', sjh: '34', ids: [1, 2] }
+    api.createArchiveExportJob.mockRejectedValue({ code: 503 })
+    const variants = [
+      { bah: '12' },
+      { sjh: '35' },
+      { format: 'PDF' as const },
+      { ids: [] },
+      { ids: [2, 1] },
+      { ids: [1, 3] },
+      { idempotencyKey: 'caller-key' },
+    ]
+    for (const change of variants) {
+      await expect(task.start(request)).rejects.toMatchObject({ code: 503 })
+      await expect(task.start({ ...request, ...change })).rejects.toMatchObject({ code: 503 })
+    }
+    const keys = api.createArchiveExportJob.mock.calls.map(([r]) => r.idempotencyKey)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(keys.at(-1)).toBe('caller-key')
+  })
+
+  it.each(['discard', 'dismiss', 'denied', 'conflict', 'invalid'])('创建结果未知后 %s 清除重试凭据', async (reset) => {
+    const task = useArchiveExportJob()
+    const input = { format: 'ZIP' as const, bah: '0012', ids: [1] }
+    api.createArchiveExportJob.mockRejectedValueOnce({ code: 503 })
+    await expect(task.start(input)).rejects.toMatchObject({ code: 503 })
+    if (reset === 'discard') { await task.discard() }
+    else if (reset === 'dismiss') { task.dismiss() }
+    else {
+      const error = reset === 'denied' ? { code: 403 } : reset === 'conflict' ? { response: { status: 409 } } : { code: 400 }
+      api.createArchiveExportJob.mockRejectedValueOnce(error)
+      await expect(task.start(input)).rejects.toBe(error)
+      expect(api.createArchiveExportJob.mock.calls[1][0]).toEqual(api.createArchiveExportJob.mock.calls[0][0])
+    }
+    api.createArchiveExportJob.mockResolvedValueOnce({ data: job('fresh', 'SUCCESS', 'ZIP') })
+    await task.start(input)
+    const keys = api.createArchiveExportJob.mock.calls.map(([r]) => r.idempotencyKey)
+    expect(keys.at(-1)).not.toBe(keys[0])
+  })
+
   it.each([408, 429, 502, 503, 504, 'ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'])('暂时中断 %s 只重查原任务，重复点击不重复创建或读取', async (reason) => {
     const task = useArchiveExportJob('PDF')
     const polling = deferred<{ data: ReturnType<typeof job> }>()

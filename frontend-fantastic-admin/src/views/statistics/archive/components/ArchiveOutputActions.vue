@@ -5,14 +5,13 @@ import { ElMessage } from 'element-plus'
 import { ChevronRight, FileText as Document, Download, Printer } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import { archiveDownloadLabel, exportProgress, isExportActive, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from '../utils/export-presentation'
-import ArchiveLookupNotice from './ArchiveLookupNotice.vue'
+import { archiveDownloadLabel, isExportActive, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from '../utils/export-presentation'
+import ArchiveOutputNotices from './ArchiveOutputNotices.vue'
 
 const props = defineProps<{
   wall?: boolean
   internal: boolean
   selectedCount: number
-  selectionNotice: string
   printing: boolean
   pending: boolean
   changed: boolean
@@ -25,7 +24,6 @@ const emit = defineEmits<{ print: [], review: [], restore: [] }>()
 const narrow = useMediaQuery('(max-width: 720px)')
 const wideWall = computed(() => props.wall && !narrow.value)
 const active = computed(() => [props.whole, props.zip, props.pdf].filter(isExportActive))
-const selectionBusy = computed(() => active.value.some(item => item.requiresSelection))
 const printLabel = computed(() => `打印选中页面（${props.selectedCount}）`)
 const wholeLabel = computed(() => archiveDownloadLabel(props.whole.job))
 const pdfLabel = computed(() => pdfExportLabel(props.pdf.job, props.selectedCount))
@@ -75,25 +73,11 @@ async function activate(item: ArchiveExportControl) {
 
 <template>
   <div :class="wall ? 'archive-wall-toolbar-actions' : 'archive-bottom-actions'">
-    <ArchiveLookupNotice v-if="internal" :pending="pending" :changed="changed" @restore="emit('restore')" />
-    <div v-if="active.length" class="export-progress">
-      <div v-for="item in active" :key="item.name" class="export-state">
-        <span role="status">
-          {{ item.name }} · {{ exportProgress(item) }}
-        </span>
-        <el-button
-          v-if="item.issue?.retryable"
-          size="small" link type="primary"
-          :disabled="blocked || item.busy"
-          :aria-label="`重新查询${item.name}进度`"
-          @click="item.retryStatus(item.issue.id)"
-        >
-          重新查询进度
-        </el-button>
-      </div>
-      <span v-if="selectionBusy" role="status">修改选页将停止本次导出</span>
-    </div>
-    <span v-if="selectionNotice" class="archive-selection-notice" role="status">{{ selectionNotice }}</span>
+    <ArchiveOutputNotices
+      :wall="wall" :pending="internal && pending" :changed="internal && changed"
+      :active="active" :blocked="blocked" :selected-count="selectedCount"
+      @restore="emit('restore')"
+    />
     <div v-if="internal" class="archive-selection-actions" :class="{ 'is-compact': !wideWall }" role="group" :aria-label="`对已选 ${selectedCount} 张影像的操作`">
       <button
         type="button"
@@ -139,12 +123,6 @@ async function activate(item: ArchiveExportControl) {
 </template>
 
 <style scoped>
-.archive-selection-notice {
-  grid-column: 1 / -1;
-  font-size: var(--mrr-font-size-xs);
-  color: var(--text-primary);
-}
-
 .selection-review-trigger {
   display: inline-flex;
   flex: none;
@@ -216,9 +194,7 @@ async function activate(item: ArchiveExportControl) {
   margin: 0;
 }
 
-.archive-wall-toolbar-actions,
-.export-progress,
-.export-state {
+.archive-wall-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--mrr-space-2);
@@ -227,35 +203,9 @@ async function activate(item: ArchiveExportControl) {
   max-width: 100%;
 }
 
-.export-progress {
-  grid-column: 1 / -1;
-  gap: var(--mrr-space-1) var(--mrr-space-3);
-  font-size: var(--mrr-font-size-xs);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
-.archive-bottom-actions .export-progress {
-  display: grid;
-}
-
-.export-state {
-  justify-content: space-between;
-  color: var(--text-primary);
-}
-
-.export-state :deep(.el-button) {
-  flex: none;
-}
-
 @media (min-width: 1101px) {
   .archive-wall-toolbar-actions {
     flex: 1 1 0;
-    justify-content: flex-end;
-  }
-
-  .archive-wall-toolbar-actions .export-progress {
-    gap: 0 var(--mrr-space-2);
     justify-content: flex-end;
   }
 

@@ -1309,6 +1309,8 @@ test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮�
   await expect(meta).toHaveCSS('pointer-events', 'none')
   await card.hover()
   await expect(meta).toHaveCSS('opacity', '1')
+  // 核对病案期间也能悬停预览，此时还不能勾选。
+  await expect(card.getByRole('checkbox')).toBeEnabled()
   await card.locator('.thumb-media').click({ modifiers: ['Control'] })
   await expect(card).toHaveClass(/checked/)
   const dot = (el: Element) => {

@@ -65,7 +65,12 @@ test('四位数选页量切换分类后保留总数和打印限制，紧凑操�
   await page.locator('button.type-tab:enabled').nth(1).click()
   await expect(page.locator('.thumb-item')).toHaveCount(3)
   const actions = page.locator('.archive-bottom-actions')
-  await expect(actions.locator('.archive-selection-notice')).toHaveText('每次最多打印 50 张')
+  const limit = actions.getByRole('status').filter({ hasText: '每次最多打印 50 张' })
+  await expect(limit.locator('svg[aria-hidden="true"]')).toBeVisible()
+  await page.locator('[name=archive-bah]').fill('00888888')
+  await expect(actions.getByRole('status')).toHaveCount(2)
+  await actions.getByRole('button', { name: '恢复条件' }).press('Enter')
+  await expect(limit).toBeVisible()
   const group = actions.locator('.archive-selection-actions')
   for (const count of [1000, 999]) {
     if (count === 999) { await page.locator('.thumb-check').first().click() }

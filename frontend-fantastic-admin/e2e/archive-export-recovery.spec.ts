@@ -118,7 +118,8 @@ for (const wall of [false, true]) {
       await expect.poll(() => actions.evaluate((el) => {
         const labels = [...el.querySelectorAll('.archive-selection-actions .el-button > span')]
         return {
-          fits: el.scrollWidth <= el.clientWidth + 1,
+          fits: [el, ...el.querySelectorAll('.output-notices, .notice-row, .notice-row > span, .notice-row button')]
+            .every(node => node.scrollWidth <= node.clientWidth + 1),
           readable: labels.filter(node => node.clientWidth && node.scrollWidth <= node.clientWidth + 1).length,
         }
       })).toEqual({ fits: true, readable: 3 })
@@ -130,7 +131,9 @@ for (const wall of [false, true]) {
     await page.setViewportSize({ width: 1366, height: 768 })
     for (const { id, label } of exportsToStart) {
       expect(polls.filter(value => value === id)).toHaveLength(3)
-      await actions.getByRole('button', { name: `重新查询${label}进度`, exact: true }).click()
+      const retry = actions.getByRole('button', { name: `重新查询${label}进度`, exact: true })
+      if (wall) { await retry.click() }
+      else { await retry.press('Enter') }
       await expect.poll(() => polls.filter(value => value === id).length).toBe(4)
     }
     await expect(recover).toHaveCount(0)

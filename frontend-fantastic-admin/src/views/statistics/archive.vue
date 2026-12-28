@@ -878,7 +878,6 @@ watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.i
 const outputControls = computed(() => ({
   internal: showSelectionStatus.value,
   selectedCount: selectedCount.value,
-  selectionNotice: selectedCount.value > ARCHIVE_PRINT_MAX_IMAGES ? `每次最多打印 ${ARCHIVE_PRINT_MAX_IMAGES} 张` : '',
   pending: pendingResult.value,
   changed: draftChanged.value,
   blocked: outputBlocked.value,

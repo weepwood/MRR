@@ -1435,6 +1435,7 @@ test('工具栏材质实时同步分类与更多浮层，外观持久化且不�
   await expect(category).toHaveCSS('box-shadow', 'none')
   await expect(category).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect.poll(material).toMatchObject({ blur: 'blur(14px)' })
+  await expect(category.getByRole('combobox', { name: '影像分类' })).toBeEnabled()
   const initial = await next.boundingBox()
   await category.click()
   const popper = page.locator('.el-select__popper.reader-toolbar-category-popper:visible')

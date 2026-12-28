@@ -7,6 +7,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { hasPermission } from '@/utils/session'
+import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
 import { getTypeLabel, TYPE_OPTIONS } from '../constants'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { useToolbarAppearance } from '../utils/reader-settings'
@@ -40,6 +41,9 @@ const emit = defineEmits<{
   navigate: [delta: number]
   toggle: [intent?: SelectionIntent]
 }>()
+
+const categoryOpen = ref(false)
+keepToolbarOpen(() => categoryOpen.value)
 
 function navigate(delta: number, event: MouseEvent) {
   emit('navigate', delta)
@@ -118,6 +122,7 @@ watch([() => props.image, canEdit], () => {
       :fallback-placements="props.compact ? ['left-start', 'bottom-start', 'top-start'] : ['top-start', 'right-start', 'left-start']"
       :disabled="!canEdit" :loading="props.savingType"
       size="small"
+      @visible-change="categoryOpen = $event"
       @change="confirmType"
     >
       <template v-if="props.compact" #prefix>

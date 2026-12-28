@@ -825,11 +825,7 @@ body .mrr-floating-viewer-toolbar .viewer-page-button:focus-visible {
   outline-offset: 1px;
 }
 
-body .el-image-viewer__actions.mrr-floating-viewer-toolbar.is-toolbar-vertical {
-  width: 48px;
-  padding-inline: 7px;
-}
-
+/* 展开后与方形入口等宽，避免指针停在边缘时来回触发展开和收起。 */
 body .mrr-floating-viewer-toolbar.is-toolbar-vertical .viewer-toolbar-content {
   width: 32px;
   max-height: none;

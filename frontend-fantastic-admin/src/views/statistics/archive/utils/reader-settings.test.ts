@@ -9,6 +9,12 @@ afterEach(() => {
 })
 
 describe('reading settings preferences', () => {
+  it('defaults to hover, and pinning clears old manual collapse without moving the toolbar', () => {
+    expect(readReaderPreferences().autoHide).toBe(true)
+    writeReaderPreferences({ toolbar: { position: { x: 0.2, y: 0.9 }, direction: 'vertical', collapsed: true } })
+    writeReaderPreferences({ autoHide: false })
+    expect(readReaderPreferences()).toMatchObject({ autoHide: false, toolbar: { position: { x: 0.2, y: 0.9 }, direction: 'vertical', collapsed: false } })
+  })
   it('normalizes, persists and resets the shared material without altering layout', () => {
     expect(normalizeToolbarAppearance({ opacity: NaN, blur: Infinity, glass: 'false' })).toEqual(DEFAULT_TOOLBAR_APPEARANCE)
     expect(normalizeToolbarAppearance({ opacity: 1, blur: 99, glass: false })).toEqual({ glass: false, opacity: 70, blur: 24 })
@@ -29,6 +35,7 @@ describe('reading settings preferences', () => {
     localStorage.setItem(FULLSCREEN_MODE_KEY, 'true')
     expect(readReaderPreferences()).toEqual({
       appearance: DEFAULT_TOOLBAR_APPEARANCE,
+      autoHide: true,
       autoLong: true,
       inlineToolbar: { position: null, direction: 'horizontal', collapsed: false },
       items: ['rotate'],
@@ -43,6 +50,7 @@ describe('reading settings preferences', () => {
       writeReaderPreferences({ toolbar: { position: null, direction: 'vertical', collapsed: false } })
       expect(readReaderPreferences()).toEqual({
         appearance: DEFAULT_TOOLBAR_APPEARANCE,
+        autoHide: true,
         autoLong: true,
         inlineToolbar: { position: null, direction: 'horizontal', collapsed: false },
         items: [],

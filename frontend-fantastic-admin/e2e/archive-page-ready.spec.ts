@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { firstBah, holdRequest, prepareReader } from './helpers/reader-sample'
+import { keepReaderToolbarVisible } from './helpers/reading-settings'
 
 const current = (page: Page) => page.locator('.inline-image-viewport img.preview-image')
 const selection = (page: Page) => page.locator('.archive-selection-count')
@@ -9,7 +10,11 @@ async function startReading(page: Page) {
   await page.goto(`/archive?bah=${firstBah}`)
   await expect(page.locator('.archive-download-all')).toBeEnabled()
   await expect(current(page)).toHaveClass(/is-loaded/)
-  await page.locator('.preview-panel').focus()
+  // 启动时影像可能先加载完，等阅读区真正可见、获焦后再发送快捷键。
+  const reader = page.locator('.preview-panel')
+  await expect(reader).toBeVisible()
+  await reader.focus()
+  await expect(reader).toBeFocused()
 }
 
 test('原图未就绪时回车不选页，不排队，保留手动勾选和明确取消', async ({ page }) => {
@@ -80,6 +85,7 @@ test('同一轮快速翻页和回车不能沿用旧页就绪状态，迟到的�
 })
 
 test('加载失败时拒绝回车选页，原图重试成功后才接受下一次按键', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   let fail = true
   await prepareReader(page)
   await page.route('**/reader-sample/*-1.svg', route => fail ? route.fulfill({ status: 503, body: '' }) : route.fallback())
@@ -143,6 +149,7 @@ test('退出全屏时目录焦点与当前影像一致，Tab 勾选和后续聚�
 })
 
 test('全屏失败后用鼠标重试当前页，恢复前不能选页、改分类或切换尺寸', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   let fail = true
   await prepareReader(page)
   await page.route('**/reader-sample/*-1.svg', route => fail ? route.fulfill({ status: 404, body: '' }) : route.fallback())
@@ -175,6 +182,7 @@ test('全屏失败后用鼠标重试当前页，恢复前不能选页、改分�
 })
 
 test('平铺与全屏均按当前原图就绪状态选页，迟到的旧图不能解除限制', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   const gate = holdRequest()
   await prepareReader(page)
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' })))

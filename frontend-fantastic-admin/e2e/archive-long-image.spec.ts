@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
-import { chooseReadingSetting } from './helpers/reading-settings'
+import { chooseReadingSetting, expectSquareToolbarHandle, keepReaderToolbarVisible } from './helpers/reading-settings'
 
 test.beforeEach(async ({ page }, info) => {
+  await keepReaderToolbarVisible(page)
   if (info.title.startsWith('默认全屏整图预览')) { return }
   await page.addInitScript(() => {
     if (localStorage.getItem('MRR-ADMIN:archive-fullscreen-auto-long') === null) {
@@ -570,7 +571,8 @@ test('全屏工具栏拖至真正底边，统一分类栏，收起展开保持�
   await expect(expand).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByRole('region', { name: '影像显示增强' })).toHaveCount(0)
   await expect(bar.locator('.viewer-toolbar-content')).toBeHidden()
-  await expect.poll(async () => (await box()).width).toBeLessThan(90)
+  await expectSquareToolbarHandle(bar)
+  expect((await box()).width).toBeLessThan(90)
   await expect.poll(async () => { const b = await box(); return b.y + b.height }).toBeCloseTo(884, 0)
   await expect(expand).toBeVisible()
   await expand.click()
@@ -634,7 +636,7 @@ test('纵向全屏工具栏统一翻页分类与选中，收起和方向刷新�
   await page.keyboard.press('ArrowDown')
   await clickTool(page, '收起工具栏')
   const expand = bar.getByRole('button', { name: '展开工具栏' })
-  await expect(expand).toBeVisible()
+  await expectSquareToolbarHandle(bar)
   await expect(bar.locator('.viewer-toolbar-content')).toBeHidden()
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('MRR-ADMIN:archive-viewer-toolbar-position') || '{}').collapsed)).toBe(true)
   await page.keyboard.press('Escape')

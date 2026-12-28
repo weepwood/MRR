@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { firstBah, holdRequest, prepareReader } from './helpers/reader-sample'
+import { keepReaderToolbarVisible, revealReaderToolbar } from './helpers/reading-settings'
 import { settleGeometry } from './helpers/settled-geometry'
 
 // Record only the synthetic image order emitted to the system frame. No device is used.
@@ -96,6 +97,7 @@ test('打印本页只创建当前影像的预览快照，其他分类的选页�
   await page.goto(`/archive?bah=${firstBah}`)
   const outputs = await observeOutputFrame(page)
   const print = page.getByRole('button', { name: '打印本页', exact: true })
+  await revealReaderToolbar(page)
   await expect(print).toBeEnabled()
   const dialog = page.getByRole('dialog', { name: '打印预览' })
   const previews = dialog.locator('.print-thumbnail img')
@@ -114,6 +116,7 @@ test('打印本页只创建当前影像的预览快照，其他分类的选页�
   await check.nth(4).click()
   await page.locator('.thumb-item').nth(2).click()
   await expect(page.locator('.archive-image-position')).toHaveText('3 / 6 张')
+  await revealReaderToolbar(page)
   await print.click()
   await expect(dialog).toContainText('仅本页，原已选 2 张保留')
   await expect(previews).toHaveCount(1)
@@ -134,6 +137,7 @@ test('打印本页只创建当前影像的预览快照，其他分类的选页�
 })
 
 test('查阅打印按阅读区宽度保留本页入口，四位数选页不改变打印对象', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await prepareReader(page, { count: 1000 })
   await page.goto(`/archive?bah=${firstBah}&page=3`)
   await expect(page.locator('.archive-download-all')).toBeEnabled()
@@ -183,6 +187,7 @@ test('查阅打印按阅读区宽度保留本页入口，四位数选页不改�
 })
 
 test('打印本页等待显示原图和资料核对，有未提交的换号时禁用', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   const image = holdRequest()
   const patient = holdRequest()
   await prepareReader(page, { slowPatient: patient.ready })
@@ -215,6 +220,7 @@ test('已有工具栏配置保持，打印本页可从更多打开，全屏不�
   const reader = page.locator('.mrr-inline-toolbar')
   const print = (host: ReturnType<Page['locator']>) => host.getByRole('button', { name: '打印本页', exact: true })
   await expect(page.locator('.archive-download-all')).toBeEnabled()
+  await revealReaderToolbar(page)
   await expect(print(reader)).toHaveCount(0)
   await reader.getByRole('button', { name: '更多工具', exact: true }).click()
   await print(reader).click()
@@ -224,6 +230,7 @@ test('已有工具栏配置保持，打印本页可从更多打开，全屏不�
   await page.locator('.preview-panel').press('Space')
   const viewer = page.locator('.el-image-viewer__wrapper')
   await expect(viewer).toBeVisible()
+  await revealReaderToolbar(page)
   await viewer.getByRole('button', { name: '更多工具', exact: true }).click()
   await expect(print(viewer)).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('MRR-ADMIN:archive-viewer-toolbar-items'))).toBe('["selection"]')

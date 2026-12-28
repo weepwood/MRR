@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
+import { revealReaderToolbar } from './helpers/reading-settings'
 
 const reply = (data: unknown) => ({ code: 200, message: 'success', data })
 
@@ -123,6 +124,7 @@ test('慢速网络：从已加载影像切到下一张时恢复加载提示', as
     await expect(img).not.toHaveClass(/is-loaded/, { timeout: 3000 })
     await expect(tip).toBeVisible()
     const viewport = page.locator('.inline-image-viewport')
+    await revealReaderToolbar(page)
     await expect(page.locator('.mrr-inline-toolbar').getByRole('button', { name: '放大影像' })).toBeDisabled()
     await viewport.hover()
     await page.mouse.wheel(0, 1200)

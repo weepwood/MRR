@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { firstBah, holdRequest, nextBah, prepareReader } from './helpers/reader-sample'
+import { revealReaderToolbar } from './helpers/reading-settings'
 
 const next = (page: Page) => page.getByRole('button', { name: '查下一份', exact: true })
 const modal = (page: Page) => page.getByRole('dialog', { name: '查下一份' })
@@ -194,6 +195,7 @@ for (const useWall of [true, false]) {
       await expect(page.locator('.archive-wall-card')).not.toHaveAccessibleName(/Ctrl|Command|Shift/)
     }
     else {
+      await revealReaderToolbar(page)
       await page.locator('.mrr-inline-toolbar').getByRole('button', { name: '更多工具', exact: true }).click()
     }
     await expect(next(page)).toHaveCount(0)

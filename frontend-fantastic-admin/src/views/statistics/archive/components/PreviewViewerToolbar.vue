@@ -2,10 +2,11 @@
 import type { ToolbarDirection } from '../utils/floating-toolbar'
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Expand, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Expand, EyeOff, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
-import { openReadingSettings, READER_PREFERENCES_CHANGED, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
+import { openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, writeReaderPreferences } from '../utils/reader-settings'
 import { normalizeToolbarItems, splitToolbarItems, toolbarAvailableSpace } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
 import ReaderToolbarTool from './ReaderToolbarTool.vue'
@@ -31,10 +32,13 @@ const props = defineProps<{
   adjustmentsOpen: boolean
 }>()
 const emit = defineEmits<{ seek: [index: number], command: [command: ToolCommand], resetPosition: [], toggleDirection: [], toggleCollapsed: [], toggleAutoLong: [], openMore: [], fullscreen: [] }>()
-const configured = ref<ToolbarItemId[]>(readReaderPreferences().items)
+const defaults = readReaderPreferences()
+const configured = ref<ToolbarItemId[]>(defaults.items)
+const autoHide = ref(defaults.autoHide)
 function syncReaderPreferences(event: Event) {
-  const items = (event as CustomEvent<{ items?: ToolbarItemId[] }>).detail?.items
-  if (items) { configured.value = normalizeToolbarItems(items) }
+  const patch = (event as CustomEvent<Partial<typeof defaults>>).detail
+  if (patch?.items) { configured.value = normalizeToolbarItems(patch.items) }
+  if (patch?.autoHide !== undefined) { autoHide.value = patch.autoHide }
 }
 onMounted(() => window.addEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
 onBeforeUnmount(() => window.removeEventListener(READER_PREFERENCES_CHANGED, syncReaderPreferences))
@@ -138,6 +142,7 @@ function turn(delta: number, event?: MouseEvent) {
 }
 
 const moreOpen = ref(false)
+keepToolbarOpen(() => moreOpen.value || editingPage.value || props.adjustmentsOpen || readingSettingsOpen.value)
 const customizing = ref(false)
 const moreButton = ref<HTMLButtonElement | null>(null)
 const morePanel = ref<HTMLElement | null>(null)
@@ -299,6 +304,9 @@ watch(() => props.collapsed, (value) => { if (value) { closeMore() } })
         </button>
         <button type="button" class="reader-menu-button" @click="closeMore(); emit('toggleDirection')">
           <component :is="vertical ? PanelTop : PanelLeft" :size="16" />{{ vertical ? '切换横向工具栏' : '切换纵向工具栏' }}
+        </button>
+        <button type="button" class="reader-menu-button" role="switch" :aria-checked="autoHide" @click="closeWithFocus(); writeReaderPreferences({ autoHide: !autoHide })">
+          <EyeOff :size="16" /><span>自动隐藏工具栏</span><Check v-if="autoHide" class="reader-menu-check" :size="15" />
         </button>
         <button type="button" class="reader-menu-button" @click="closeMore(); emit('toggleCollapsed')">
           <Minus :size="16" />收起工具栏

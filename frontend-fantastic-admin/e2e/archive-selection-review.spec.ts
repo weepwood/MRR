@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 import { firstBah, prepareReader } from './helpers/reader-sample'
+import { revealReaderToolbar } from './helpers/reading-settings'
 
 async function selectTwoCategories(page: Page) {
   await prepareReader(page)
@@ -232,6 +233,7 @@ test('全景直达后切换分类、跨类定位与退出全屏，下一键接�
   await expect(cards.nth(1).locator('img')).toHaveClass(/is-loaded/)
   await page.keyboard.press('Space')
   const viewer = page.locator('.el-image-viewer__wrapper')
+  await revealReaderToolbar(page)
   await viewer.locator('.viewer-page-button').click()
   const field = viewer.getByRole('textbox', { name: '跳转页码' })
   await field.fill('99')

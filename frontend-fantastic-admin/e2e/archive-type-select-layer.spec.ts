@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { expect, test } from '@playwright/test'
 import { isolateLocalVisualSettings } from './helpers/local-visual-settings'
-import { chooseReadingSetting } from './helpers/reading-settings'
+import { chooseReadingSetting, keepReaderToolbarVisible } from './helpers/reading-settings'
 import { trackResizeErrors } from './helpers/resize-errors'
 
 test.beforeEach(async ({ page }) => { await isolateLocalVisualSettings(page) })
@@ -42,6 +42,7 @@ async function mockArchivePage(page: import('@playwright/test').Page, scanCount 
  * 点不动。这条用例守住「下拉必须浮在工具栏之上且每一项都能命中」。
  */
 test('影像分类下拉浮在预览工具栏之上，每一项都可点击', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
 
   await page.goto('/archive?bah=00009301')
@@ -95,6 +96,7 @@ test('影像分类下拉浮在预览工具栏之上，每一项都可点击', as
  * 这条用例守住「确认弹窗必须浮在全屏影像与预览工具栏之上，且遮罩把工具栏一起盖住」。
  */
 test('确认分类变更弹窗浮在全屏影像与预览工具栏之上', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
 
   await page.goto('/archive?bah=00009301')
@@ -181,6 +183,7 @@ function luminanceOf(color: string) {
  * 这条用例守住「控件底色与图标都跟随主题」：浅色是亮底深字，暗色是深底亮字。
  */
 test('全屏查看的操作控件跟随主题配色，浅色主题下不再是深色块', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
 
   const readControls = () => page.evaluate(() => {
@@ -269,6 +272,7 @@ const LARGE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="620" height="8
  * 点图片不关闭、点图片之外的空白关闭（canvas 层原本铺满视口，会把空白点击全吃掉）。
  */
 test('全屏查看：背景虚化、点图片不关闭、点空白关闭', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
   // 后注册的 route 优先，用它换掉 1×1 占位图，保证图片区域有真实尺寸
   await page.route('**/mock/scan-1.png', route => route.fulfill({
@@ -408,6 +412,7 @@ test('单页预览的影像按原始比例显示，横版不被压扁、竖版�
  * 且工具条压在全屏影像之上可点」。
  */
 test('平铺模式下的全屏查看同样带分类切换、翻页与选中工具条', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page, 2)
   await page.addInitScript(() => {
     localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' }))
@@ -502,6 +507,7 @@ test('平铺模式隐藏页码和分类后仍可勾选影像', async ({ page }) 
 })
 
 test('全屏分类确认期间切换影像时取消本次修改', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page, 2)
   await page.addInitScript(() => {
     localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' }))
@@ -536,6 +542,7 @@ test('全屏分类确认期间切换影像时取消本次修改', async ({ page 
 })
 
 test('平铺模式紧凑卡片保持比例、选中与全屏操作', async ({ page }, testInfo) => {
+  await keepReaderToolbarVisible(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await mockArchivePage(page, 4)
   await page.addInitScript(() => {
@@ -713,6 +720,7 @@ test('不支持图片比例属性时平铺卡片仍保持尺寸和操作', async
 })
 
 test('列表复选框可辨认且全屏工具栏键盘操作与窄屏布局独立', async ({ page }, testInfo) => {
+  await keepReaderToolbarVisible(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({ app: { themePalette: 'mrr', colorScheme: 'light', enableMotion: false }, layout: { enableMobileAdaptation: true } })))
   await mockArchivePage(page, 3)
@@ -902,6 +910,7 @@ test('URL影像定位及分类刷新不重复查询病案', async ({ page }) => 
 })
 
 test('鼠标翻页后恢复阅读快捷键，键盘聚焦按钮仍原生激活', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800001')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const toolbar = page.locator('.preview-toolbar')
@@ -951,6 +960,7 @@ test('鼠标翻页后恢复阅读快捷键，键盘聚焦按钮仍原生激活',
 })
 
 test('鼠标分类和全屏工具栏翻页后阅读快捷键仍有效', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800999')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const position = page.locator('.archive-image-position')
@@ -1309,6 +1319,7 @@ test('全景平铺普通点击不勾选，修饰键多选且不打开全屏', as
 })
 
 test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮信息条不遮挡影像', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800001')
   const types = page.locator('.type-tab-label')
   const card = page.locator('.thumb-item').first()
@@ -1385,6 +1396,7 @@ test('分类编号默认隐藏，显示设置实时生效并持久化，悬浮�
 })
 
 test('分类收纳到更多菜单时确认仍能保存当前影像', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await mockArchivePage(page)
   await page.addInitScript(() => {
     localStorage.setItem('MRR-ADMIN:archive-viewer-toolbar-items', JSON.stringify(['selection']))
@@ -1410,6 +1422,7 @@ test('分类收纳到更多菜单时确认仍能保存当前影像', async ({ pa
 })
 
 test('阅读区域回车幂等选中、组合键取消、重复抑制与单步撤销', async ({ page }) => {
+  await keepReaderToolbarVisible(page)
   await page.goto('/archive?bah=00800001')
   const reader = page.getByRole('region', { name: '影像阅读区域' })
   const check = (n: number) => page.getByRole('checkbox', { name: `勾选第 ${n} 张影像` })

@@ -115,6 +115,7 @@ function contextMenuItems(routeItem: Tabbar.recordRaw) {
 // A single Element Plus dropdown serves all tabs. The virtual anchor preserves
 // the pointer position without adding a second interactive node to each tab.
 const contextMenu = ref<DropdownInstance>()
+const contextMenuVisible = ref(false)
 const contextTab = shallowRef<Tabbar.recordRaw>()
 const contextAnchor = shallowRef<HTMLElement>()
 const contextReference = shallowRef({ getBoundingClientRect: () => new DOMRect() })
@@ -158,6 +159,7 @@ function restoreContextFocus(event: KeyboardEvent) {
   if (contextAnchor.value?.isConnected) { contextAnchor.value.focus({ preventScroll: true }) }
 }
 function onContextVisibleChange(visible: boolean) {
+  contextMenuVisible.value = visible
   if (visible) { document.addEventListener('keydown', restoreContextFocus, true) }
   else { document.removeEventListener('keydown', restoreContextFocus, true) }
 }
@@ -262,7 +264,7 @@ onUnmounted(() => {
             <div class="size-full">
               <div class="tab-dividers" />
               <div class="tab-background" />
-              <MrrTooltip :show-after="1000" placement="bottom">
+              <MrrTooltip :show-after="1000" placement="bottom" :disabled="contextMenuVisible && contextTab?.tabId === element.tabId">
                 <div class="tab-content">
                   <div :key="element.tabId" class="title" :class="{ 'title--has-action': tabbarStore.list.length > 1 }">
                     <FaIcon v-if="settingsStore.settings.tabbar.enableIcon && element.icon" :name="element.icon" class="icon" />

@@ -1,5 +1,5 @@
-import { Plus } from '@element-plus/icons-vue'
 import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus'
+import { Plus } from 'lucide-vue-next'
 import { createPinia } from 'pinia'
 import { createApp, h, ref } from 'vue'
 import MrrDrawer from '../../src/components/MrrDrawer/index.vue'

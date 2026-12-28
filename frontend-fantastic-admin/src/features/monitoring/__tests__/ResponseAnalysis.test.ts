@@ -35,6 +35,9 @@ const analysisData = {
   ],
 }
 
+// 布尔 stub 仍会调用异步组件的加载器，可能在用例结束后才导入图表依赖。
+const trendStub = { props: ['data'], template: '<div class="response-trend-chart">{{ data.length }}</div>' }
+
 function mountPage(chartErrorHandler?: (error: unknown) => void) {
   return mount(ResponseAnalysisSection, {
     global: {
@@ -53,7 +56,7 @@ function mountPage(chartErrorHandler?: (error: unknown) => void) {
         'el-option': true,
         'el-table': { props: ['data'], template: '<div class="el-table"><div v-for="row in data" :key="row.routePattern" class="slow-row">{{ row.method }} {{ row.routePattern }}</div><slot /></div>' },
         'el-table-column': true,
-        'ResponseTrendChart': chartErrorHandler ? false : { props: ['data'], template: '<div class="response-trend-chart">{{ data.length }}</div>' },
+        'ResponseTrendChart': chartErrorHandler ? false : trendStub,
       },
     },
   })
@@ -208,7 +211,7 @@ it('响应分析停用时取消读取，激活只恢复一次，迟到结果不�
   const visible = ref(true)
   const wrapper = mount(defineComponent({
     setup: () => () => h(KeepAlive, () => visible.value ? h(ResponseAnalysisSection) : null),
-  }), { global: { stubs: { 'ResponseTrendChart': true, 'el-table': true, 'el-table-column': true, 'el-button': true }, directives: { loading: () => {} } } })
+  }), { global: { stubs: { 'ResponseTrendChart': trendStub, 'el-table': true, 'el-table-column': true, 'el-button': true }, directives: { loading: () => {} } } })
   try {
     expect(getResponseMetricAnalysis).toHaveBeenCalledTimes(1)
     const signal = getResponseMetricAnalysis.mock.calls[0][1]

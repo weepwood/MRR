@@ -7,12 +7,12 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 本地基线 `6693a5d8`，打印调度断言 `4cffc689`、统一检查 `502de7e5`。两项前端任务的三组盲测各通过 36 项。按需读取领域规则。合并前核对 PR 与 Windows 打包门禁，回退按文档、检查、断言逆序。 |
-| P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | A5–A9 优化打印进度、检索、选页、长字段、导出提醒与全景悬浮工具栏。A10 修复定位、快捷键误选与全屏重试。A11 `14a34fab`、`c00418d6` 优先保留单页打印，改善长分类名和千张平铺的键盘浏览。A11 全站 Chromium 1298 项通过。A12 `b85b8980` 默认悬停展开，自动与手动收起均为正方形，Chromium 相关回归 296 项通过。A13 `ff6a30b9` 优化阅读增强、打印对照和批量处理。重排复用本批副本，合并进度刷新，Chromium 关联回归 298 项通过。A5 单独返回首张未稳定提速，工作站与出纸待 #350。 |
-| P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) | `d48b56c5` 本地回归通过。编辑与导入互斥复核，统计回执与审计区分匹配和变化。修复组件页溢出及数据表表头跳动。院内批次锁等待、历史冲突和 Windows 待验。 |
-| P1 | [导出创建回执与审计队列](docs/engineering/export-audit-reliability-20261228.md) | 本地修复同范围重试重复入队和失败审计阻塞。业务代码及测试精简至 `28cb9062`，`f67db255` 修正过期测试数据。院内代理、持久故障告警和 Windows 权限待验。 |
-| P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | `c90c1fc1` 本地回归通过，浏览器按维护者要求仅验 Chromium。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
-| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md#标签页右键菜单首轮重试) | #939–#941 已合入。本地至 `bda96bdb` 已修复并行页面刷新与菜单遮挡，Chromium 八片核对通过。下次 Linux CI 复核第 2 片菜单与控件是否首过。 |
+| P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 两项前端任务的三组盲测各通过 36 项。扩大精简范围时先复核领域规则和业务断言，保留打印调度覆盖。 |
+| P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | 连续查档、跨类选页、单页打印、全景工具栏和影像增强已随 1.2.17 发布。单独返回首张未稳定提速，工作站与真实出纸待 #350。 |
+| P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) | 患者登记互斥校验、统计回执和窄屏布局已随 1.2.17 发布。待核对院内批次锁等待、历史冲突及 Windows 工作站。 |
+| P1 | [导出创建回执与审计队列](docs/engineering/export-audit-reliability-20261228.md) | 同范围重试去重和失败审计隔离已随 1.2.17 发布。待核对院内代理、持久故障告警和 Windows 权限。 |
+| P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | 版本核对与扫描导入保护已随 1.2.17 发布。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
+| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md#标签页右键菜单首轮重试) | 1.2.18 的 Linux Chromium 三轮均首过。若再次重试，先保存首轮报告，核对同片并行访问与整页刷新。继续关注依赖安装耗时。 |
 | P1 | [病案身份治理 A/B/C](docs/backend/archive-governance-abc.md) | 本地实现与合成回归完成。现场核实异号、旧文件及客户端兼容性，正式身份切换冻结。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |
 | P1 | [医院环境验收 #350](https://github.com/weepwood/MRR/issues/350) | 现场核对 Windows 安装与恢复、等量数据性能、医疗审计容量、真实存储、外部访问及 Chrome 86。CI 演练不能代替现场验收。 |
@@ -32,6 +32,10 @@
 [实验候选及发布阻塞](docs/backend/governance-stage-freeze-batch13.md) 是既有边界。自定义审计存储、双阶段分组、快照优化、条件OSS、外部严格候选保持默认关闭；不删除密文/账本/钥匙，不自动删除孤儿对象。无新生产证据不重复性能基准，不增加新框架、消息中间件或部署组件。
 
 ## 最近交付
+
+- **2026-12-29 · P3 · [项目审查与文档核对](docs/engineering/project-documentation-review-20261229.md)**　基于 `da27518c` 修订菜单、查档与输出、导入、运维和版本记录。增加两份发布摘要的版本检查。双站构建和本地回归范围见审查记录。仅本地，现场事项沿用 #350。
+- **2026-12-29 · 已发布**　[#958](https://github.com/weepwood/MRR/pull/958) 合入 `da27518c`，发布 [v1.2.18](release-notes/1.2.18.md)。[三轮 Linux Chromium 报告](docs/engineering/ci-tiered-verification.md#标签页右键菜单首轮重试)均未出现重试。Windows 自动恢复演练通过，院内验收仍归 #350。
+- **2026-12-28 · 已发布**　[#957](https://github.com/weepwood/MRR/pull/957) 合入 `5ae20b84`，发布 [v1.2.17](release-notes/1.2.17.md)，包括影像查阅、打印、导出、导入一致性和操作审计。
 
 - **2026-12-28 · P1 · [审计预警、行为分析及变更追踪](docs/engineering/user-operation-audit-20261227.md#审计二期实现)**　统一基线 `3e135cd4` 上完成本地验证。日志页可按账号回查预警峰值、每日与分时统计、提交后的脱敏字段差异。复用日志权限，不迁移、不回填，不自动处置。本地验证中修正了跨页查询测试与窄屏运维排查区定位。后端 2052 项单测和 856 项集成、前端 2178 项单测、8 项真实 JAR 浏览器联调通过。全站首轮 1232 项通过、1 项失败，修复后相关 48 项复测通过。AI 自审，验证与回退见专题。阈值、现场性能及保留策略由 #350、#167 复核。
 

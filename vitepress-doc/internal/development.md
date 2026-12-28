@@ -72,17 +72,13 @@ Mock 模式不能替代认证、数据库、图片服务和 OSS 的真实联调�
 
 ## 文档开发
 
-```bash
-cd vitepress-doc
-npm ci
-npm run docs:dev:user
-npm run docs:dev:internal
-```
-
-同时运行：
+从仓库根目录进入 `vitepress-doc` 执行 `npm ci`，然后在该目录下用两个终端分别启动所需站点。启动开发服务和构建都会刷新 Git 更新记录，离线配置见[更新日志工作流](./changelog-workflow.md)。
 
 ```bash
+# 终端一
 npm run docs:dev:user -- --port 5210
+
+# 终端二
 npm run docs:dev:internal -- --port 5310
 ```
 
@@ -140,7 +136,10 @@ cd backend-repo
 ## 文档检查
 
 ```bash
+python3 -m scripts.check_repository
+python3 scripts/check_main_branch_references.py
 cd vitepress-doc
+npm test
 npm run docs:build
 ```
 

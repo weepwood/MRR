@@ -13,7 +13,7 @@
 | JDK | 21+ | 后端编译与运行 |
 | Maven | 仓库自带 Wrapper 3.10.2（`./mvnw` / `.\mvnw.cmd`），无需全局 Maven | 后端构建 |
 | PostgreSQL | 16+ | 业务数据库 |
-| Node.js | `^24.15.0` 或 `>=26.0.0`（仓库 `.node-version` 为 `24.15.0`） | 前端与文档构建 |
+| Node.js | `^24.15.0` 或 `>=26.0.0`，推荐使用 `frontend-fantastic-admin/.node-version` 指定的版本 | 前端与文档构建 |
 | pnpm | 10.33.0 | 前端依赖管理 |
 | Nginx | 当前稳定版 | 静态资源、API 代理和文档鉴权 |
 
@@ -208,12 +208,9 @@ vitepress-doc/.vitepress/dist-internal
 
 ## 图片来源
 
-系统设置支持：
+按影像来源和服务账号配置对应的节点及目录。指定 NAS 或 HTTP 节点时只使用该节点。内部档案袋的 ZIP 和服务端生成的 PDF 均可从受控来源逐张读取，详见[图片存储边界](../internal/backend.md#图片存储边界)。
 
-- `local`：默认，本地或 NAS 图片。
-- `oss`：对已迁移记录生成 OSS 签名 URL，失败时回退本地。
-
-服务端 ZIP 当前仍从本地存储读取。浏览器端 PDF 读取当前有效图片 URL，需要图片服务允许管理端来源的 CORS：
+分别验证预览、后台导出和下载保存。浏览器跨域读取原图合成 PDF 时，还需要图片服务允许管理端的实际来源。以下示例中的域名应替换为受控站点的地址。
 
 ```nginx
 add_header Access-Control-Allow-Origin "https://mrr.example.com" always;

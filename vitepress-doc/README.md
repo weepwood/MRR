@@ -32,7 +32,7 @@ vitepress-doc/
 
 ## 环境要求
 
-- Node.js `^20.19.0` 或 `>=22.12.0`（VitePress 要求；仓库 `.node-version` 为 `24.15.0`）；
+- 建议使用 `frontend-fantastic-admin/.node-version` 指定的 Node.js，保证前端与文档构建使用同一基准。
 - npm；
 - 仓库根目录必须存在 `VERSION`；
 - 生成 Git 更新记录时需要可用的 Git 历史。
@@ -112,19 +112,17 @@ npm run docs:preview:internal
 
 ## 更新日志
 
-生成当前分支的 Git 更新记录：
+发布摘要和 Git 记录分别维护。更新版本时，手工同步根目录 `CHANGELOG.md`、`release-notes/<版本>.md` 和用户手册 `user-guide/release-notes.md`。在仓库根目录运行 `python3 -m scripts.check_repository` 检查两个摘要页的版本标题。
+
+在 `vitepress-doc` 运行 `npm run docs:changelog` 会重写已跟踪的 `user-guide/changelog.md`。开发服务器和构建命令也会执行这一步，静态预览不会。生成器通常读取 `origin/main` 的全部可达提交，不能用它判断当前工作分支的改动是否已经发布。提交前单独检查生成文件的差异。
+
+只使用本机现有历史构建双站时，可在依赖已安装的情况下运行以下命令。禁用拉取后仍优先读本地保存的远程分支引用。
 
 ```bash
-npm run docs:changelog
+MRR_CHANGELOG_FETCH_REMOTE=false MRR_CHANGELOG_GITHUB=false npm run docs:build
 ```
 
-测试生成脚本：
-
-```bash
-npm run docs:changelog:test
-```
-
-自动更新记录按第一父级提交历史生成，适合追踪合并后的主线变化。面向发布者的重要新增、修复和限制仍需人工维护根目录 `CHANGELOG.md` 和 `user-guide/release-notes.md`。
+PowerShell、分支选择和缓存行为见[更新日志工作流](./internal/changelog-workflow.md)。
 
 ## 文档分层
 

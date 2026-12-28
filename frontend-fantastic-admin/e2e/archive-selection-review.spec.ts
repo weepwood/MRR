@@ -170,6 +170,10 @@ test('全景清单分页，末页移除后不改变其余选页或原图定位',
   await jumps.last().click()
   await expect(list).toBeHidden()
   await expectWallTarget(page, 20)
+  const cards = page.locator('.archive-wall-card')
+  // 鼠标操作后没有键盘焦点环，仍要能从其余已勾选的卡片中辨认出当前影像。
+  await expect(cards.nth(19)).toHaveCSS('outline-style', 'solid', { timeout: 3000 })
+  await expect(cards.nth(18)).toHaveCSS('outline-style', 'none')
   await expect(page.locator('.archive-wall-selected-count')).toHaveText('已选 20 张')
   await page.keyboard.press('End')
   await expectWallTarget(page, 21)

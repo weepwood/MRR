@@ -619,6 +619,7 @@ onUnmounted(() => {
   }
 }
 
+.archive-wall-card.active,
 .archive-wall-card:focus-visible {
   outline: 2px solid var(--mrr-ring);
   outline-offset: 2px;

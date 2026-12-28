@@ -29,7 +29,7 @@ const actionCount = ref(0)
     </div>
     <div class="example-field">
       <strong>验证码输入（仅本地合成值）</strong>
-      <FaPinInput v-model="code" :length="6" @complete="completed++" />
+      <FaPinInput v-model="code" class="special-pin" :length="6" @complete="completed++" />
       <div class="example-row">
         <el-button @click="code = ''">
           清空验证码
@@ -59,6 +59,16 @@ const actionCount = ref(0)
 </template>
 
 <style scoped>
+/* 工具样式尚未就绪时也要限制六个原生输入框的固有宽度。 */
+.special-pin,
+.special-pin :deep(input) {
+  min-width: 0;
+}
+
+.special-pin :deep(input) {
+  max-width: 2.5rem;
+}
+
 .special-scroll {
   width: 100%;
   min-width: 0;

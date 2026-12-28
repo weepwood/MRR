@@ -223,6 +223,41 @@ test('动效示例：刷新期间保留结果并标记忙碌，结束后换成�
   await expect(page.locator('.mrr-status-tag--live').first()).toBeVisible()
 })
 
+test('组件卡片收窄时，重绘前的画布和使用固有宽度的验证码仍在预览区内', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openGallery(page)
+  const canvases = page.locator('.gallery-preview .mrr-chart__canvas canvas')
+  await expect(canvases).toHaveCount(2)
+  const pins = page.getByRole('textbox', { name: /^验证码第/ })
+  await expect(pins).toHaveCount(6)
+  // 同一轮布局中读数，不能等图表防抖或工具样式补齐后才测量。
+  const bounds = await page.evaluate(() => {
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-label^="验证码第"]'))
+    const charts = Array.from(document.querySelectorAll<HTMLCanvasElement>('.gallery-preview .mrr-chart__canvas canvas'))
+    const original = charts[0].clientWidth
+    for (const el of [charts[0], inputs[0]]) {
+      el.closest('article')!.style.width = '341px'
+    }
+    for (const input of inputs) { input.style.width = 'auto' }
+    const measure = (items: HTMLElement[]) => {
+      const preview = items[0].closest('.gallery-preview')!
+      const right = preview.getBoundingClientRect().right
+      return {
+        overflow: Math.max(preview.scrollWidth - preview.clientWidth, ...items.map(el => el.getBoundingClientRect().right - right)),
+        smallest: Math.min(...items.map(el => el.clientWidth)),
+      }
+    }
+    return { original, charts: measure(charts), pins: measure(inputs) }
+  })
+  expect(bounds.original).toBeGreaterThan(341)
+  expect.soft(bounds.charts.overflow).toBeLessThanOrEqual(1)
+  expect.soft(bounds.pins.overflow).toBeLessThanOrEqual(1)
+  expect(bounds.charts.smallest).toBeGreaterThan(200)
+  expect(bounds.pins.smallest).toBeGreaterThan(24)
+  await expect.poll(() => canvases.evaluateAll(items => items.every(el =>
+    Math.abs(Number.parseFloat((el as HTMLCanvasElement).style.width) - el.closest('.mrr-chart__canvas')!.clientWidth) < 1))).toBe(true)
+})
+
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme} 主题目录、字段与浮层在宽窄屏可用`, async ({ page }) => {
     await openGallery(page, theme)

@@ -9,18 +9,20 @@ interface Geometry {
 }
 
 function measure(container: HTMLElement, width: number, cards: HTMLElement[]): Geometry | null {
-  if (!container.clientHeight || cards.length < 2) { return null }
+  const viewport = container.clientHeight
+  if (!viewport || cards.length < 2) { return null }
   const { rowGap, paddingTop } = getComputedStyle(container)
   const gap = Number.parseFloat(rowGap)
   const inset = Number.parseFloat(paddingTop)
-  const { height } = cards[0].getBoundingClientRect()
-  if (!height || height > container.clientHeight || !Number.isFinite(gap) || !Number.isFinite(inset)) { return null }
+  const first = cards[0].getBoundingClientRect()
+  const { height } = first
+  if (!height || height > viewport || !Number.isFinite(gap) || !Number.isFinite(inset)) { return null }
   for (const card of cards) {
-    const rect = card.getBoundingClientRect()
+    const rect = card === cards[0] ? first : card.getBoundingClientRect()
     if (rect.height !== height || Math.abs(rect.width - width) > 0.5) { return null }
   }
   // 使用实际的亚像素行高。逐行取整会在大档案末尾累积数百像素的偏移。
-  return { height, gap, inset, viewport: container.clientHeight }
+  return { height, gap, inset, viewport }
 }
 
 /** 固定单列的卡片窗口。原图仍由独立的 IntersectionObserver 控制。 */
@@ -78,7 +80,7 @@ export function useThumbWindow(
   // 在逐批加载和窗口模式之间切换时，首个下标可能不变，但旧卡片已被卸载。
   // 按更新后的窗口长度重新绑定，否则离屏节点的零尺寸会使刚恢复的窗口再次失效。
   const windowSize = computed(() => geometry.value ? span.value : 0)
-  watch([root, eligible, width, images, count, pageSize, first, focused, windowSize], ([container, enabled], _, onCleanup) => {
+  watch([root, eligible, width, images, count, pageSize, first, focused, windowSize], ([container, enabled], previous, onCleanup) => {
     if (!enabled || !container || typeof ResizeObserver === 'undefined') {
       geometry.value = null
       first.value = 0
@@ -104,7 +106,13 @@ export function useThumbWindow(
       observer.disconnect()
       if (frame !== undefined) { cancelAnimationFrame(frame) }
     })
-    refresh()
+    // 只移动卡片窗口时沿用已验证的行高。新观察的卡片会收到初始尺寸通知，
+    // 在下一帧核对变高和换列，避免刚插入节点就强制同步布局。
+    const [oldRoot, , oldWidth, oldImages, oldCount, oldPageSize] = previous
+    if (!geometry.value || container !== oldRoot || width.value !== oldWidth
+      || images() !== oldImages || count() !== oldCount || pageSize.value !== oldPageSize) {
+      refresh()
+    }
   }, { immediate: true, flush: 'post' })
 
   return { geometry, step, style, indices, focused, sync, reveal }

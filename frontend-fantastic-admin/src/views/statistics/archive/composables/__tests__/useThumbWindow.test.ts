@@ -107,6 +107,34 @@ describe('单列大档案缩略图窗口', () => {
     expect(disconnected).toHaveBeenCalled()
   })
 
+  it('换页后复用已知行高，尺寸通知仍能识别新卡片变高', async () => {
+    const { rows, scope, cards, el } = fixture()
+    try {
+      await nextTick()
+      for (const rect of cards) { rect.mockClear() }
+      el.querySelectorAll('.thumb-item').forEach(card => card.remove())
+      const changed = document.createElement('div')
+      changed.className = 'thumb-item'
+      const same = changed.cloneNode() as HTMLElement
+      el.append(same, changed)
+      const firstRect = vi.spyOn(same, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 202, 278.125))
+      const nextRect = vi.spyOn(changed, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 202, 290))
+      expect(rows.reveal(599)).toBe(true)
+      await nextTick()
+      expect(firstRect).not.toHaveBeenCalled()
+      expect(nextRect).not.toHaveBeenCalled()
+      expect(rows.indices.value.at(-1)).toBe(599)
+      onResize()
+      onResize()
+      vi.advanceTimersToNextFrame()
+      expect(firstRect).toHaveBeenCalledOnce()
+      expect(nextRect).toHaveBeenCalledOnce()
+      expect(rows.geometry.value).toBeNull()
+      for (const rect of cards) { expect(rect).not.toHaveBeenCalled() }
+    }
+    finally { scope.stop() }
+  })
+
   it('没有尺寸观察能力的环境继续使用逐批加载', () => {
     vi.stubGlobal('ResizeObserver', undefined)
     const { rows, scope } = fixture()

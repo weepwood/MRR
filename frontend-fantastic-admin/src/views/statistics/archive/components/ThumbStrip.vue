@@ -46,7 +46,8 @@ function setThumbRef(index: number, element: Element | ComponentPublicInstance |
 const failedImageKeys = ref<Set<string>>(new Set())
 const viewOptions = [{ label: '缩略图', value: 'thumb' }, { label: '列表', value: 'list' }]
 const viewMode = defineModel<ViewMode>('viewMode', { default: 'thumb' })
-const shouldMountImage = useImageResourceWindow(thumbsContainer, () => viewMode.value === 'thumb' && props.images.length >= LARGE_ARCHIVE_THRESHOLD, '.thumb-item', '400px')
+const windowImages = computed(() => viewMode.value === 'thumb' && props.images.length >= LARGE_ARCHIVE_THRESHOLD)
+const shouldMountImage = useImageResourceWindow(thumbsContainer, () => windowImages.value, '.thumb-item', '400px')
 const thumbnailSize = toRef(props, 'thumbnailSize')
 const preloadCount = toRef(props, 'preloadCount')
 
@@ -63,10 +64,14 @@ const VIRTUAL_ROW_HEIGHT = 48
 const virtualSource = computed(() => isVirtual.value ? props.images : [])
 const virtual = useVirtualList(virtualSource, { itemHeight: VIRTUAL_ROW_HEIGHT, overscan: 6 })
 const { geometry, step, focused } = rows
+// 卡片、复选框和读屏提示共用同一份勾选与分类结果，切换当前页不必重复计算。
+function card(data: GalleryImage, index: number) {
+  return { data, index, checked: props.isSelected(data), label: getTypeLabel(data.btype, props.showTypeCode) }
+}
 const displayed = computed(() => {
-  if (isVirtual.value) { return virtual.list.value }
-  if (geometry.value) { return rows.indices.value.map(index => ({ data: props.images[index], index })) }
-  return props.images.slice(0, visibleCount.value).map((data, index) => ({ data, index }))
+  if (isVirtual.value) { return virtual.list.value.map(({ data, index }) => card(data, index)) }
+  if (geometry.value) { return rows.indices.value.map(index => card(props.images[index], index)) }
+  return props.images.slice(0, visibleCount.value).map(card)
 })
 const virtualStyle = computed(() => isVirtual.value ? virtual.wrapperProps.value.style : rows.style.value)
 // 窄屏切换列数或列宽时，两侧都可能使用逐批加载，仍需跟随当前页。
@@ -255,15 +260,15 @@ defineExpose({ resetVisible, scrollToIndex })
     <div ref="thumbsContainer" class="thumb-strip archive-scroll-region" :class="[viewMode, { 'is-virtual': isVirtual, 'is-empty': !props.images.length }]" @scroll.passive="isVirtual && virtual.containerProps.onScroll()">
       <div class="thumb-items" :class="{ 'thumb-items--virtual': isVirtual, 'thumb-items--window': geometry }" :style="virtualStyle">
         <div
-          v-for="{ data: img, index } in displayed"
+          v-for="{ data: img, index, checked, label } in displayed"
           :key="img.id || img.filename || index"
           :ref="(el: Element | ComponentPublicInstance | null) => setThumbRef(index, el)"
           class="thumb-item"
-          :class="{ active: index === props.selectedIndex, checked: props.isSelected(img) }"
+          :class="{ active: index === props.selectedIndex, checked }"
           :style="viewMode === 'thumb' ? { width: `${thumbItemWidth}px`, top: geometry ? `${index * step}px` : undefined } : {}"
           role="button"
           :aria-current="index === props.selectedIndex ? 'true' : undefined"
-          :aria-label="`第 ${index + 1} 张影像，${getTypeLabel(img.btype, props.showTypeCode)}`"
+          :aria-label="`第 ${index + 1} 张影像，${label}`"
           tabindex="0"
           @focusin="focused = index"
           @focusout="focused = null"
@@ -285,7 +290,7 @@ defineExpose({ resetVisible, scrollToIndex })
               <span>加载失败</span>
             </div>
             <img
-              v-else-if="shouldMountImage(thumbRefs[index])"
+              v-else-if="!windowImages || shouldMountImage(thumbRefs[index])"
               :key="img.imageUrl"
               :src="img.imageUrl"
               :alt="`第 ${index + 1} 张影像缩略图`"
@@ -305,20 +310,20 @@ defineExpose({ resetVisible, scrollToIndex })
             <!-- 勾选框放在页码前面：影像左上角不再压一块角标，meta 行就是「勾选 + 页码 + 类型」 -->
             <span
               class="thumb-check"
-              :class="{ checked: props.isSelected(img) }"
+              :class="{ checked }"
               role="checkbox"
               aria-keyshortcuts="Enter Shift+Enter Space"
-              :aria-checked="props.isSelected(img)"
+              :aria-checked="checked"
               :aria-label="`勾选第 ${index + 1} 张影像`"
               :aria-disabled="props.selectionDisabled"
               :tabindex="props.selectionDisabled ? -1 : 0"
               @click="toggleItem(img, $event)"
               @keydown="onToggleKeydown(img, $event)"
             >
-              <svg v-if="props.isSelected(img)" viewBox="0 0 16 16" width="10" height="10"><path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" /></svg>
+              <svg v-if="checked" viewBox="0 0 16 16" width="10" height="10"><path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" /></svg>
             </span>
             <span class="thumb-page">P{{ img.pages ?? '-' }}</span>
-            <small>{{ getTypeLabel(img.btype, props.showTypeCode) }}</small>
+            <small>{{ label }}</small>
           </div>
         </div>
       </div>

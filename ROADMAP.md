@@ -12,7 +12,7 @@
 | P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) | `d48b56c5` 本地回归通过。编辑与导入互斥复核，统计回执与审计区分匹配和变化。修复组件页溢出及数据表表头跳动。院内批次锁等待、历史冲突和 Windows 待验。 |
 | P1 | [导出创建回执与审计队列](docs/engineering/export-audit-reliability-20261228.md) | 本地修复同范围重试重复入队和失败审计阻塞。业务代码及测试精简至 `28cb9062`，`f67db255` 修正过期测试数据。院内代理、持久故障告警和 Windows 权限待验。 |
 | P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | `c90c1fc1` 本地回归通过，浏览器按维护者要求仅验 Chromium。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
-| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md) | #939–#941 已合入。`codex/playwright-runtime` 为历史验证分支。后续从统一开发入口按当前 SHA 核对浏览器耗时、偶发失败及用例完整性。 |
+| P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md#标签页右键菜单首轮重试) | #939–#941 已合入。本地至 `bda96bdb` 已修复并行页面刷新与菜单遮挡，Chromium 八片核对通过。下次 Linux CI 复核第 2 片菜单与控件是否首过。 |
 | P1 | [病案身份治理 A/B/C](docs/backend/archive-governance-abc.md) | 本地实现与合成回归完成。现场核实异号、旧文件及客户端兼容性，正式身份切换冻结。 |
 | P1 | [病案归属与数据生命周期](docs/backend/relation-lifecycle-20261212.md) | 先确认权威来源、恢复、保留及维护窗口。正式关联写入、读取切换和历史批量修复保持冻结。各专项见[原 R1–R6 台账](docs/engineering/roadmap-history-20261214.md)。 |
 | P1 | [医院环境验收 #350](https://github.com/weepwood/MRR/issues/350) | 现场核对 Windows 安装与恢复、等量数据性能、医疗审计容量、真实存储、外部访问及 Chrome 86。CI 演练不能代替现场验收。 |

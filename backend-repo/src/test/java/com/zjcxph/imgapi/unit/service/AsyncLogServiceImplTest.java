@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.mockito.InjectMocks;
@@ -230,8 +231,7 @@ class AsyncLogServiceImplTest {
 
             asyncLogService.destroy();
 
-            // destroy 调用 batchInsertLogs -> batchInsert 一次（传入 10 条）
-            verify(logMapper).batchInsert(anyList());
+            verify(logMapper).batchInsert(argThat(rows -> rows.size() == 10));
             verify(logMapper, never()).insert(any(Log.class));
         }
 
@@ -263,23 +263,17 @@ class AsyncLogServiceImplTest {
     @DisplayName("batchSaveLogsAsync — 显式批量")
     class BatchSaveLogsAsync {
 
-        @Test
-        @DisplayName("空列表直接短路返回")
-        void batchSaveLogsAsync_emptyList_returns() {
-            asyncLogService.batchSaveLogsAsync(new ArrayList<>());
-            verifyNoInteractions(logMapper);
-        }
-
-        @Test
-        @DisplayName("null 列表直接短路返回")
-        void batchSaveLogsAsync_nullList_returns() {
-            asyncLogService.batchSaveLogsAsync(null);
+        @ParameterizedTest
+        @NullAndEmptySource
+        @DisplayName("显式批量无记录时不写库")
+        void batchSaveLogsAsync_noRecords(List<Log> logs) {
+            asyncLogService.batchSaveLogsAsync(logs);
             verifyNoInteractions(logMapper);
         }
 
         @Test
         @DisplayName("非空列表批量 insert")
-        void batchSaveLogsAsync_insertsEach() {
+        void batchSaveLogsAsync_insertsOneBatch() {
             List<Log> logs = List.of(newLog(1), newLog(2), newLog(3));
 
             asyncLogService.batchSaveLogsAsync(logs);

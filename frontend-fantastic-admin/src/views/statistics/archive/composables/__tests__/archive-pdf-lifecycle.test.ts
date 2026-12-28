@@ -111,51 +111,44 @@ describe('选页 PDF 异步生命周期', () => {
     expect(pdf.exportingPdf.value).toBe(false)
   })
 
-  it.each(['BACKEND_JOB', 'CLIENT_PDF', 'BACKEND_STREAM'])('规划返回前切页不再执行旧 %s', async (mode) => {
+  it.each([
+    ['selection', 'BACKEND_JOB'],
+    ['selection', 'CLIENT_PDF'],
+    ['selection', 'BACKEND_STREAM'],
+    ['dispose', 'BACKEND_JOB'],
+  ])('规划在 %s 后返回时不再执行旧 %s', async (action, mode) => {
     const plan = deferred<{ data: { executionMode: string } }>()
     api.getSelectedImagesPdfExportPlan.mockReturnValue(plan.promise)
     api.createArchiveExportJob.mockResolvedValue({ data: pendingJob })
     api.downloadSelectedImagesPdf.mockResolvedValue(new Blob(['pdf']))
     clientPdf.createPdfFromImageUrls.mockResolvedValue(new Blob(['pdf']))
-    const { pdf } = setup()
+    const { scope, pdf } = setup()
     const running = pdf.exportSelectedPdf(images)
-    changeSelection()
+    if (action === 'dispose') { scope.stop() }
+    else { changeSelection() }
     plan.resolve({ data: { ...selectedPlan, executionMode: mode } })
     await running
     expect(api.createArchiveExportJob).not.toHaveBeenCalled()
     expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
     expect(clientPdf.createPdfFromImageUrls).not.toHaveBeenCalled()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
     expect(message.success).not.toHaveBeenCalled()
   })
 
-  it('创建请求未返回时切页会丢弃旧任务并取消迟到任务', async () => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
-    const created = deferred<{ data: typeof pendingJob }>()
-    api.createArchiveExportJob.mockReturnValue(created.promise)
-    const { pdf } = setup()
-    const running = pdf.exportSelectedPdf(images)
-    await Promise.resolve()
-    expect(api.createArchiveExportJob).toHaveBeenCalledTimes(1)
-    changeSelection()
-    created.resolve({ data: pendingJob })
-    await running
-    expect(pdf.pdfJob.value).toBeNull()
-    expect(api.cancelArchiveExportJob).toHaveBeenCalledWith('old-pdf')
-    expect(message.info).not.toHaveBeenCalled()
-  })
-
-  it('创建请求未返回时离页会取消迟到任务', async () => {
+  it.each(['selection', 'dispose'])('创建回执在 %s 后迟到，只取消旧任务', async (action) => {
     api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
     const created = deferred<{ data: typeof pendingJob }>()
     api.createArchiveExportJob.mockReturnValue(created.promise)
     const { scope, pdf } = setup()
     const running = pdf.exportSelectedPdf(images)
     await Promise.resolve()
-    scope.stop()
+    expect(api.createArchiveExportJob).toHaveBeenCalledOnce()
+    if (action === 'dispose') { scope.stop() }
+    else { changeSelection() }
     created.resolve({ data: pendingJob })
     await running
-    expect(api.cancelArchiveExportJob).toHaveBeenCalledWith('old-pdf')
     expect(pdf.pdfJob.value).toBeNull()
+    expect(api.cancelArchiveExportJob).toHaveBeenCalledExactlyOnceWith('old-pdf')
     expect(message.info).not.toHaveBeenCalled()
   })
 
@@ -182,57 +175,30 @@ describe('选页 PDF 异步生命周期', () => {
     expect(api.cancelArchiveExportJob).toHaveBeenCalledWith('old-pdf')
   })
 
-  it.each(['CLIENT_PDF', 'BACKEND_STREAM'])('%s 返回前切页不会保存旧文件', async (mode) => {
+  it.each([
+    ['CLIENT_PDF', 'selection'],
+    ['CLIENT_PDF', 'dispose'],
+    ['BACKEND_STREAM', 'selection'],
+    ['BACKEND_STREAM', 'dispose'],
+  ])('%s 生成期间 %s 使旧文件失效，客户端同步取消取图', async (mode, action) => {
     api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: mode } })
     const blob = deferred<Blob>()
-    clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
-    api.downloadSelectedImagesPdf.mockReturnValue(blob.promise)
-    const { pdf } = setup()
-    const running = pdf.exportSelectedPdf(images)
-    await Promise.resolve()
-    changeSelection()
-    blob.resolve(new Blob(['old-pdf']))
-    await running
-    expect(URL.createObjectURL).not.toHaveBeenCalled()
-    expect(message.success).not.toHaveBeenCalled()
-  })
-
-  it.each(['PLAN', 'CLIENT_PDF', 'BACKEND_STREAM'])('%s 等待期间离页不会执行或保存旧结果', async (mode) => {
-    const plan = deferred<{ data: { executionMode: string } }>()
-    const blob = deferred<Blob>()
-    api.getSelectedImagesPdfExportPlan.mockReturnValue(mode === 'PLAN'
-      ? plan.promise
-      : Promise.resolve({ data: { ...selectedPlan, executionMode: mode } }))
-    clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
-    api.downloadSelectedImagesPdf.mockReturnValue(blob.promise)
-    api.createArchiveExportJob.mockResolvedValue({ data: pendingJob })
+    const generate = mode === 'CLIENT_PDF' ? clientPdf.createPdfFromImageUrls : api.downloadSelectedImagesPdf
+    generate.mockReturnValue(blob.promise)
     const { scope, pdf } = setup()
     const running = pdf.exportSelectedPdf(images)
     await Promise.resolve()
-    scope.stop()
-    plan.resolve({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
+    expect(generate).toHaveBeenCalledOnce()
+    const signal = generate.mock.calls[0][2] as AbortSignal | undefined
+    if (mode === 'CLIENT_PDF') { expect(signal?.aborted).toBe(false) }
+    if (action === 'dispose') { scope.stop() }
+    else { changeSelection() }
+    if (mode === 'CLIENT_PDF') { expect(signal?.aborted).toBe(true) }
     blob.resolve(new Blob(['old-pdf']))
     await running
     expect(api.createArchiveExportJob).not.toHaveBeenCalled()
     expect(URL.createObjectURL).not.toHaveBeenCalled()
     expect(message.success).not.toHaveBeenCalled()
-  })
-
-  it.each(['selection', 'dispose'])('客户端合成在 %s 后主动取消取图', async (action) => {
-    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
-    const blob = deferred<Blob>()
-    clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
-    const { scope, pdf } = setup()
-    const running = pdf.exportSelectedPdf(images)
-    await Promise.resolve()
-    const signal = clientPdf.createPdfFromImageUrls.mock.calls[0][2] as AbortSignal | undefined
-    expect(signal?.aborted).toBe(false)
-    if (action === 'dispose') { scope.stop() }
-    else { changeSelection() }
-    expect(signal?.aborted).toBe(true)
-    blob.resolve(new Blob(['old-pdf']))
-    await running
-    expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
   it('旧请求报错和 finally 不影响切页后启动的新请求', async () => {

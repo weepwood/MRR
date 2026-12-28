@@ -150,6 +150,9 @@ describe('print readiness and cleanup', () => {
     const p = printer([true, false])
     await p.task.printSelected(p.images)
     expect(p.task.printPreparation.value).toMatchObject({ state: 'failed', index: 1 })
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(message.error).toHaveBeenCalledOnce()
+    expect(document.querySelector('iframe')).toBeNull()
     Object.defineProperty(p.pages[1], 'complete', { value: false })
     const retry = p.task.printSelected(p.images)
     expect(p.task.printPreparation.value).toMatchObject({ state: 'waiting', index: 1 })
@@ -200,13 +203,6 @@ describe('print readiness and cleanup', () => {
     expect(message.error).toHaveBeenCalledOnce()
     expect(document.querySelector('iframe')).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
-  })
-  it('does not print a cached broken page or silently omit it', async () => {
-    const p = printer([true, false])
-    await p.task.printSelected(p.images)
-    expect(p.win.print).not.toHaveBeenCalled()
-    expect(message.error).toHaveBeenCalledOnce()
-    expect(document.querySelector('iframe')).toBeNull()
   })
   it('rejects a page load error and releases the waiting frame', async () => {
     const p = printer(['pending'])

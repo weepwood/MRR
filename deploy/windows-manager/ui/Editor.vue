@@ -81,6 +81,7 @@ async function submit(){
  <form @submit.prevent="submit" autocomplete="off">
   <article>
    <InstallPorts ref="portPanel" v-if="fresh" compact :root="portRoot" :scenario="scenario" :model-value="ports" @update:model-value="v=>{problem='';emit('update:ports',v)}"/>
+   <p v-if="fresh" class="setupAdvice">第 3 步 · 填写配置。先填数据库和影像，再点「验证数据库」。其余两组可按需调整，安装后回到运行页验收。</p>
    <div class="formTabs"><button v-for="(label,i) in sections" :key="label" type="button" :class="{chosen:tab===i}" @click="tab=i">{{label}}</button></div>
    <div class="secure"><ShieldCheck/>{{live?(fresh?'请确认专用空库和影像账号。安装会生成新密钥。':'凭据留空保留原值。保存前会备份，保存后需重启。'):fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
     <button v-if="!live&&fresh" class="text" type="button" @click="fill"><FlaskConical/>填入演练凭据</button></div>

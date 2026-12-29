@@ -65,22 +65,23 @@ type Alarm struct {
 	NeedsCheck bool   `json:"needsCheck"`
 }
 type DutyView struct {
-	Enabled  bool        `json:"enabled"`
-	Rules    WatchRules  `json:"rules"`
-	Last     string      `json:"last"`
-	Heart    string      `json:"heart"`
-	Sender   string      `json:"sender"`
-	Stale    bool        `json:"stale"`
-	Signal   string      `json:"signal"`
-	Current  string      `json:"current"`
-	Silenced string      `json:"silenced"`
-	Until    string      `json:"until"`
-	Test     string      `json:"test"`
-	Alarms   []Alarm     `json:"alarms"`
-	Probes   []Probe     `json:"probes"`
-	Disks    []WatchDisk `json:"disks"`
-	Proof    BackupProof `json:"proof"`
-	Events   []DutyEvent `json:"events"`
+	Enabled   bool        `json:"enabled"`
+	Rules     WatchRules  `json:"rules"`
+	Last      string      `json:"last"`
+	Heart     string      `json:"heart"`
+	Sender    string      `json:"sender"`
+	Stale     bool        `json:"stale"`
+	SampleOld bool        `json:"sampleOld,omitempty"`
+	Signal    string      `json:"signal"`
+	Current   string      `json:"current"`
+	Silenced  string      `json:"silenced"`
+	Until     string      `json:"until"`
+	Test      string      `json:"test"`
+	Alarms    []Alarm     `json:"alarms"`
+	Probes    []Probe     `json:"probes"`
+	Disks     []WatchDisk `json:"disks"`
+	Proof     BackupProof `json:"proof"`
+	Events    []DutyEvent `json:"events"`
 }
 type DutyEvent struct {
 	Time     string `json:"time"`
@@ -155,6 +156,7 @@ func (d *watchState) view(who string, t time.Time) DutyView {
 	v := d.DutyView
 	v.Current = who
 	v.Stale = d.expired(t)
+	v.SampleOld = d.Last != "" && elapsed(t, d.Last) > time.Duration(2*d.Rules.Minutes)*time.Minute
 	if v.Until != "" && t.Format(time.DateTime) >= v.Until {
 		v.Silenced = ""
 		v.Until = ""

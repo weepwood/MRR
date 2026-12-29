@@ -41,7 +41,7 @@ async function beforeSubmit(){
  main.value?.scrollIntoView({block:'center'})
  return false
 }
-defineExpose({beforeSubmit})
+defineExpose({beforeSubmit,success})
 function update(key,v){
  emit('update:modelValue',{...props.modelValue,[key]:v})
 }

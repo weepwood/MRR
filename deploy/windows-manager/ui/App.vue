@@ -3,10 +3,10 @@ import MenuSelect from './MenuSelect.vue'
 import Run from './Run.vue'
 import ChangePorts from './ChangePorts.vue'
 import {Network,Settings2} from 'lucide-vue-next'
-import InstallPorts from "./InstallPorts.vue"
+import SetupGuide from "./SetupGuide.vue"
 import {defaults,address} from "./installPorts"
-import {ref,computed,onMounted,nextTick,watch} from 'vue'
-import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
+import {ref,computed,onMounted,onBeforeUnmount,nextTick,watch} from 'vue'
+import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
 import {useSession,scenarios,actions} from '@session'
 import {RadioTower,BellRing,ClipboardList,ServerCog,ChartNoAxesCombined} from 'lucide-vue-next'
 import Duty from './duty/Duty.vue'
@@ -82,11 +82,23 @@ async function changePorts(base,next){
 }
 
 watch(()=>live?status.value.root:state.session,()=>{ports.value={...defaults}})
-const checkRequest=computed(()=>live?{root:status.value.root,java:java.value,ports:state.installed?undefined:ports.value}:{
+const checkRequest=computed(()=>live?{root:status.value.root,installed:state.installed,java:java.value,ports:state.installed?undefined:ports.value}:{
  ports:state.installed?undefined:ports.value,
  scenario:scenario.value==='upgradeFail'&&!state.upgradeFault?'running':scenario.value,installed:state.installed,running:state.running,paused:state.paused,java:java.value,package:!!pkg.value,dbChecked:dbChecked.value
 })
+const lastExam=ref(null),afterInstall=ref(false)
+let expires
+function rememberExam(r){
+ clearTimeout(expires)
+ lastExam.value=r
+ if(r&&!r.failed&&r.level==='ok')expires=setTimeout(()=>{lastExam.value=null},300000)
+}
+onBeforeUnmount(()=>clearTimeout(expires))
+watch(()=>live?status.value.root:state.session,()=>{afterInstall.value=false})
+watch(()=>JSON.stringify([unverified.value,live?status.value.root:state.session,state.installed,state.version,state.fullCommit,state.running,state.paused,state.pending,state.review?.state,readOnly.value,
+ live?[status.value.entry,status.value.health,status.value.identity,status.value.web,status.value.business,status.value.management,status.value.issues]:[ports.value,state.fault]]),()=>rememberExam(null))
 function activity(label){busy.value=label;if(live)progress.value=''}
+async function chooseSetup(){dbChecked.value=false;await checkZIP()}
 function editorDB(row){dbChecked.value=row?.level==='ok';if(!live&&row)record('验证数据库',row.detail,true)}
 function setJava(value){java.value=value;dbChecked.value=false}
 function resetChecks(){java.value=schema.value.fields.find(f=>f.key==='@jdk').initial;dbChecked.value=false}
@@ -137,7 +149,7 @@ async function openEditor(kind){
 async function confirm(name,changes={},item=null){
  if(live&&!['help','detail'].includes(name)){
   const main=page.value==='run'
-  if(await perform(name,changes)){editing.value='';if(main||name==='install'){const note=notice.value;go('run');notice.value=note}}
+  if(await perform(name,changes)){rememberExam(null);afterInstall.value=name==='install';editing.value='';if(main||name==='install'){const note=notice.value;go('run');notice.value=note}}
   if(name==='deploy')await afterUpgrade()
   return
  }
@@ -158,7 +170,7 @@ async function run(){
   record('人工排空例外','已模拟记录管理员确认与维护窗口')
  }
  cancel()
- if(await perform(name,changes)||!live)editing.value=''
+ if(await perform(name,changes)||!live){editing.value='';rememberExam(null);afterInstall.value=name==='install'}
  if(name==='deploy')await afterUpgrade()
 }
 async function afterUpgrade(){await nextTick();await upgrade.value?.reload();document.querySelector('main')?.scrollTo(0,0)}
@@ -219,9 +231,9 @@ onMounted(async()=>{
     <Network/>{{activeChange==='invalid'?'端口备份校验失败，请人工核实，勿开放入口。':'端口变更待核实。恢复访问前可还原原端口。'}}
     <span class="spacer"/><button v-if="previous" class="text" :disabled="!!portBlock" @click="portDialog=true">还原原端口</button>
    </div>
-   <Run v-if="!editing&&page==='run'" :state="state" :status="status" :stamp="stamp" :duty="duty" :limited="readOnly" :blocked="blocked" :ports="ports" :denied="denied" :history="history" :changed="unverified" @refresh="refresh" @tools="tools.showModal()" @info="toast" @go="switchTo" @confirm="confirm"/>
+   <Run :exam="lastExam" :installed-now="afterInstall" v-if="!editing&&page==='run'" :state="state" :status="status" :stamp="stamp" :duty="duty" :limited="readOnly" :blocked="blocked" :ports="ports" :denied="denied" :history="history" :changed="unverified" @refresh="refresh" @tools="tools.showModal()" @info="toast" @go="switchTo" @confirm="confirm"/>
    <Duty v-else-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
-   <Diagnostics v-else-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||rootInput!==status.root)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
+   <Diagnostics @exam="rememberExam" v-else-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||unverified)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
    <Backups v-else-if="page==='config'&&recovery" :api="backups" :focus-id="focusId" :disabled="blocked" @back="showBackups(false)" @done="showBackups(false)"/>
    <Editor v-else-if="editing"  v-model:ports="ports" :port-root="live?status.root:''" :scenario="scenario" :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
    <template v-else>
@@ -304,24 +316,7 @@ onMounted(async()=>{
     </template>
     <template v-if="page==='deploy'">
      <Upgrade v-if="state.installed" ref="upgrade" :key="live?status.root:scenario" :state="state" :pkg="pkg" :error="error" :read="upgrades" :blocked="live?blocked:readOnly" :reason="live?denied('deploy'):''" :allow="canDeploy(pkg)&&!activeChange" :can-resume="live?!denied('resume'):!blocked" @go="switchTo" @resume="confirm('resume')" @choose="checkZIP" @sample="sample" @submit="data=>confirm('deploy',data)"/>
-     <template v-else>
-     <InstallPorts v-model="ports" :scenario="scenario" :root="live?status.root:''" :disabled="live&&(readOnly||!status.root||status.root!==rootInput)"/>
-     <article class="deploy"><h3>安装到全新服务器<span class="pill blue">{{live?'全新安装':'首装演练'}}</span></h3>
-      <div class="picker">
-       <b><FileArchive/></b><h2>选择 Windows 完整离线包</h2><p>真实校验包内文件、版本清单、内嵌前端与运行时。校验过程不会执行包内程序。</p>
-       <div class="row"><button class="btn primary" @click="dbChecked=false;checkZIP()"><ShieldCheck/>选择 ZIP 并校验</button><button v-if="!live" class="btn" @click="dbChecked=false;sample()">使用演练包</button></div>
-      </div>
-      <div class="hint danger" v-if="error"><TriangleAlert/>{{error}}</div>
-      <template v-if="pkg"><h3><FileCheck2/>{{pkg.name}} <span :class="['pill',pkg.real?'good':'gold']">{{pkg.real?'文件校验通过':'模拟包 · 未校验'}}</span></h3>
-       <dl><dt>目标版本</dt><dd>v{{pkg.version}} · 配置结构 v{{pkg.schema}} · {{pkg.manager}}</dd>
-       <template v-if="pkg.real"><dt v-if="pkg.database">迁移范围</dt><dd v-if="pkg.database">{{pkg.database}}</dd><dt>解压内容</dt><dd>{{pkg.files}} 个文件 · {{(pkg.size/1048576).toFixed(1)}} MiB</dd><dt>提交</dt><dd><code>{{pkg.commit}}</code></dd><dt>SHA-256</dt><dd><code>{{pkg.hash}}</code></dd></template></dl>
-       <div class="bottom"><p v-if="live">{{denied('install')||'请独立核对 SHA-256、备份和迁移兼容性。'}}</p><p v-else>{{!canDeploy(pkg)&&!blocked?'需选择更高版本。':pkg.real?'请向可信发布渠道独立核对 SHA-256。':'示例数据仅用于操作演练。'}}</p>
-       <button class="btn primary" :disabled="!canDeploy(pkg)" @click="openEditor('install')">填写首装配置<ArrowRight/></button></div>
-      </template>
-     </article>
-     <div class="footnote" v-if="live">请载入尚未创建的本机目录。准备 JDK 21、PostgreSQL 16 专用空库和影像账号。禁止对已有数据执行首装。</div>
-     <div class="footnote" v-else>模拟前提为已准备 JDK 21 和 PostgreSQL 16 专用空库。切勿填写真实凭据。</div>
-     </template>
+     <SetupGuide v-else v-model:ports="ports" :request="checkRequest" :changed="unverified" :limited="readOnly" :pkg="pkg" :error="error" :allowed="canDeploy(pkg)" :reason="live?denied('install'):''" :choose="chooseSetup" :sample="sample" @activity="activity" @java="setJava" @record="record" @edit="openEditor('install')"/>
     </template>
    </template>
   </main>

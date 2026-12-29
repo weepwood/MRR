@@ -3,7 +3,7 @@ import { demoField } from './demoField'
 import { ref, reactive, computed } from 'vue'
 
 export const now = () => new Date().toTimeString().slice(0, 8)
-export const scenarios = {duty:'影像调阅异常',ports:'入口端口占用',setup:'值守启用',offline:'巡检中断',overdue:'备份超期',watching:'后台值守',noRules:'未设规则',dutyOK:'巡检通过',configuration:'配置管理',verifyConfig:'配置验收',handover:'运维交接',running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
+export const scenarios = {blank:'网页白屏',duty:'影像调阅异常',ports:'入口端口占用',setup:'值守启用',offline:'巡检中断',overdue:'备份超期',watching:'后台值守',noRules:'未设规则',dutyOK:'巡检通过',configuration:'配置管理',verifyConfig:'配置验收',handover:'运维交接',running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
 export const actions = {
  start:["启动 MRR","依次模拟后端启动、版本核对和网关启动。","启动"],
  stop:["停止 MRR","先阻断入口并等待任务排空，再模拟关闭后端和网关。PostgreSQL 保持运行。","停止"],

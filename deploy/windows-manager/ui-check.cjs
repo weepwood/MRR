@@ -63,10 +63,15 @@ async function check(engine,name,live=false) {
  await p.addInitScript(()=>{
   window.addEventListener('DOMContentLoaded',()=>{
    Object.assign(window.go.main.Desktop,{
-    Diagnose:async q=>({scenario:window.scanScene=q.scenario,id:'safe',time:'10:11',demo:!q.root,fresh:q.root==='C:/New'||q.scenario==='conflict',text:'脱敏报告正文',items:[
+    Diagnose:async q=>{if(window.stopCheck)throw Error();return ({scenario:window.scanScene=q.scenario,id:'safe',time:'10:11',demo:!q.root,fresh:!q.installed,text:'脱敏报告正文',items:!q.installed?
+     ['SVC-01','NET-01','NET-02','NET-03','ENV-01','ENV-02','ENV-03','ENV-04','ENV-05','ENV-06','PKG-01'].map(code=>({
+      code,level:code==='ENV-05'&&q.java==='missing'?'fail':'ok',name:code,detail:'JDK 检查',advice:'请重填 JDK'
+     })):q.scenario==='blank'||!q.root&&window.mockHealthy?
+     [{code:'WEB-01',name:'网页启动资源',level:q.scenario==='blank'?'fail':'ok',detail:'启动脚本检查'},
+      ...['SVC-01','SVC-02','SVC-03','APP-01','APP-02','VER-01','VER-02','CFG-01','ENV-04'].map(code=>({code,name:code,level:'ok'}))]:[
      {level:'ok',code:'ENV-01',name:'运行权限',detail:'核实成功'},
      {level:'fail',code:'NET-01',name:'入口端口',detail:'端口被占用',advice:'排查冲突',page:'deploy'}
-    ]}),
+    ]})},
     SetDraft:v=>{window.dirty=v},
     DemoDutyReport:async()=>({id:'duty',text:'脱敏交接演练'}),
     DutyReport:async()=>({id:'duty',text:'脱敏值守摘要'}),
@@ -228,6 +233,9 @@ async function check(engine,name,live=false) {
   await p.getByLabel('搜索配置').fill('')
   assert.equal(await p.locator('.cfg .edit').count(),0)
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await p.fill('#root','C:/Other');await seen('状态待核实')
+  assert.ok(await button('一键体检').isDisabled())
+  await p.fill('#root','C:/Existing');await click('载入')
   await click('配置');await click('更换端口');await p.fill('#p0','8090')
   await click('核对变更');await click('进入维护并更换');await seen('端口变更待核实')
   assert.equal(await p.evaluate(()=>window.portArgs[2]['@webPort']),'8090')
@@ -272,7 +280,13 @@ async function check(engine,name,live=false) {
   await click('改用 8080');await seen('全部可用')
   assert.deepEqual(await p.evaluate(()=>window.portCheck),['C:/New',['@appPort','@managementPort','@webPort']])
   await p.fill('#p1','28045');await p.fill('#p2','28046');await seen('全部可用')
-  await click('选择 ZIP 并校验');await click('填写首装配置')
+  await click('选择 ZIP 并校验');await seen('11 项通过')
+  const jdk=p.locator('.setup input'),oldJDK=await jdk.inputValue()
+  await jdk.fill('missing');await seen('当前设置尚未核实')
+  assert.ok(await button('填写首装配置').isDisabled())
+  await click('重新预检');await seen('请重填 JDK')
+  assert.ok(await button('填写首装配置').isDisabled())
+  await jdk.fill(oldJDK);await click('重新预检');await click('填写首装配置')
   await p.locator('input[id="field-spring.datasource.password"]').fill('dummy-only')
   await click('验证数据库')
   await seen('只读验证已完成')
@@ -289,7 +303,25 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
+ await scene('blank');await click('一键体检');await seen('网页可能白屏')
+ assert.equal(await p.locator('.manual').count(),0)
+ await click('返回运行');await seen('启动脚本异常');await seen('暂缓交付')
+ await scene('running');await p.evaluate(()=>window.mockHealthy=true)
+ await click('一键体检');await seen('本机功能检查通过')
+ for(const item of await p.locator('.manual input').all())await item.check()
+ await seen('本页已逐项确认');await click('重新检查');await seen('已确认 0 / 3')
+ await click('返回运行');await seen('启动脚本可达')
+ await p.evaluate(()=>window.stopCheck=true)
+ await click('一键体检');await seen('检查未完成')
+ await click('返回运行');await seen('本机体检有待核实项')
+ assert.equal(await p.getByText('启动脚本可达').count(),0)
+ await p.evaluate(()=>{window.mockHealthy=false;window.stopCheck=false})
+ await scene('offline');await click('运行');await seen('巡检结果已过期')
+ assert.equal(await p.getByText('主库与业务表通过').count(),0)
  await scene('duty');await seen('无需重启全部服务')
+ await seen('3 条告警尚未关闭')
+ await p.locator('.todo .task').first().click();await seen('告警中心')
+ await scene('duty')
  await click('运维概览')
  await p.locator('.drivePicker').click();await inBounds();await option('C 盘').click()
  assert.equal(await p.locator('.drivePicker').innerText(),'C 盘')
@@ -397,7 +429,10 @@ async function check(engine,name,live=false) {
  await p.fill('#p1','8080');await seen('与浏览器访问重复')
  await p.fill('#p1','70000');await seen('请填 1 至 65535')
  await p.fill('#p1','28045');await p.fill('#p2','28046');await seen('模拟可用')
- await click('使用演练包');await click('填写首装配置');await seen('8080 / 28045 / 28046')
+ await click('使用演练包');await seen('11 项通过')
+ await p.fill('#p1','28047');await seen('当前设置尚未核实')
+ assert.ok(await button('填写首装配置').isDisabled())
+ await p.fill('#p1','28045');await click('重新预检');await click('填写首装配置');await seen('8080 / 28045 / 28046')
  await click('修改端口');await p.fill('#p0','5432');await click('一键安装演练');await seen('请先核对首装端口')
  await p.fill('#p0','9090');await seen('模拟可用');await click('填入演练凭据')
  await action('一键安装演练','模拟安装');await seen('服务运行正常');await seen('http://127.0.0.1:9090/')
@@ -416,6 +451,8 @@ async function check(engine,name,live=false) {
  await p.locator('input[id="field-spring.datasource.password"]').fill('mock-change')
  assert.equal(await p.getByText('已模拟验证',{exact:false}).count(),0)
  await action('一键安装演练','模拟安装');await seen('服务运行正常')
+ await seen('暂无可信备份记录');await seen('安装完成，先检查网页')
+ await click('展开全部');await seen('关窗后不会自动巡检')
  await scene('readonly');await click('服务控制');assert(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
  await scene('interrupted');await seen('首装中断 · 网关注册未完成')
  assert.equal(await p.locator('.decision .primary').count(),0)
@@ -458,7 +495,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 main entries, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 main entries, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await Promise.all([check(webkit,'WebKit',live),check(chromium,'Chromium',live)])}})().catch(e=>{console.error(e);process.exitCode=1})

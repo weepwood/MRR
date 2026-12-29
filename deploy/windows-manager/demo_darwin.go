@@ -55,4 +55,11 @@ func simulateScan(r *Scan, in ScanRequest) {
 		s.health = "未就绪"
 	}
 	r.runtimeChecks(s)
+	if !in.Running || in.Paused || in.Scenario == "fault" || in.Scenario == "interrupted" || in.Scenario == "single" {
+		r.add("WEB-01", "网页启动资源", "skip", "演练服务未就绪或正在维护", "", "")
+	} else if in.Scenario == "blank" {
+		r.add("WEB-01", "网页启动资源", "fail", "首页可达，启动脚本加载异常", "可能出现白屏。核对静态资源路径、响应类型和最近部署记录，暂缓交付。", "logs")
+	} else {
+		r.add("WEB-01", "网页启动资源", "ok", "模拟首页及启动脚本检查通过", "", "")
+	}
 }

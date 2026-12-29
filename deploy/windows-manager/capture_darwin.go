@@ -13,13 +13,13 @@ static WKWebView *web(NSView *v) {
  return nil;
 }
 static void saveView(WKWebView *w, NSString *path,int index) {
- NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session"][index];
+ NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session",@"inspect",@"blank",@"failure",@"todos",@"fresh",@"preflight"][index];
  [w takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *img, NSError *error){
   if(!img){fprintf(stderr,"snapshot failed\n");exit(31);}
   NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
   NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   if(![png writeToFile:[path stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES])exit(32);
-  if(index==30)exit(0);
+  if(index==36)exit(0);
   NSString *cmd=@[
     @"document.querySelector('nav [data-page=config]').click()",
     @"document.querySelector('.changePortBtn').click()",
@@ -50,7 +50,13 @@ static void saveView(WKWebView *w, NSString *path,int index) {
     @"(()=>{document.querySelector('.resultPicker').click();document.querySelector('.kindPicker').click()})()",
     @"(()=>{document.querySelector('.kindPicker').click();document.querySelector('.dateTrigger').click()})()",
     @"(()=>{document.querySelector('.dateTrigger').click();document.querySelector('#scene').click()})()",
-    @"(()=>{document.querySelector('#scene').click();document.querySelector('#record-tab-1').click()})()"
+    @"(()=>{document.querySelector('#scene').click();document.querySelector('#record-tab-1').click()})()",
+    @"document.querySelector('.toolGrid [data-page=diagnostics]').click()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=blank]').click(),50);setTimeout(()=>document.querySelector('.soloRun .heading button:last-child').click(),230)})()",
+    @"document.querySelector('nav [data-page=run]').click()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=duty]').click(),50)})()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=fresh]').click(),50)})()",
+    @"document.querySelector('.picker .row button:last-child').click()"
   ][index];
   [w evaluateJavaScript:cmd completionHandler:^(id res,NSError *err){
    if(err){fprintf(stderr,"snapshot action %d failed\n",index);exit(35);}
@@ -83,7 +89,7 @@ func init() {
 		go func() {
 			time.Sleep(3 * time.Second)
 			C.ownWindow(C.CString(path))
-			time.Sleep(50 * time.Second)
+			time.Sleep(85 * time.Second)
 			os.Exit(34)
 		}()
 	}

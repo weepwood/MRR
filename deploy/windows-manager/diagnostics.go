@@ -206,6 +206,7 @@ func (d *Desktop) Diagnose(in ScanRequest) (Scan, error) {
 			r.installChecks(f, t.pc.disk(filepath.Dir(t.root)), t.chosen, matchesPackage(t.chosen), d.live.dbResult)
 		} else {
 			r.runtimeChecks(s)
+			r.checkWeb(s)
 		}
 	}
 	r.Text = r.render()

@@ -11,10 +11,14 @@ export function demoDuty(state,scenario){
  const active=code=>data.alarms.find(x=>x.code===code&&!x.closed)
  function reset(){
   const mode=scenario.value,offline=mode==='offline',sample=mode==='duty'||mode==='watching',late=mode==='overdue'
-  const enabled=mode!=='setup',limits=mode!=='noRules'&&enabled
+  const initial=['fresh','ports'].includes(mode),enabled=mode!=='setup'&&!initial,limits=mode!=='noRules'&&enabled
   data={enabled,current:'演练管理员',last:stamp(offline?17:0),stale:offline,heart:enabled?stamp(offline?17:0):'',signal:enabled?'提醒任务运行中':'未启用关窗值守',test:'未测试',
    rules:{minutes:5,images:enabled,database:enabled,limits},alarms:[],disks:[],events:[],probes:[],
    proof:{external:1,unverified:0,generated:stamp(late?1860:450),checked:stamp(late?1845:435),drill:stamp((late||sample?36:10)*1440),same:false}}
+  if(initial){
+   data.proof={external:0,unverified:0,generated:'',checked:'',drill:'',same:false}
+   data.last=''
+  }
   if(sample){
    alert('ba01','影像节点 01','连接超时 · 3 秒')
    alert('disk-D','D 盘可用空间','剩余 12%','预警',70)

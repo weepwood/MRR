@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"debug/pe"
+	"errors"
+	"io"
+	"mrr.local/manager/internal/webview2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,10 +38,24 @@ func TestReleaseArchive(t *testing.T) {
 	if e != nil {
 		t.Fatal("missing EXE at ZIP root")
 	}
-	built, e := os.ReadFile(exe)
-	if e != nil || !bytes.Equal(built, actual) {
+	built, e := os.Open(exe)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer built.Close()
+	hash := sha256.New()
+	n, e := io.Copy(hash, built)
+	digest := sha256.Sum256(actual)
+	if e != nil || n != int64(len(actual)) || !bytes.Equal(hash.Sum(nil), digest[:]) {
 		t.Fatal("ZIP manager differs from this run's build")
 	}
+	if n > managerCopyLimit {
+		t.Fatal("packaged manager exceeds first-install copy limit")
+	}
+	if e := verifyBundledInstaller(actual, filepath.Join("build", webview2.Name)); e != nil {
+		t.Fatal(e)
+	}
+	t.Log("Verified embedded Microsoft WebView2 x64", webview2.Version, webview2.Digest)
 	if !bytes.Contains(actual, []byte(pkg.Manifest.Version+"@"+pkg.Manifest.Commit)) {
 		t.Fatal("manager build and package manifest identify different releases")
 	}
@@ -67,4 +85,23 @@ func TestReleaseArchive(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Logf("Validated %d files for MRR %s", pkg.Files, pkg.Manifest.Version)
+}
+
+// Locate the actual contiguous go:embed payload, then hash all of it. Neither
+// the filename nor a digest string present in the PE is sufficient.
+func verifyBundledInstaller(manager []byte, source string) error {
+	f, e := os.Open(source)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	header := make([]byte, 4096)
+	if _, e = io.ReadFull(f, header); e != nil {
+		return e
+	}
+	start := bytes.Index(manager, header)
+	if start < 0 || len(manager)-start < webview2.Size {
+		return errors.New("manager lacks the full offline WebView2 payload")
+	}
+	return webview2.Verify(bytes.NewReader(manager[start : start+webview2.Size]))
 }

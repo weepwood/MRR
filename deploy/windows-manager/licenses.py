@@ -28,6 +28,10 @@ def notices(target):
                 found = True
         if not found:
             raise RuntimeError("Missing license for " + name)
+    if target == "windows":
+        result.append("Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64)\n"
+                      "Copyright Microsoft Corporation. Distributed as an unmodified installer.\n"
+                      "https://developer.microsoft.com/microsoft-edge/webview2/")
     return "\n\n".join(result)
 
 

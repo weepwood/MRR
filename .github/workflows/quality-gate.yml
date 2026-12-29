@@ -227,6 +227,11 @@ jobs:
         with:
           go-version: '1.26.x'
           cache-dependency-path: deploy/windows-manager/go.sum
+      - name: Cache Microsoft WebView2 offline installer
+        uses: actions/cache@v6
+        with:
+          path: deploy/windows-manager/build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+          key: webview2-x64-${{ hashFiles('deploy/windows-manager/internal/webview2/pin.go') }}
       - name: Test the Windows manager in an isolated file tree
         working-directory: deploy/windows-manager
         shell: pwsh
@@ -235,8 +240,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go run build.go --prepare-webview2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $signature = Get-AuthenticodeSignature -LiteralPath .\build\MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )CN=Microsoft Corporation(,|$)') {
+            throw 'Invalid Microsoft WebView2 signature'
+          }
           $env:MRR_MANAGER_TEMPLATES = (Resolve-Path ../windows/templates).Path
           go test -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -tags desktop,production,wv2runtime.error -count=1 -run '^TestWindowsOfflineStaging$' .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go run build.go
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

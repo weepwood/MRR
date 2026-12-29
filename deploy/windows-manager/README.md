@@ -1,11 +1,19 @@
-# MRR 部署管理中心 0.3.0
+# MRR 部署管理中心 0.4.0
 
-Windows 与 Mac 共用 Wails、Vue 3 和 Go。Windows 正式管理入口为单个 `MRR-Manager.exe`，已移除独立 Win32 窗口。当前构建供隔离验收，尚未签名或获准生产使用。管理器不开放网络端口，打开窗口不会自动安装、启停或升级。
+Windows 与 Mac 共用 Wails、Vue 3 和 Go。Windows 正式管理入口为单个 `MRR-Manager.exe`，已移除独立 Win32 窗口。当前管理器尚未签名，供隔离验收。打开程序会按需安装 WebView2，不会自动安装、启停或升级 MRR 业务服务。
 
-- **Windows x64 本机管理**。界面与业务代码嵌入 EXE。目标机无须 Go 或 Node.js，需安装 Microsoft Edge WebView2 Runtime。院内无网络时请按 [Microsoft 离线分发说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) 在联网环境取得 x64 Evergreen Standalone Installer，按院方流程核验后带入内网安装。运行时未随包分发。缺失时窗口提示联系管理员，不自动下载。已有实例仍可使用原运维脚本。
+- **Windows Server 2022 x64 桌面体验版**。管理器内嵌界面和 [Microsoft WebView2 Evergreen Standalone Installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#offline-deployment)。文件约 293 MiB，院内安装不依赖外网，无须先装 Go、Node.js 或 WebView2。请勿在压缩包预览中直接启动。
 - **macOS 13+ 本地演练**。打开 `MRR-Manager.app`，右上角切换正常运行、全新服务器、已停止、维护中、任务未排空、只读等状态。可使用演练包和虚构账号。只有手选的本地 ZIP 会真实读取，在临时目录校验后清理，绝不执行包内程序。不连接真实服务或写现场配置。切换场景、重置或关闭窗口清空演练数据。应用为本地临时签名，未公证。
 
 以下步骤适用于 Windows 本机管理。
+
+## Windows 断网首启
+
+1. 通过可信渠道核对完整包的外部 SHA-256，解压到仅受信任管理员可写的本机 NTFS 目录。保留原 ZIP。也可单独复制并校验 `MRR-Manager.exe`。启动后先检测本机 WebView2，受支持的正式版直接进入界面，不触发安装或降级。
+2. 缺失、只有预览通道或低于前端兼容下限 99 时，管理器请求 Windows 管理员权限。已提升的进程直接继续。只在确认文件来源和变更窗口后批准 UAC。系统会在受限临时目录释放内嵌的 x64 安装程序并检查大小、SHA-256 和离线 Authenticode 签名，再以 `/silent /install` 进行计算机级安装。期间主窗口尚未显示，请勿重复启动。
+3. 仅在安装返回成功并重新检测到兼容版本后打开 Wails。不会联网下载安装程序或主动重启系统。重启要求由院方安排。取消 UAC、文件异常、策略限制、系统证书链不受信任或复检失败时会停止并提示，MRR 服务和数据库不变。签名验证只查本机缓存，请检查系统时间、受信任的 Microsoft 证书链和执行策略，勿关闭安全验证。
+4. 首启补装的是共享运行时，其他应用也可能使用。卸下管理器不会卸载运行时。兼容下限只反映界面要求。已安装的兼容版本不会自动升级至随包版本，院内安全更新仍由管理员通过获批的离线更新流程维护。Microsoft Edge Update 的网络策略由院方管理，管理器不改变系统更新策略。
+5. 当前内嵌版本为 `159.0.4402.78`，安装程序 SHA-256 为 `3676000d661ef2532b384d985c4e508862f3f7c0426a9e7c66895c28d9f0c8ac`。此摘要适用于内嵌微软安装程序，管理器及业务 ZIP 的摘要分别核对。`--self-test` 只检查内嵌文件和已有运行时，绝不提权或安装。需要首次补装时正常启动。
 
 ## 新服务器安装
 
@@ -73,12 +81,15 @@ Windows 与 Mac 共用 Wails、Vue 3 和 Go。Windows 正式管理入口为单�
 npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 go mod verify
+go run build.go --prepare-webview2
 go test ./...
 go run build.go
 python3 licenses.py MRR-Manager-LICENSES.txt
 ```
 
-本地交付的源码 ZIP 附已构建页面、Go vendor 依赖和许可说明。仅重编 Windows 可直接运行 `go run build.go`。修改界面后须先重建前端。若要生成通用 Mac 应用与 ZIP，在 Mac 上安装 Xcode 命令行工具及上述依赖，运行 `python3 -B build_mac.py`。可在安装 Playwright 的 WebKit 和 Chromium 后追加下列测试。
+`--prepare-webview2` 只供构建机使用。缺少安装文件时按 `internal/webview2/pin.go` 从固定 Microsoft HTTPS 地址下载并核对摘要，缓存命中时重新验证。地址失效或内容不符会让构建失败，禁止换用在线引导程序或跳过校验。更新时在联网构建机复核官方 x64 包、签名、版本、大小和摘要，同步更新固定值、本文及验收记录。不要向 Git 提交安装文件。
+
+本地交付的 0.4.0 源码 ZIP 附已构建页面、Go vendor 依赖、`build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` 和许可说明。仅重编 Windows 可直接运行 `go run build.go`。修改界面后须先重建前端。若要生成通用 Mac 应用与 ZIP，在 Mac 上安装 Xcode 命令行工具及上述依赖，运行 `python3 -B build_mac.py`。可在安装 Playwright 的 WebKit 和 Chromium 后追加下列测试。
 
 ```sh
 npm run build:mac
@@ -86,7 +97,7 @@ MRR_TEST_SCHEMA="$PWD/schema.json" go test -count=1 -run TestDesktopSchemaAndZIP
 MRR_TEST_SCHEMA="$PWD/schema.json" npm run test:ui
 ```
 
-构建程序生成原生图标与应用清单，链接后检查 PE 架构、GUI 子系统、资源和摘要。可在 Windows 命令提示符运行以下无界面自检，退出码 0 表示嵌入的 Vue 页面已挂载并完成 Go 回调。自检不注册 Windows 运维接口，不执行服务变更。
+构建程序生成原生图标与应用清单，链接后检查 PE 架构、GUI 子系统、资源和摘要。可在 Windows 命令提示符运行以下无界面自检，退出码 0 表示嵌入的 Vue 页面已挂载并完成 Go 回调。自检不注册 Windows 运维接口，不执行服务变更。退出码 23 表示运行时不可用，24 表示内嵌安装文件校验失败。
 
 ```bat
 start /wait "" MRR-Manager.exe --self-test
@@ -97,12 +108,12 @@ echo %ERRORLEVEL%
 
 ## 发布和验收
 
-随包程序在标题栏显示打包时的 MRR 版本与提交号前八位，当前部署版本另见「运维概览」。独立试用 EXE 仅标注管理器版本。完整 Windows 发布流程在构建机安装锁定的前端依赖、编译 Windows 页面并测试 Go 模块、生成 Windows x64 GUI 和许可说明，将 EXE、本文与许可证加入 ZIP 根目录及 `SHA256SUMS`。创建候选清单前，重新打开实际 ZIP 校验文件、PE 格式、图标资源、JDBC 驱动与模板，逐字节比对当次 EXE。保留完整候选的发布在 Windows 作业中取出该 EXE 执行 `--self-test`。普通快速校验与单独 JAR 构建不创建离线包。旧实例升级时不替换正在运行的管理器，核实新包后退出旧程序，再使用新包中的新 EXE。
+随包程序在标题栏显示打包时的 MRR 版本与提交号前八位，当前部署版本另见「运维概览」。独立试用 EXE 仅标注管理器版本。完整 Windows 发布流程在构建机安装锁定的前端依赖、编译 Windows 页面并测试 Go 模块、生成 Windows x64 GUI 和许可说明，将 EXE、本文与许可证加入 ZIP 根目录及 `SHA256SUMS`。创建候选清单前，重新打开实际 ZIP 校验文件、PE 格式、图标资源、JDBC 驱动与模板，核对当次 EXE 的长度与 SHA-256，定位并重新校验所有内嵌 WebView2 安装数据。保留完整候选的发布在 Windows 作业中取出该 EXE 执行 `--self-test`。普通快速校验与单独 JAR 构建不创建离线包。旧实例升级时不替换正在运行的管理器，核实新包后退出旧程序，再使用新包中的新 EXE。
 
 本地已完成 macOS 交叉构建、模板及模拟服务测试、JDK 21 与隔离 PostgreSQL 16 预检、合成应用与运行时的离线包演练。合成包只供测试。工作流变更需合入发布分支后生效。尚待实际 CI 与隔离 Windows 验收。
 
 ### 上线前的 Windows 检查
 
-- 验证 WebView2 已安装和缺失两条路径，确认离线行为。运行窗口自检和文件权限测试。手动确认低分辨率和高 DPI 下控件完整、键盘焦点、口令掩码及取消行为，验证普通用户与 UAC。
+- 在无外网的可还原 Server 2022 桌面虚拟机验证已有运行时、缺失、UAC 取消后重试、安装失败和二次启动。确认首次补装只执行一次，第二次启动不再提权或重装。运行窗口自检和文件权限测试。手动确认低分辨率和高 DPI 下控件完整、键盘焦点、口令掩码及取消行为，验证普通用户与 UAC。
 - 使用可销毁、无真实业务数据的 Windows 主机及空库完成首装，包括服务注册、NTFS 联接、入口维护、登录改密、日志轮转和重启，核实敏感文件仅允许管理员和 SYSTEM 访问。
 - 演练配置并发、缺失驱动、旧库拒绝、服务注册失败、端口占用、坏包、升级、迁移失败、健康超时及恢复。目录已落地后不自动拆除服务或清理数据，按原运维规程处理。请勿将本地测试视为 #350 的医院验收。

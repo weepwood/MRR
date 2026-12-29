@@ -57,8 +57,8 @@ func (t task) install(v values) error {
 		return e
 	}
 	parent := filepath.Dir(t.root)
-	if t.pc.disk(parent) < uint64(t.chosen.Size)+(768<<20) {
-		return errors.New("可用空间不足，需容纳解包和至少 768 MiB 余量")
+	if t.pc.disk(parent) < uint64(t.chosen.Size)+(768<<20)+managerCopyLimit {
+		return errors.New("可用空间不足，需容纳解包、单文件管理器和至少 768 MiB 余量")
 	}
 	for _, port := range []string{"80", "18045", "18046"} {
 		if !t.pc.idle(port) {
@@ -119,10 +119,15 @@ func (t task) install(v values) error {
 	return t.applyLocked(deploy, stage)
 }
 
+const managerCopyLimit = 512 << 20
+
 func copyNew(src, dst string) error {
+	return copyLimited(src, dst, 256<<20)
+}
+func copyLimited(src, dst string, limit int64) error {
 	bad := errors.New("无法复制初始化所需的运行时或运维文件")
 	fi, e := os.Lstat(src)
-	if e != nil || !fi.Mode().IsRegular() || fi.Size() > 256<<20 {
+	if e != nil || !fi.Mode().IsRegular() || fi.Size() > limit {
 		return bad
 	}
 	in, e := os.Open(src)
@@ -172,7 +177,7 @@ func prepareInstance(dir, root, stage, java string, change edits) error {
 		}
 	}
 	exe, e := os.Executable()
-	if e != nil || copyNew(exe, filepath.Join(dir, "ops", "MRR-Manager.exe")) != nil {
+	if e != nil || copyLimited(exe, filepath.Join(dir, "ops", "MRR-Manager.exe"), managerCopyLimit) != nil {
 		return errors.New("无法保存本机管理器副本")
 	}
 	uri := filepath.ToSlash(root)

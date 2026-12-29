@@ -17,7 +17,10 @@ import (
 )
 
 func main() {
-	d := &Desktop{smoke: len(os.Args) == 2 && os.Args[1] == "--self-test"}
+	d := &Desktop{smoke: len(os.Args) >= 2 && os.Args[1] == "--self-test"}
+	if !beforeWindow(d.smoke) {
+		return
+	}
 	var verified atomic.Bool
 	if d.smoke {
 		time.AfterFunc(24*time.Second, func() { os.Exit(22) })
@@ -38,7 +41,7 @@ func main() {
 			Title: "选择本机 MRR Windows 完整离线包", Filters: []runtime.FileFilter{{DisplayName: "Windows 离线包", Pattern: "*.zip"}}})
 	}
 	messages := win.DefaultMessages()
-	messages.ContactAdmin = "MRR 需要 Microsoft Edge WebView2 Runtime。请由管理员使用离线安装程序安装或更新后重新打开。"
+	messages.ContactAdmin = "WebView2 初始化异常，请检查本机运行时和策略后重试。"
 	messages.Error = "MRR 部署管理中心"
 	app := &options.App{Title: managerTitle(), Width: 1152, Height: 792, MinWidth: 908, MinHeight: 634,
 		AssetServer: &assetserver.Options{Assets: view}, StartHidden: d.smoke,

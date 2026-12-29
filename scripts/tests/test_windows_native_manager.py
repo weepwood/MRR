@@ -39,6 +39,26 @@ class NativeManagerContracts(unittest.TestCase):
             self.assertLess(text.index("npm ci --ignore-scripts", start), text.index("npm run build", start))
             self.assertLess(text.index("npm run build", start), text.index("go run build.go", start))
 
+    def test_webview2_is_pinned_before_each_build(self):
+        for name in ("quality-gate", "windows-release-package"):
+            text = (WORKFLOWS / (name + ".yml")).read_text(encoding="utf-8")
+            self.assertIn("hashFiles('deploy/windows-manager/internal/webview2/pin.go')", text)
+            fetch = text.index("go run build.go --prepare-webview2")
+            self.assertLess(fetch, text.index("go run build.go", fetch + 1))
+        quality = (WORKFLOWS / "quality-gate.yml").read_text(encoding="utf-8")
+        self.assertIn("Get-AuthenticodeSignature", quality)
+        self.assertIn("CN=Microsoft Corporation", quality)
+        self.assertIn("TestWindowsOfflineStaging", quality)
+        self.assertTrue(classify_paths(["deploy/windows-manager/internal/webview2/pin.go"])["windows"])
+        manager = ROOT / "deploy/windows-manager"
+        entry = (manager / "main.go").read_text(encoding="utf-8")
+        self.assertLess(entry.index("beforeWindow(d.smoke)"), entry.index("wails.Run(app)"))
+        boot = (manager / "bootstrap_windows.go").read_text(encoding="utf-8")
+        self.assertNotIn("net/http", boot)
+        self.assertIn("WTD_CACHE_ONLY_URL_RETRIEVAL", boot)
+        self.assertLess(boot.index("webview2.Verify(locked)"), boot.index("verifyTrust(path)"))
+        self.assertLess(boot.index("verifyTrust(path)"), boot.index('exec.Command(path, "/silent", "/install")'))
+
     def test_native_tests_and_complete_candidate_smoke(self):
         for mode in ("main", "integration", "draft", "pr"):
             with self.subTest(mode=mode):

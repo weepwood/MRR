@@ -10,20 +10,24 @@ import (
 	"debug/pe"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"mrr.local/manager/internal/webview2"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
- <assemblyIdentity type="win32" version="0.3.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
+ <assemblyIdentity type="win32" version="0.4.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
  <description>MRR Windows Deployment Manager</description>
  <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
@@ -154,7 +158,54 @@ func verify(name string) {
 	}
 	fmt.Println("Verified Wails Windows x64 GUI, application manifest and native icon.")
 }
+
+// Downloading is opt-in and confined to the build tool. Production binaries
+// contain no URL-based installation path. Never overwrite an invalid cache.
+func prepareInstaller(path string) error {
+	if e := webview2.Check(path); !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	if e := os.MkdirAll(filepath.Dir(path), 0755); e != nil {
+		return e
+	}
+	client := http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	res, e := client.Get(webview2.Source)
+	if e != nil {
+		return e
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("Microsoft WebView2 HTTP %d", res.StatusCode)
+	}
+	tmp, e := os.CreateTemp(filepath.Dir(path), "webview2-*.tmp")
+	if e != nil {
+		return e
+	}
+	defer os.Remove(tmp.Name())
+	_, e = io.Copy(tmp, io.LimitReader(res.Body, webview2.Size+1))
+	closeErr := tmp.Close()
+	if e != nil {
+		return e
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if e = webview2.Check(tmp.Name()); e != nil {
+		return e
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
 func main() {
+	installer := filepath.Join("build", webview2.Name)
+	if len(os.Args) == 2 && os.Args[1] == "--prepare-webview2" {
+		check(prepareInstaller(installer))
+		fmt.Println("Verified Microsoft WebView2 x64 offline installer", webview2.Version, webview2.Digest)
+		return
+	}
+	if err := webview2.Check(installer); err != nil {
+		panic(fmt.Errorf("prepare verified offline payload with go run build.go --prepare-webview2: %w", err))
+	}
 	out := "MRR-Manager.exe"
 	if len(os.Args) == 2 {
 		out = os.Args[1]

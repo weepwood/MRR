@@ -23,8 +23,10 @@ export function useArchiveWallPages(
   }, { immediate: true })
 
   // 每一批只允许当前容器的哨兵推进一次。断开观察后，已排队的通知仍可能到达。
-  watch([root, loadSentinel, displayedImages], ([container, sentinel, batch], _, onCleanup) => {
-    if (!container || !sentinel || typeof IntersectionObserver === 'undefined') { return }
+  // 虚拟网格没有哨兵，远距定位时无需为它切出整段图片数组。
+  const observedBatch = computed(() => loadSentinel.value && displayedImages.value)
+  watch([root, loadSentinel, observedBatch], ([container, sentinel, batch], _, onCleanup) => {
+    if (!container || !sentinel || !batch || typeof IntersectionObserver === 'undefined') { return }
     let active = true
     const observer = new IntersectionObserver((entries) => {
       if (!active || batch !== displayedImages.value || !entries.some(entry => entry.isIntersecting)) { return }

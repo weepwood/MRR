@@ -7,7 +7,7 @@ const MAX_LOADING = 24
 const RAPID_SCROLL_INTERVAL_MS = 100
 const SCROLL_DELAY_MS = 50
 
-// 没有硬件信息或无法追踪视口时沿用浏览器原生懒加载。
+// 没有相应硬件信息或缺少观察器时，不启用低配并发限制。
 export function hasLimitedImageCapacity() {
   if (typeof IntersectionObserver === 'undefined' || typeof MutationObserver === 'undefined') { return false }
   const { hardwareConcurrency: cores, deviceMemory: memory } = navigator as Navigator & { deviceMemory?: number }
@@ -15,19 +15,43 @@ export function hasLimitedImageCapacity() {
 }
 
 // 每面墙独立持有等待中的节点。直接交给原图元素加载，不创建第二份 Image、画布或对象 URL。
-export function useWallImageLoader(root: Ref<HTMLElement | null>, limited: () => boolean): ObjectDirective<HTMLImageElement, string | undefined> {
+export function useWallImageLoader(root: Ref<HTMLElement | null>, scheduled: () => boolean, limited: boolean): ObjectDirective<HTMLImageElement, string | undefined> {
   const waiting = new Map<HTMLImageElement, { src: string, after: number }>()
   const loading = new Set<HTMLImageElement>()
   let timer: number | undefined
   let disposed = false
   let scrollingUntil = 0
   let lastScroll = -Infinity
+  let lastTop = 0
   let refillScheduled = false
+  let settleFrame: number | undefined
+
+  // scroll 会在同一帧的绘制回调前触发。再经过一个没有滚动的帧，就放行仍在视口的图。
+  function settle() {
+    settleFrame = undefined
+    if (disposed) { return }
+    scrollingUntil = 0
+    window.clearTimeout(timer)
+    timer = undefined
+    for (const item of waiting.values()) { item.after = 0 }
+    drain()
+  }
 
   useEventListener(root, 'scroll', () => {
-    if (!limited()) { return }
+    const scroller = root.value
+    if (!scroller || !scheduled()) { return }
     const now = performance.now()
-    if (now - lastScroll < RAPID_SCROLL_INTERVAL_MS) { scrollingUntil = now + SCROLL_DELAY_MS }
+    // 一次跨过半屏时也先等一个静止帧，避免首批请求都落在快速掠过的卡片上。
+    const top = scroller.scrollTop
+    const distance = Math.abs(top - lastTop)
+    lastTop = top
+    if (now - lastScroll < RAPID_SCROLL_INTERVAL_MS || distance > scroller.clientHeight / 2) {
+      scrollingUntil = now + SCROLL_DELAY_MS
+      if (settleFrame !== undefined) { cancelAnimationFrame(settleFrame) }
+      settleFrame = requestAnimationFrame(() => {
+        settleFrame = requestAnimationFrame(settle)
+      })
+    }
     lastScroll = now
   }, { passive: true })
 
@@ -61,7 +85,7 @@ export function useWallImageLoader(root: Ref<HTMLElement | null>, limited: () =>
   function drain() {
     if (disposed || timer !== undefined) { return }
     for (const [image, item] of waiting) {
-      if (loading.size >= MAX_LOADING) { return }
+      if (limited && loading.size >= MAX_LOADING) { return }
       const delay = item.after - performance.now()
       if (delay > 0) {
         timer = window.setTimeout(() => {
@@ -76,6 +100,7 @@ export function useWallImageLoader(root: Ref<HTMLElement | null>, limited: () =>
 
   onBeforeUnmount(() => {
     disposed = true
+    if (settleFrame !== undefined) { cancelAnimationFrame(settleFrame) }
     window.clearTimeout(timer)
     waiting.clear()
     loading.forEach(release)
@@ -85,7 +110,7 @@ export function useWallImageLoader(root: Ref<HTMLElement | null>, limited: () =>
   return {
     mounted(image, { value }) {
       if (!value || disposed) { return }
-      if (!limited()) { image.setAttribute('src', value); return }
+      if (!scheduled()) { image.setAttribute('src', value); return }
       if (image.closest('.archive-wall-card[aria-current="true"]')) { start(image, value); return }
       const now = performance.now()
       waiting.set(image, { src: value, after: now < scrollingUntil ? now + SCROLL_DELAY_MS : now })

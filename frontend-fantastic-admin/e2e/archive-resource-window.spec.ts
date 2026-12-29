@@ -147,9 +147,13 @@ for (const layout of ['standard', 'wall']) {
       const mounted = []
       for (const selector of selectors) {
         const shells = page.locator(selector)
-        // 连续阅读保留全部页壳，缩略图与全景墙只挂载首批容器。
+        // 千张全景只挂载视口，较小档案仍走首批 60 张。连续阅读保留全部页壳。
         const batch = selector === '.thumb-item' ? 20 : selector === '.archive-wall-card' ? 60 : total
-        await expect(shells).toHaveCount(batch)
+        if (selector === '.archive-wall-card' && total >= 1000) {
+          await expect(shells.first()).toHaveAttribute('data-wall-index', '0')
+          await expect.poll(() => shells.count()).toBeLessThan(batch)
+        }
+        else { await expect(shells).toHaveCount(batch) }
         const first = shells.first().locator('img')
         await expect(first).toHaveAttribute('src', new RegExp(`/synthetic-page/${sjh}/0`))
         await expect.poll(() => first.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
@@ -222,6 +226,8 @@ test('低配全景限制积压，末页优先，换档后旧图不能出队或�
     await expect(queued.locator('img')).toHaveAttribute('src', `/synthetic-wall/${first}/25`)
     await page.keyboard.press('End')
     await expect.poll(() => started).toContain(`/synthetic-wall/${first}/1199`)
+    expect(await cards.count()).toBeLessThan(120)
+    await expect(page.getByRole('button', { name: /^第 1200 张影像，/ })).toBeFocused()
     await page.evaluate((sjh) => {
       history.pushState(history.state, '', `/archive?bah=10000201&sjh=${sjh}`)
       window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
@@ -236,4 +242,94 @@ test('低配全景限制积压，末页优先，换档后旧图不能出队或�
     expect(await assigned.evaluateAll((images, sjh) => images.every(el => el.getAttribute('src')?.includes(sjh)), second)).toBe(true)
   }
   finally { resume() }
+})
+
+test('两千张混排全景保持原档下标、键盘焦点和选页，滚动与缩放不遗漏行', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({
+    archiveLayoutMode: 'wall',
+    archiveWallArrangement: 'adaptive',
+    archiveWallCardWidth: 160,
+  })))
+  const total = 2003
+  const data = Array.from({ length: total }, (_, i) => ({
+    id: i + 1,
+    pages: 1,
+    bah: '10000201',
+    sjh: '20000001',
+    btype: 1,
+    uploadFlag: 1,
+    filename: `mixed-${i}.svg`,
+    img_url: `/mixed-wall/${i}`,
+  }))
+  await page.route('**/api/v1/img/search?**', route => route.fulfill({ json: { code: 200, data } }))
+  await page.route('**/mixed-wall/**', (route) => {
+    const index = Number(route.request().url().split('/').pop())
+    const [width, height] = [[300, 400], [600, 300], [100, 550], [1200, 200]][index % 4]
+    return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>` })
+  })
+  const wall = page.locator('.archive-wall')
+  const cards = wall.locator('.archive-wall-card')
+  const card = (n: number) => wall.getByRole('button', { name: new RegExp(`^第 ${n} 张影像，`) })
+  const current = async (n: number, focused = true) => {
+    const target = card(n)
+    if (focused) { await expect(target).toBeFocused() }
+    await expect(target).toHaveAttribute('aria-current', 'true')
+    await expect(target.locator('img.is-loaded')).toHaveAttribute('src', `/mixed-wall/${n - 1}`)
+    await expect.poll(() => target.evaluate((el) => {
+      const check = el.querySelector('.archive-wall-check')!.getBoundingClientRect()
+      return check.top >= el.closest('.archive-wall')!.getBoundingClientRect().top
+        && check.bottom < document.querySelector('.archive-wall-toolbar')!.getBoundingClientRect().top
+    })).toBe(true)
+  }
+
+  await page.goto('/archive?bah=10000201&sjh=20000001&page=1003')
+  await expect(card(1003)).toHaveClass(/shape-tall/)
+  await current(1003, false)
+  for (const width of [760, 390]) {
+    await page.setViewportSize({ width, height: 768 })
+    await current(1003, false)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await wall.press('Home')
+  await current(1)
+  await expect(card(4)).toHaveClass(/shape-ultrawide/)
+  await expect(card(2)).toHaveClass(/shape-wide/)
+  await expect(card(3)).toHaveClass(/shape-tall/)
+  await card(1).hover()
+  await card(1).locator('.archive-wall-check').click()
+  await card(1).focus()
+  await page.keyboard.press('End')
+  await current(total)
+  expect(await cards.count()).toBeLessThan(120)
+  await expect(card(1)).toHaveCount(0)
+  await page.keyboard.press('ArrowLeft')
+  await current(total - 1)
+  await page.keyboard.press('End')
+  await current(total)
+
+  await wall.evaluate(el => el.scrollTop = el.scrollHeight / 2)
+  await expect(card(total).locator('img')).toHaveCount(0)
+  await expect(card(total)).toBeFocused()
+  await expect.poll(() => wall.evaluate((el) => {
+    const bounds = el.getBoundingClientRect()
+    const visible = Array.from(el.querySelectorAll('.archive-wall-card')).filter((item) => {
+      const rect = item.getBoundingClientRect()
+      return rect.bottom > bounds.top + 1 && rect.top < bounds.bottom - 1
+    })
+    return visible.length > 1 && visible.every((item) => {
+      const index = Number(item.getAttribute('data-wall-index'))
+      return item.querySelector('img.is-loaded')?.getAttribute('src') === `/mixed-wall/${index}`
+        && item.getAttribute('aria-label')?.startsWith(`第 ${index + 1} 张影像，`)
+    })
+  })).toBe(true)
+  await page.keyboard.press('Enter')
+  await current(total)
+  await expect(card(total)).toHaveAttribute('aria-pressed', 'false')
+  await page.setViewportSize({ width: 1101, height: 768 })
+  await current(total)
+  await page.keyboard.press('Home')
+  await current(1)
+  await expect(card(1)).toHaveAttribute('aria-pressed', 'true')
 })

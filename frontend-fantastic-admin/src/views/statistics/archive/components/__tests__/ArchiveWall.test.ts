@@ -125,14 +125,23 @@ it('低配滚动中一闪而过的图片不请求，留在视口的图片正常�
     expect(skipped.hasAttribute('src')).toBe(false)
     enter.get(brief.element)!(false)
     await nextTick()
-    await vi.advanceTimersByTimeAsync(120)
+    // 连续两帧位置不再变时即可补图，不必用满 50ms 的掠过保护时间。
+    await vi.advanceTimersByTimeAsync(34)
     expect(skipped.hasAttribute('src')).toBe(false)
     expect(kept.get('img').attributes('src')).toBe('/sample/2')
-    await wall.trigger('scroll')
+    // 静置后一次跨过半屏，第一批仍需等一个稳定帧。其间继续滚动不能提前开始。
+    await vi.advanceTimersByTimeAsync(120)
+    Object.defineProperty(wall.element, 'clientHeight', { value: 600 })
+    wall.element.scrollTop = 480
     await wall.trigger('scroll')
     enter.get(pending.element)!(true)
     await nextTick()
     const abandoned = pending.get('img').element
+    expect(abandoned.hasAttribute('src')).toBe(false)
+    await vi.advanceTimersByTimeAsync(16)
+    await wall.trigger('scroll')
+    await vi.advanceTimersByTimeAsync(16)
+    expect(abandoned.hasAttribute('src')).toBe(false)
     wrapper.unmount()
     unmounted = true
     await vi.advanceTimersByTimeAsync(120)

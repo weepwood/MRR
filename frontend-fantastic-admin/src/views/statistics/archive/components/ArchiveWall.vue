@@ -4,6 +4,7 @@ import type { SelectionIntent } from '../composables/useSelection'
 import type { GalleryImage } from '../types'
 import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession } from '../utils/reader-viewport'
+import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useArchiveWallPages } from '../composables/useArchiveWallPages'
@@ -15,6 +16,7 @@ import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geomet
 import { focusReadingSurface } from '../utils/reader-focus'
 import { createWheelTurnGate } from '../utils/reader-viewport'
 import { handleSelectionControlKey } from '../utils/selection-shortcuts'
+import { adjacentWallCard, layoutWall, rowAt, WALL_WINDOW_THRESHOLD, wallWindow } from '../utils/wall-grid'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
 
@@ -60,10 +62,13 @@ function setCardRef(index: number, element: Element | ComponentPublicInstance | 
 }
 const limited = hasLimitedImageCapacity()
 const largeArchive = () => props.images.length >= LARGE_ARCHIVE_THRESHOLD
-const shouldMountImage = useImageResourceWindow(wallScroller, largeArchive, '.archive-wall-card', limited ? '0px' : '160px 0px')
-const vWallImage = useWallImageLoader(wallScroller, () => limited && largeArchive())
 const failedImageKeys = ref<Set<string>>(new Set())
 const columnCount = ref(1)
+const gridWidth = ref(0)
+const viewportHeight = ref(0)
+const viewportTop = ref(0)
+let paddingTop = 0
+let restoreCardFocus = false
 const imageShapes = ref<Record<string, ImageShape>>({})
 const imageRatios = ref<Record<string, number>>({})
 const knownShapes = new Set<string>()
@@ -104,7 +109,44 @@ useViewerImageShape(
   recordShape,
 )
 
-function createCard(image: GalleryImage, page: number, shape: ImageShape, ratio: number | undefined, span: number) {
+// 只在几何变化时重排。滚动期间通过行坐标查找范围，不再观察数千个卡片节点。
+const imageKeys = computed(() => props.images.map(imageKey))
+const layout = computed(() => {
+  const count = props.images.length
+  if (count < WALL_WINDOW_THRESHOLD || !gridWidth.value || !viewportHeight.value || typeof ResizeObserver === 'undefined') { return }
+  const widths = imageRatios.value
+  const shapes = imageShapes.value
+  const sizes = new Map<string, { shape: ImageShape, ratio?: number }>()
+  if (props.arrangement === 'adaptive') {
+    for (const [key, shape] of Object.entries(shapes)) { sizes.set(key, { shape, ratio: widths[key] }) }
+  }
+  const keys = sizes.size ? imageKeys.value : undefined
+  const grid = layoutWall(count, gridWidth.value, columnCount.value, wallGap.value, keys && (index => sizes.get(keys[index])))
+  return { ...grid, viewportHeight: viewportHeight.value }
+})
+// 虚拟网格只挂载可见原图，直接调度，避免浏览器再次延迟加载。
+const scheduleImages = () => (limited && largeArchive()) || !!layout.value
+const vWallImage = useWallImageLoader(wallScroller, scheduleImages, limited)
+const gridStyle = computed(() => layout.value && ({
+  height: `${layout.value.height}px`,
+  gridTemplateColumns: `repeat(${layout.value.columns}, minmax(0, 1fr))`,
+}))
+const windowCards = computed<ReturnType<typeof wallWindow> | undefined>((previous) => {
+  if (!layout.value) { return }
+  const items = wallWindow(layout.value, viewportTop.value, viewportTop.value + viewportHeight.value, props.selectedIndex)
+  if (previous?.length === items.length && items.every((item, i) =>
+    item.cell === previous[i].cell && item.mounted === previous[i].mounted)) { return previous }
+  return items
+})
+const shouldMountImage = useImageResourceWindow(wallScroller, () => !layout.value && largeArchive(), '.archive-wall-card', limited ? '0px' : '160px 0px')
+
+function syncViewport() {
+  const root = wallScroller.value
+  if (root && layout.value) { viewportTop.value = root.scrollTop - paddingTop }
+}
+useEventListener(wallScroller, 'scroll', syncViewport, { passive: true })
+
+function createCard(image: GalleryImage, page: number, shape: ImageShape, ratio: number | undefined, span: number, position?: ReturnType<typeof wallWindow>[number]) {
   return {
     image,
     src: image.imageUrl,
@@ -115,8 +157,10 @@ function createCard(image: GalleryImage, page: number, shape: ImageShape, ratio:
     shape,
     ratio,
     span,
+    position,
     style: {
-      'gridColumn': span ? `span ${span}` : undefined,
+      'top': position ? `${position.y}px` : undefined,
+      'gridColumn': position ? `${position.cell.column + 1} / span ${position.cell.span}` : span ? `span ${span}` : undefined,
       '--wall-image-ratio': ratio ? String(ratio) : undefined,
       '--wall-image-padding': ratio ? `${100 / ratio}%` : undefined,
     },
@@ -128,21 +172,25 @@ function createCard(image: GalleryImage, page: number, shape: ImageShape, ratio:
 const cards = computed<ReturnType<typeof createCard>[]>((previous) => {
   const uniform = props.arrangement === 'uniform'
   const showCode = props.showTypeCode
-  return displayedImages.value.map((image, index) => {
+  const positions = windowCards.value
+  const visible = positions ? positions.map(item => props.images[item.index]) : displayedImages.value
+  return visible.map((image, offset) => {
+    const position = positions?.[offset]
+    const index = position?.index ?? offset
     const key = imageKey(image, index)
     const shape = uniform ? 'normal' : imageShapes.value[key] || 'normal'
     const ratio = shape === 'wide' || shape === 'ultrawide' ? imageRatios.value[key] : undefined
     const span = shape === 'wide' ? Math.min(2, columnCount.value) : 0
     const page = image.pages ?? index + 1
-    const old = previous?.[index]
-    if (old && old.image === image && old.src === image.imageUrl && old.page === page
-      && old.code === image.btype && old.showCode === showCode && old.shape === shape
+    const old = previous?.[offset]
+    if (old && old.position?.cell === position?.cell && old.position?.mounted === position?.mounted
+      && old.image === image && old.src === image.imageUrl && old.page === page && old.code === image.btype && old.showCode === showCode && old.shape === shape
       && old.ratio === ratio && old.span === span) { return old }
-    return createCard(image, page, shape, ratio, span)
+    return createCard(image, page, shape, ratio, span, position)
   })
 })
 // 保留单层网格和原档下标。滚动时仅更新受影响的分组，避免为每张离屏卡片反复读取响应式属性。
-const checkedPages = computed(() => displayedImages.value.map(image => props.selectionEnabled && props.isSelected(image)))
+const checkedPages = computed(() => cards.value.map(card => props.selectionEnabled && props.isSelected(card.image)))
 const rowGroups = computed(() => {
   const items = cards.value
   const source = props.images
@@ -154,12 +202,13 @@ const rowGroups = computed(() => {
       const { selectedIndex, selectionEnabled, showMeta } = props
       const selection = checkedPages.value
       return batch.map((card, offset) => {
-        const index = start + offset
+        const index = card.position?.index ?? start + offset
         const key = card.image.id || card.image.filename || index
         const active = index === selectedIndex
-        const checked = selection[index]
+        const checked = selection[start + offset]
         const failed = !card.src || failedImageKeys.value.has(card.src)
-        const state = failed ? 'failed' : shouldMountImage(cardRefs.value[index]) ? 'mounted' : 'pending'
+        const mounted = card.position?.mounted ?? shouldMountImage(cardRefs.value[index])
+        const state = failed ? 'failed' : mounted ? 'mounted' : 'pending'
         // 换档时即使卡片编号相同，也要重新绑定引用与事件。
         const memo = [source, card, active, checked, state, selectionEnabled, showMeta]
         return { card, index, key, active, checked, state, memo }
@@ -321,12 +370,15 @@ function onMetaClick(image: GalleryImage | undefined, index: number, event: Mous
 
 function updateColumnCount() {
   const container = wallScroller.value
-  if (!container) {
-    return
-  }
+  // 非活动标签隐藏时沿用上次几何，避免零尺寸让已展开的整档重新挂载。
+  if (!container?.clientWidth || !container.clientHeight) { return }
   const style = getComputedStyle(container)
   const width = container.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+  paddingTop = Number.parseFloat(style.paddingTop) || 0
+  gridWidth.value = width > 0 ? width : 0
+  viewportHeight.value = container.clientHeight
   columnCount.value = Math.max(1, Math.floor((width + wallGap.value) / (props.cardWidth + wallGap.value)))
+  syncViewport()
 }
 
 // 与全景容器的 scroll-padding 共用浮层留白，只移动本容器，不滚动外层页面。
@@ -357,10 +409,11 @@ function revealCurrent(focus = false) {
   else if (rect.top < top) {
     root.scrollTop += Math.floor(rect.top - top)
   }
+  syncViewport()
   if (focus) { card.focus({ preventScroll: true }) }
 }
 
-// 工具栏可能在一次定位之后才测得新高度。只补偿原本贴底或刚被覆盖的键盘目标。
+// 工具栏可能晚于卡片测得新高度。虚拟网格的直达目标即使尚无焦点，也要避开新增遮挡。
 function keepTargetVisible(growth: number) {
   const root = wallScroller.value
   if (!root || isImageViewerOpen.value) { return }
@@ -371,7 +424,7 @@ function keepTargetVisible(growth: number) {
     return
   }
   const card = cardRefs.value[props.selectedIndex]
-  if (!card?.contains(document.activeElement)) { return }
+  if (!layout.value && !card?.contains(document.activeElement)) { return }
   const bounds = currentBounds()
   if (bounds && bounds.rect.bottom > bounds.bottom && bounds.rect.bottom <= bounds.bottom + growth + 1) {
     revealCurrent()
@@ -390,6 +443,7 @@ function focusCard(index: number) {
 // 网格按源顺序逐行排列，宽图可跨列。只读取本行到相邻行的实际位置，
 // 越过相邻行即停止，避免缓存过期或对整档测量和排序。
 function adjacentRow(index: number, direction: -1 | 1) {
+  if (layout.value) { return adjacentWallCard(layout.value, index, direction) }
   const current = cardRefs.value[index]?.getBoundingClientRect()
   if (!current) { return index }
   const center = current.left + current.width / 2
@@ -456,6 +510,7 @@ watch(() => props.images, () => {
 })
 
 watch(() => props.selectedIndex, (index) => {
+  restoreCardFocus = !!layout.value && !!wallScroller.value?.contains(document.activeElement)
   ensureVisible(index)
   // 键盘左右键等外部翻页也要带动已打开的全屏查看器，避免工具条显示的页码与画面对不上
   if (isImageViewerOpen.value && index !== imageViewerIndex.value) {
@@ -467,10 +522,39 @@ watch([() => props.cardWidth, () => props.density], () => nextTick(updateColumnC
 
 // 先扩展渲染批次，再按本次渲染的索引定位。滚轮浏览和选页变化不触发定位。
 watch([wallScroller, () => props.images, () => props.selectedIndex], ([root, , index]) => {
+  const restore = restoreCardFocus
+  restoreCardFocus = false
   if (!root || isImageViewerOpen.value) { return }
   const active = document.activeElement
   if (cardRefs.value[index]?.contains(active)) { return }
-  if (index > 0 || root.scrollTop > 0 || root.contains(active)) { revealCurrent(root.contains(active)) }
+  if (index > 0 || root.scrollTop > 0 || root.contains(active) || restore) { revealCurrent(restore || root.contains(active)) }
+}, { flush: 'post' })
+
+// 重排先保护原本可读的当前卡片。手动滚远时跟随首行，避免被离屏焦点拉回。
+watch([layout, () => props.images], ([next, source], [old, previous]) => {
+  const root = wallScroller.value
+  if (!root || !next) { return }
+  if (old && previous === source && !isImageViewerOpen.value) {
+    const top = viewportTop.value
+    const active = old.cells[props.selectedIndex]
+    if (active) {
+      const y = old.rows[active.row].top
+      if (y >= top - 1 && y + active.height <= top + old.viewportHeight + 1) {
+        revealCurrent()
+        return
+      }
+    }
+    const row = old.rows[rowAt(old.rows, top)]
+    const anchor = next.cells[row.start]
+    if (top > 0 && top + old.viewportHeight >= old.height) {
+      root.scrollTop = root.scrollHeight
+    }
+    else if (top > 0 && anchor) {
+      const target = next.rows[anchor.row]
+      root.scrollTop = paddingTop + target.top + Math.min(top - row.top, target.height - 1)
+    }
+  }
+  syncViewport()
 }, { flush: 'post' })
 
 onMounted(() => {
@@ -495,13 +579,14 @@ onUnmounted(() => {
     :style="wallStyle"
     aria-label="影像全景平铺"
   >
-    <div v-if="props.images.length" class="archive-wall-grid">
+    <div v-if="props.images.length" class="archive-wall-grid" :class="{ windowed: layout }" :style="gridStyle">
       <article
         v-for="{ card, index, key, active, checked, state, memo } in wallRows"
         :key="key"
         :ref="(element: Element | ComponentPublicInstance | null) => setCardRef(index, element)"
         v-memo="memo"
         class="archive-wall-card"
+        :data-wall-index="index"
         :class="{
           active,
           [`shape-${card.shape}`]: true,
@@ -539,7 +624,7 @@ onUnmounted(() => {
             v-wall-image="card.src"
             :alt="`第 ${index + 1} 张影像`"
             draggable="false"
-            :loading="limited && largeArchive() ? 'eager' : 'lazy'"
+            :loading="scheduleImages() ? 'eager' : 'lazy'"
             decoding="async"
             @load="onImgLoad($event, card.image, index)"
             @error="markImageFailed($event, card.image, index)"
@@ -580,7 +665,7 @@ onUnmounted(() => {
     <AppEmpty v-else icon="i-lucide:image-off" description="当前类型暂无影像" />
 
     <div
-      v-if="displayedImages.length < props.images.length"
+      v-if="!layout && displayedImages.length < props.images.length"
       ref="loadSentinel"
       class="archive-wall-load-sentinel"
     >
@@ -642,6 +727,17 @@ onUnmounted(() => {
   grid-template-columns: repeat(auto-fill, minmax(min(var(--archive-wall-card-width), 100%), 1fr));
   gap: var(--archive-wall-gap);
   align-items: start;
+}
+
+.archive-wall-grid.windowed {
+  position: relative;
+  overflow-anchor: none;
+}
+
+.archive-wall-grid.windowed > .archive-wall-card {
+  position: absolute;
+  right: 0;
+  left: 0;
 }
 
 .archive-wall-card {

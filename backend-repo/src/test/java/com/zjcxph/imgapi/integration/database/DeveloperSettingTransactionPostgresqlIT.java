@@ -55,6 +55,21 @@ class DeveloperSettingTransactionPostgresqlIT extends PostgresqlIntegrationTestS
     }
 
     @Test
+    void settingsRejectAWriteFromAnExistingFixedSnapshot() {
+        var tx = new TransactionTemplate(manager);
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            String key = "archiveThumbnailSize";
+            settings.saveSettings(Map.of(key, "200"), "synthetic");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    settings.changeIfUnchanged(Map.of(key, "240"), null, Map.of(key, "200")))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("READ COMMITTED");
+            assertThat(settings.getSetting(key)).isEqualTo("200");
+        });
+    }
+
+    @Test
     void twoStaleEditorsMayChangeDifferentFieldsButCannotPartiallyOverwriteAConflict() {
         var tx = new TransactionTemplate(manager);
         tx.executeWithoutResult(status -> {

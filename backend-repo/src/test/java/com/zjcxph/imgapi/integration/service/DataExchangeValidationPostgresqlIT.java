@@ -354,6 +354,26 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void fixedSnapshotCannotBeUsedForPatientImportOrEdit(@Autowired PlatformTransactionManager manager) {
+        var tx = new org.springframework.transaction.support.TransactionTemplate(manager);
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            jdbc.update("insert into app.mr_patient(bah,name) values ('73111','Synthetic')");
+            int id = jdbc.queryForObject("select id from app.mr_patient where bah='73111'", Integer.class);
+            var edit = new PatientUpdateRequest();
+            edit.setBah("73111");
+            edit.setName("Changed");
+            assertThatThrownBy(() -> patientEditor.update(id, edit))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("READ COMMITTED");
+            assertThatThrownBy(() -> patients.importPatients(csv(PATIENT_HEADERS + "73112,Second,,,,,,\n"), false))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("READ COMMITTED");
+            assertThat(jdbc.queryForList("select name from app.mr_patient", String.class)).containsExactly("Synthetic");
+        });
+    }
+
+    @Test
     void oldPatientFormCannotOverwriteAnotherDepartment() {
         Integer id = jdbc.queryForObject("insert into app.mr_patient(bah,department) values ('10008871','first') returning id", Integer.class);
         var request = new com.zjcxph.imgapi.dto.req.PatientUpdateRequest();
@@ -662,6 +682,49 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(result.canImport()).isFalse();
         assertThat(result.errors()).extracting("field").contains("ruyuan", "admissiontime");
         assertThat(count("mr_patient")).isZero();
+    }
+
+    @Test
+    void importValidatesTimeSuffixAndKeepsSourceCalendarDay() throws Exception {
+        var valid = patients.importPatients(csv(PATIENT_HEADERS
+                + "931,Synthetic,,2024/2/29T23:59:59.123-05:00,,,,\n"), false);
+        assertThat(valid.insertedRows()).isOne();
+        assertThat(jdbc.queryForObject("select ruyuan::text from app.mr_patient", String.class)).isEqualTo("2024-02-29");
+        var invalid = patients.importPatients(csv(PATIENT_HEADERS
+                + "932,Synthetic,,2024-02-29 12:31garbage,,,,\n"), false);
+        assertThat(invalid.errors()).extracting("field").containsExactly("ruyuan");
+        assertThat(count("mr_patient")).isOne();
+        var batch = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "933,C01,U01,2024.2.29 9:05:01,synthetic,12,933,test,,,2024-02-29T24:00\n"), false);
+        assertThat(batch.errors()).extracting("field").containsExactly("dischargedate");
+        assertThat(count("mr_statistics")).isZero();
+    }
+
+    @Test
+    void mixedStatisticsReplayDoesNotTreatUnparseableDatesAsBlank() throws Exception {
+        String noShelf = "941,C01,U01,,synthetic,12,,first,,,\n";
+        String shelf = "942,C02,U02,,synthetic,13,942,second,,,\n";
+        String fresh = "943,C03,U03,2024-02-29,synthetic,14,943,third,,,\n";
+        var original = csv(STATISTICS_HEADERS + noShelf + shelf);
+        assertThat(statistics.importStatistics(original, false).insertedRows()).isEqualTo(2);
+        var replay = statistics.importStatistics(original, false);
+        assertThat(replay.duplicateRows()).isOne();
+        assertThat(replay.matchedRows()).isOne();
+        assertThat(replay.changedRows()).isZero();
+        // One clean and one damaged historical anchor match the same input without a shelf.
+        jdbc.update("insert into app.mr_statistics(bah,cid,openerno,date,type,pages,patientname) "
+                + "values ('941','C01','U01','2026-02-30','synthetic',12,'first')");
+        jdbc.update("update app.mr_statistics set dischargedate='unreadable' where sjh='942'");
+        var before = jdbc.queryForList("select * from app.mr_statistics order by id");
+        var masters = jdbc.queryForList("select * from app.mr_archive order by id");
+        for (boolean preview : new boolean[]{true, false}) {
+            var result = statistics.importStatistics(csv(STATISTICS_HEADERS + fresh + noShelf + shelf), preview);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("rowNumber").containsExactly(3, 4);
+            assertThat(result.errors()).extracting("field").containsOnly("date/dischargedate");
+            assertThat(jdbc.queryForList("select * from app.mr_statistics order by id")).isEqualTo(before);
+            assertThat(jdbc.queryForList("select * from app.mr_archive order by id")).isEqualTo(masters);
+        }
     }
 
     @ParameterizedTest

@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
   isSelected: (img: GalleryImage) => boolean
   thumbnailSize?: number
   selectionDisabled?: boolean
+  hideSelection?: boolean
   preloadCount?: number
   emptyKind?: ArchiveEmptyKind
   showTypeCode?: boolean
@@ -148,7 +149,7 @@ function onMetaClick(img: GalleryImage, index: number, event: MouseEvent) {
   }
   // 缩略图模式下悬浮条整块可点：点页码/类型文字等同点勾选框；
   // 列表模式 meta 是行内文字，不拦截，保持「点整行 = 选中预览」的原行为。
-  if (viewMode.value === 'thumb') {
+  if (!props.hideSelection && viewMode.value === 'thumb') {
     toggleItem(img, event)
   }
 }
@@ -307,6 +308,7 @@ defineExpose({ resetVisible, scrollToIndex, restoreAfterViewer })
           <div class="thumb-meta" @click="onMetaClick(img, index, $event)">
             <!-- 勾选框放在页码前面：影像左上角不再压一块角标，meta 行就是「勾选 + 页码 + 类型」 -->
             <span
+              v-if="!props.hideSelection"
               class="thumb-check"
               :class="{ checked }"
               role="checkbox"

@@ -154,3 +154,23 @@ test('患者关键词只通过请求体提交且不进入URL', async ({ page }) 
   expect(page.url()).not.toContain(keyword)
   expect(sensitiveUrls).toEqual([])
 })
+
+test('异常短证件号保持掩码，读取403隐藏患者数据和敏感操作', async ({ page }) => {
+  let denied = false
+  await page.route('**/api/v1/settings', route => route.fulfill({ json: reply({ patientIdCardRevealEnabled: 'false', patientIdCardCopyEnabled: 'true' }) }))
+  await page.route('**/api/v1/patients/query', async (route) => {
+    if (denied) { await route.fulfill({ status: 403, json: { code: 403, message: 'synthetic denied' } }); return }
+    await route.fulfill({ json: reply({ list: [{ ...syntheticPatient, idCard: '1234567' }], total: 1 }) })
+  })
+  await page.goto('/patients', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.patients-table .patient-id-card')).toHaveText('*******')
+  await expect(page.getByRole('button', { name: '复制身份证号' })).toBeVisible()
+  denied = true
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await expect(page.getByText('访问权限不足，请重新验证后重试', { exact: true })).toBeVisible()
+  await expect(page.locator('.patients-table')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '复制身份证号' })).toHaveCount(0)
+  denied = false
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(page.locator('.patients-table .patient-id-card')).toHaveText('*******')
+})

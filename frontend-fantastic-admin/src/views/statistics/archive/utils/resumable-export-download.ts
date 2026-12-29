@@ -112,11 +112,13 @@ async function downloadAsBlob(job: ArchiveExportJob, fileName: string, isCurrent
 
 /** 后台任务完成后直接交给浏览器下载，避免额外弹出文件保存对话框。 */
 export function downloadExportJobToBrowser(job: ArchiveExportJob, isCurrent: () => boolean = () => true): Promise<'blob'> {
-  return downloadAsBlob(job, uniqueFileName(job), isCurrent)
+  const snapshot = { ...job }
+  return downloadAsBlob(snapshot, uniqueFileName(snapshot), isCurrent)
 }
 
 export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurrent: () => boolean = () => true): Promise<'resumable' | 'blob'> {
   assertCurrent(isCurrent)
+  job = { ...job }
   const fileName = uniqueFileName(job)
   const totalBytes = requireArchiveExportSize(job.outputBytes)
   const picker = (window as FilePickerWindow).showSaveFilePicker
@@ -128,6 +130,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
   let originalSize = 0
   let closeStarted = false
   let rangeRequested = false
+  let restoreUnsafe = false
 
   async function restoreWritable(): Promise<boolean> {
     if (!writable) { return true }
@@ -139,13 +142,14 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
       catch { /* 文件提交结果不明，禁止普通下载回退掩盖失败。 */ }
       return false
     }
-    if (!isCurrent() && stream.abort) {
+    if (stream.abort) {
       try {
         await stream.abort()
         return true
       }
-      catch { /* 暂存放弃失败时，继续尝试恢复原长度。 */ }
+      catch { /* 暂存放弃失败时，仅在原文件仍可信时尝试恢复。 */ }
     }
+    if (restoreUnsafe) { return false }
     let restoreCloseStarted = false
     try {
       await stream.truncate(originalSize)
@@ -155,9 +159,8 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     }
     catch {
       try {
-        if (stream.abort) {
+        if (restoreCloseStarted && stream.abort) {
           await stream.abort()
-          return !restoreCloseStarted
         }
       }
       catch { /* 交由调用方报告恢复失败；禁止以普通下载成功掩盖。 */ }
@@ -188,6 +191,15 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     assertCurrent(isCurrent)
     let offset = originalSize
     writable = await handle.createWritable({ keepExistingData: true })
+    restoreUnsafe = true
+    assertCurrent(isCurrent)
+    // Opening the writer can race another local editor. Detect observable
+    // changes before writing; metadata checks are not an exclusive file lock.
+    const latestFile = await handle.getFile()
+    if (latestFile.size !== existingFile.size || latestFile.lastModified !== existingFile.lastModified) {
+      throw new ArchiveExportIntegrityError('所选本地文件已变化，请重新选择后重试')
+    }
+    restoreUnsafe = false
     assertCurrent(isCurrent)
     while (offset < totalBytes) {
       assertCurrent(isCurrent)

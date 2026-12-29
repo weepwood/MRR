@@ -8,6 +8,7 @@ const verbs = new Map([
   ['getRequest', 'GET'],
   ['getRawRequest', 'GET'],
   ['postRequest', 'POST'],
+  ['postRawRequest', 'POST'],
   ['putRequest', 'PUT'],
   ['deleteRequest', 'DELETE'],
   ['patchRequest', 'PATCH'],

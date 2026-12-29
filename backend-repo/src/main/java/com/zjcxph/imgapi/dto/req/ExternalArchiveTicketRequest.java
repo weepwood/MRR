@@ -14,6 +14,8 @@ import java.util.List;
 public class ExternalArchiveTicketRequest {
 
     private String externalUserId;
+    /** HISTORY requires an independently permitted client and one shelf. Absent keeps explicit scope. */
+    private String scope;
     /** 保留旧请求字段以明确拒绝；当前不能用于签发外部票据。 */
     private String idCard;
     private String bah;

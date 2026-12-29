@@ -6,6 +6,8 @@ import ch.qos.logback.core.read.ListAppender;
 import com.zjcxph.imgapi.audit.MedicalAuditAdmissionInterceptor;
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.controller.SearchController;
+import com.zjcxph.imgapi.controller.ArchiveHistoryController;
+import com.zjcxph.imgapi.service.ArchiveHistoryService;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.interceptors.AuthorizationInterceptor;
 import com.zjcxph.imgapi.interceptors.LoginInterceptor;
@@ -46,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Synthetic fixtures only. Pending patient execution migration is explicitly excluded. */
 @MybatisTest
-@Import({SearchServiceImpl.class, MedicalAuditAdmissionInterceptor.class})
+@Import({ArchiveHistoryService.class, SearchServiceImpl.class, MedicalAuditAdmissionInterceptor.class})
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @Transactional(propagation=Propagation.NOT_SUPPORTED)
@@ -64,6 +66,7 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
     @Autowired JdbcTemplate jdbc;
     @Autowired AuthUserMapper users;
     @Autowired SearchServiceImpl search;
+    @Autowired ArchiveHistoryService history;
     @Autowired MedicalAuditAdmissionInterceptor audit;
     @Autowired PlatformTransactionManager transactions;
     private MockMvc mvc;
@@ -86,7 +89,7 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
                 INSERT INTO app.mr_auth_user(id,username,password_hash,role_code,status,must_change_password)
                 VALUES (?,?,?,'ADMIN','active',false)
                 """,ACTOR,USER,"!synthetic-disabled!");
-        mvc=MockMvcBuilders.standaloneSetup(new SearchController(search))
+        mvc=MockMvcBuilders.standaloneSetup(new SearchController(search), new ArchiveHistoryController(history))
                 .addInterceptors(new LoginInterceptor(users,mock(DeveloperModeService.class),
                         mock(DeveloperApiAccessService.class)),new AuthorizationInterceptor(),audit).build();
     }
@@ -160,6 +163,98 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
                 assertThat(result.andReturn().getResponse().getContentAsString()).doesNotContain(NAME, card);
             }
         }
+    }
+
+    private static final String CARD = "00000120000202001X";
+
+    private void anotherStay(String card, String bah, String sjh) {
+        jdbc.update("UPDATE app.mr_patient SET idcard=? WHERE archive_id=?", CARD, MASTER);
+        jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)", OTHER, bah, sjh);
+        jdbc.update("INSERT INTO app.mr_patient(archive_id,bah,sjh,name,idcard) VALUES (?,?,?,?,?)",
+                OTHER, bah, sjh, NAME, card);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"P0_BOTH,200","P0_RECORD,403","P0_SEARCH,403","P0_NONE,403"})
+    void historyRequiresBothPermissionsAndDoesNotDiscloseCard(String role,int expected) throws Exception {
+        anotherStay(CARD,"10100292","7400292");
+        String trace = trace();
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/search/archive-history").contentType("application/json")
+                        .content("{\"sjh\":\"0" + SJH + "\"}")
+                        .header("Authorization","Bearer " + token(role)).requestAttr("requestId",trace))
+                .andExpect(status().is(expected));
+        if (expected == 200) {
+            response.andExpect(header().string("Cache-Control","private, no-store"))
+                    .andExpect(jsonPath("$.data.length()").value(2))
+                    .andExpect(jsonPath("$.data[0].archiveId").value(String.valueOf(MASTER)))
+                    .andExpect(jsonPath("$.data[1].sjh").value("7400292"));
+            phases(trace,"INTENT","OUTCOME");
+        } else {
+            phases(trace);
+        }
+        assertThat(response.andReturn().getResponse().getContentAsString())
+                .doesNotContain(CARD, "idCard", "patientId", "revision");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings={"00000120000202001x","00000120000202001X ",
+            "000001200002020010","000001200002020","invalid","000000000000000000"})
+    void sameNameAndBahDoNotJoinDifferentOrMissingDocuments(String otherCard) {
+        anotherStay(otherCard,BAH,"7400292");
+        assertThat(history.history(SJH,100)).extracting(row -> row.archiveId()).containsExactly(MASTER);
+        jdbc.update("UPDATE app.mr_patient SET idcard=? WHERE archive_id=?",otherCard,MASTER);
+        if (!com.zjcxph.imgapi.dto.req.IdCardQueryRequest.validFormat(otherCard)
+                || "000000000000000000".equals(otherCard)) {
+            assertThat(history.history(SJH,100)).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "2025-06-08,09:35,2025-06-08 09:35",
+            "2025-06-08,' 9:35:04 ',2025-06-08 9:35:04",
+            "2025-06-08,'   ',2025-06-08",
+            "2025-06-08,,2025-06-08",
+            "2025-06-01,2025-06-08 14:20,2025-06-08 14:20",
+            ",09:35,09:35"
+    })
+    void patientCardAndHistoryUseDateAndTimeFromTheSameStay(String date, String time, String expected) {
+        anotherStay(CARD, "10100292", "7400292");
+        jdbc.update("UPDATE app.mr_patient SET ruyuan=DATE '2024-01-20' WHERE archive_id=?", MASTER);
+        jdbc.update("UPDATE app.mr_patient SET ruyuan=CAST(? AS date), admissiontime=? WHERE archive_id=?",
+                date, time, OTHER);
+        assertThat(history.history(SJH, 100)).extracting(row -> row.admissionTime())
+                .containsExactly("2024-01-20", expected);
+        assertThat(search.observePatientByArchive(OTHER, "10100292", "7400292").header().admissionTime())
+                .isEqualTo(expected);
+    }
+
+    @Test void historyDoesNotDiscloseWhenAuditCannotBeWritten() throws Exception {
+        anotherStay(CARD,BAH,"7400292");
+        jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_p0_disclosure CHECK(actor_id<>987654320) NOT VALID");
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/search/archive-history").contentType("application/json")
+                        .content("{\"sjh\":\"" + SJH + "\"}")
+                        .header("Authorization","Bearer " + token("P0_BOTH")).requestAttr("requestId",trace()))
+                .andExpect(status().isServiceUnavailable());
+        assertThat(response.andReturn().getResponse().getContentAsString()).doesNotContain(NAME,CARD,SJH);
+    }
+
+    @Test void linkedOnlyAndNoFallbackToAnotherAdmission() {
+        anotherStay(CARD,BAH,"7400292");
+        assertThat(history.history("7400292",100)).extracting(row -> row.archiveId()).containsExactly(OTHER,MASTER);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> history.history(SJH,1))
+                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+        jdbc.update("UPDATE app.mr_patient SET sjh='7400299' WHERE archive_id=?",MASTER);
+        assertThat(history.history(SJH,100)).isEmpty();
+        assertThat(history.history("7400292",100)).extracting(row -> row.archiveId()).containsExactly(OTHER);
+    }
+
+    @Test void ambiguousShelfHasNoHistoryEvenIfDocumentsAgree() {
+        anotherStay(CARD,BAH,"0"+SJH);
+        assertThat(history.history(SJH,100)).isEmpty();
     }
 
     @Test void wrongMasterAndWrongCodeNeverDisclose() throws Exception {

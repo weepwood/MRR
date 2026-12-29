@@ -1,4 +1,5 @@
 import { getRequest, postRequest } from '../index'
+import { sessionOrigin } from '../session-origin'
 
 export interface ManifestObservation {
   version: number
@@ -26,31 +27,31 @@ export interface ManifestIssue {
 const base = '/api/v1/operations/archive-manifests'
 
 export function getLatestManifest(archiveId: number) {
-  return getRequest<{ enabled: boolean, latest: ManifestObservation | null }>(base, { params: { archiveId } })
+  return getRequest<{ enabled: boolean, latest: ManifestObservation | null }>(base, { ...sessionOrigin(), params: { archiveId } })
 }
 
 export function startManifest(archiveId: number) {
-  return postRequest<ManifestObservation>(base, undefined, { params: { archiveId }, retry: false })
+  return postRequest<ManifestObservation>(base, undefined, { ...sessionOrigin(), params: { archiveId }, retry: false })
 }
 
 export function resumeManifest(archiveId: number, version: number) {
-  return postRequest<ManifestObservation>(`${base}/${version}/resume`, undefined, { params: { archiveId }, retry: false })
+  return postRequest<ManifestObservation>(`${base}/${version}/resume`, undefined, { ...sessionOrigin(), params: { archiveId }, retry: false })
 }
 
 export function cancelManifest(version: number) {
-  return postRequest<ManifestObservation>(`${base}/${version}/cancel`, undefined, { retry: false })
+  return postRequest<ManifestObservation>(`${base}/${version}/cancel`, undefined, { ...sessionOrigin(), retry: false })
 }
 
 export function getManifestIssues(version: number, after = 0) {
-  return getRequest<ManifestIssue[]>(`${base}/${version}/anomalies`, { params: { after } })
+  return getRequest<ManifestIssue[]>(`${base}/${version}/anomalies`, { ...sessionOrigin(), params: { after } })
 }
 
 export function getManifestHistory(archiveId: number, before?: number) {
-  return getRequest<ManifestObservation[]>(`${base}/history`, { params: { archiveId, before } })
+  return getRequest<ManifestObservation[]>(`${base}/history`, { ...sessionOrigin(), params: { archiveId, before } })
 }
 
 export function getManifestVersion(version: number) {
-  return getRequest<ManifestObservation>(`${base}/${version}`)
+  return getRequest<ManifestObservation>(`${base}/${version}`, sessionOrigin())
 }
 
 export interface ManifestComparison {
@@ -67,7 +68,7 @@ export interface ManifestComparison {
 }
 
 export function getManifestComparison(archiveId: number, baseVersion: number, targetVersion: number) {
-  return getRequest<ManifestComparison>(`${base}/compare`, { params: { archiveId, baseVersion, targetVersion } })
+  return getRequest<ManifestComparison>(`${base}/compare`, { ...sessionOrigin(), params: { archiveId, baseVersion, targetVersion } })
 }
 
 export interface ManifestSegment {
@@ -95,5 +96,5 @@ export interface ManifestReport {
 }
 
 export function getManifestReport(archiveId: number, version: number) {
-  return getRequest<ManifestReport>(`${base}/${version}/report`, { params: { archiveId } })
+  return getRequest<ManifestReport>(`${base}/${version}/report`, { ...sessionOrigin(), params: { archiveId } })
 }

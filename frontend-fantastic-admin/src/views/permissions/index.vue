@@ -20,6 +20,7 @@ import { useUserStore } from '@/store/modules/user'
 import { PERMISSION_DEFINITIONS, PERMISSION_HIERARCHY, resolvePermissions } from '@/utils/permission'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { compareGrants, directGrants as getDirectPerms, matchesPermission } from './draft'
 
 defineOptions({ name: 'PermissionsPage' })
@@ -36,7 +37,8 @@ const saving = ref(false)
 const confirming = ref(false)
 const userStore = useUserStore()
 const pageSessionEpoch = userStore.sessionEpoch
-const canEdit = computed(() => userStore.isSessionVerified && userStore.sessionEpoch === pageSessionEpoch && hasPermission('role:manage'))
+const canRead = computed(() => userStore.isSessionVerified && userStore.sessionEpoch === pageSessionEpoch && hasPermission('role:read'))
+const canEdit = computed(() => canRead.value && hasPermission('role:manage'))
 let loadGeneration = 0
 let editGeneration = 0
 let disposed = false
@@ -49,11 +51,15 @@ const editConflict = ref(false)
 let editBaseline: AuthRole | null = null
 watch(canEdit, (allowed) => {
   if (!allowed) {
-    editGeneration++
-    editingCode.value = null
-    editBaseline = null
-    editVersion.value = null
+    clearEdit()
   }
+}, { flush: 'sync' })
+watch(canRead, (allowed) => {
+  if (allowed) { void loadPermissions(); return }
+  loadGeneration++
+  loading.value = false
+  roles.value = []
+  loadError.value = ''
 }, { flush: 'sync' })
 const defMap = new Map(permissionDefs.map(def => [def.value, def]))
 const editForm = reactive({
@@ -154,7 +160,7 @@ function permLabel(value: string): string {
 }
 
 function startEdit(role: AuthRole) {
-  if (!canEdit.value || loading.value || loadError.value || editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!canEdit.value || !userStore.sharedSessionIsCurrent() || loading.value || loadError.value || editingCode.value || !role.code || isAdminRole(role.code) || saving.value || confirming.value || userStore.sessionEpoch !== pageSessionEpoch) { return }
   if (!role.editVersion || !/^[0-9a-f]{64}$/.test(role.editVersion)) { ElMessage.error('角色编辑版本缺失或无效，请刷新页面后重试'); return }
   editGeneration++
   editVersion.value = role.editVersion
@@ -186,11 +192,20 @@ function restoreEditFocus() {
 
 function cancelEdit() {
   if (saving.value) { return }
+  clearEdit()
+}
+
+function clearEdit() {
   editGeneration++
   editingCode.value = null
   editVersion.value = null
   editBaseline = null
   editConflict.value = false
+  editForm.name = ''
+  editForm.description = ''
+  editForm.permissions = []
+  baselinePermissions.value = []
+  editSearch.value = ''
 }
 
 function resetPermissions() {
@@ -221,7 +236,7 @@ function requireRoleRefresh(message: string) {
 }
 
 async function saveEdit(code: string) {
-  if (!canEdit.value || saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (!canEdit.value || !userStore.sharedSessionIsCurrent() || saving.value || confirming.value || editConflict.value || !editVersion.value || disposed || editingCode.value !== code || !userStore.isSessionVerified || userStore.sessionEpoch !== pageSessionEpoch) { return }
   const role = editBaseline
   if (!role || role.code !== code || isAdminRole(code)) { return }
   if (!editForm.name.trim()) { ElMessage.error('角色名称不能为空'); return }
@@ -230,7 +245,7 @@ async function saveEdit(code: string) {
   const sessionEpoch = userStore.sessionEpoch
   const snapshot = { name: editForm.name, description: editForm.description, permissions: [...editForm.permissions] }
   const permissions = collapsePermissions(snapshot.permissions)
-  const current = () => canEdit.value && !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
+  const current = () => canEdit.value && userStore.sharedSessionIsCurrent() && !disposed && userStore.isSessionVerified && userStore.sessionEpoch === sessionEpoch
     && editGeneration === generation && editingCode.value === code && editVersion.value === expectedVersion
   const unchanged = () => snapshot.name === editForm.name && snapshot.description === editForm.description
     && JSON.stringify(snapshot.permissions) === JSON.stringify(editForm.permissions)
@@ -279,16 +294,19 @@ async function saveEdit(code: string) {
       return
     }
     ElMessage.success('角色更新成功')
-    editingCode.value = null
-    editVersion.value = null
-    editBaseline = null
+    clearEdit()
     await loadPermissions()
   }
   catch (error: unknown) {
     if (current()) {
       const failure = error as { response?: { status?: number }, code?: number | string, status?: number | string }
       const status = Number(failure?.response?.status ?? failure?.code ?? failure?.status)
-      if (status === 409) {
+      if (isSessionAccessDenied(error)) {
+        clearEdit()
+        roles.value = []
+        loadError.value = getRequestErrorMessage(error)
+      }
+      else if (status === 409) {
         requireRoleRefresh('角色已被其他操作修改，请刷新后重新编辑')
       }
       else if (saving.value && (!status || status === 408 || status >= 500)) {
@@ -312,9 +330,9 @@ async function reloadRoleEdit() {
 }
 
 async function loadPermissions() {
-  if (disposed || userStore.sessionEpoch !== pageSessionEpoch) { return }
+  if (disposed || !canRead.value || !userStore.sharedSessionIsCurrent()) { return }
   const request = ++loadGeneration
-  const current = () => request === loadGeneration && !disposed && userStore.sessionEpoch === pageSessionEpoch
+  const current = () => request === loadGeneration && !disposed && canRead.value && userStore.sharedSessionIsCurrent()
   loading.value = true
   loadError.value = ''
   try {
@@ -327,6 +345,7 @@ async function loadPermissions() {
   }
   catch (error: unknown) {
     if (!current()) { return }
+    if (isSessionAccessDenied(error)) { clearEdit() }
     roles.value = []
     loadError.value = getRequestErrorMessage(error) || '角色列表加载失败'
   }

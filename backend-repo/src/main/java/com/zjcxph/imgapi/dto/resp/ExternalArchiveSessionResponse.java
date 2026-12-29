@@ -13,4 +13,6 @@ public class ExternalArchiveSessionResponse {
     private boolean allowDownload;
     private int expiresIn;
     private List<ExternalArchiveCaseDTO> cases;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+    private boolean history;
 }

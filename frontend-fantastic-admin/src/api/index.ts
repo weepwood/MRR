@@ -238,6 +238,7 @@ declare module 'axios' {
 
 function isStaleSession(config: import('axios').AxiosRequestConfig | undefined) {
   const user = useUserStore()
+  if (!user.sharedSessionIsCurrent()) { return true }
   if (config?.authOriginToken !== undefined
     && (config.authOriginToken !== (user.token ?? '') || config.authOriginEpoch !== (user.sessionEpoch ?? 0))) { return true }
   return config?.authSessionToken !== undefined

@@ -12,8 +12,8 @@ const { getRoles, updateRole, success, error, confirmDanger } = vi.hoisted(() =>
 vi.mock('@/api/modules/user', () => ({ default: { getRoles, updateRole } }))
 vi.mock('@/composables/useDangerConfirm', () => ({ confirmDanger }))
 const access = vi.hoisted(() => ({ manage: true }))
-vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'role:manage' && access.manage }))
-vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 1, isSessionVerified: true }) }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'role:read' || (key === 'role:manage' && access.manage) }))
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ sessionEpoch: 1, isSessionVerified: true, sharedSessionIsCurrent: () => true }) }))
 vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 
 const initial = { code: 'DOCTOR', name: '医生', description: '原始描述', permissions: 'record:read', sortOrder: 1, editVersion: 'a'.repeat(64) }

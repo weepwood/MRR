@@ -26,6 +26,11 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 interface State {
+  maskIdCard: (value?: string) => string
+  handleEdit: (row: PatientRecord) => void
+  editDialogVisible: boolean
+  editingPatient?: PatientRecord
+  readDenied: boolean
   tableData: PatientRecord[]
   loading: boolean
   error: string
@@ -51,7 +56,7 @@ async function setup() {
 }
 beforeEach(() => {
   clearListFilterCache()
-  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true })
+  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, sharedSessionIsCurrent: () => true })
   vi.mocked(loadEffectiveSystemSettings).mockResolvedValue({ settings: { patientIdCardRevealEnabled: false, patientIdCardCopyEnabled: false } } as Awaited<ReturnType<typeof loadEffectiveSystemSettings>>)
   vi.mocked(getPatients).mockReset().mockResolvedValue(response(1))
 })
@@ -176,5 +181,38 @@ describe('患者列表请求归属', () => {
     expect(vm.patientIdCardCopyEnabled).toBe(false)
     window.dispatchEvent(new CustomEvent('synthetic-settings', { detail: enabled }))
     expect(vm.patientIdCardCopyEnabled).toBe(false)
+  })
+  it('异常短证件号始终掩码，正常证件格式保持原有展示', async () => {
+    const { vm } = await setup()
+    expect(vm.maskIdCard('1234567')).toBe('*******')
+    expect(vm.maskIdCard('1')).toBe('*')
+    expect(vm.maskIdCard('110101199001011111')).toBe('110***********1111')
+    expect(vm.maskIdCard('')).toBe('—')
+  })
+  it('拒绝读取立即清空关键字、编辑草稿及展示开关，恢复不复用旧草稿', async () => {
+    const { vm } = await setup()
+    vm.keywordDraft = 'synthetic'
+    vm.handleEdit(vm.tableData[0])
+    expect(vm.editDialogVisible).toBe(true)
+    window.dispatchEvent(new CustomEvent('synthetic-settings', { detail: { patientIdCardRevealEnabled: true, patientIdCardCopyEnabled: true } }))
+    vi.mocked(getPatients).mockRejectedValueOnce({ response: { status: 403 } })
+    await vm.handleSearch()
+    expect(vm.readDenied).toBe(true)
+    expect(vm.editingPatient).toBeUndefined()
+    expect(vm.editDialogVisible).toBe(false)
+    expect(vm.patientIdCardRevealEnabled).toBe(false)
+    expect(vm.keywordDraft).toBe('')
+    expect(vm.tableData).toEqual([])
+    await vm.retryList()
+    expect(vm.readDenied).toBe(false)
+    expect(vm.tableData[0].id).toBe(1)
+  })
+  it('结果更新后旧行不能再打开编辑', async () => {
+    const { vm } = await setup()
+    const old = vm.tableData[0]
+    vi.mocked(getPatients).mockResolvedValueOnce(response(2))
+    await vm.loadData()
+    vm.handleEdit(old)
+    expect(vm.editDialogVisible).toBe(false)
   })
 })

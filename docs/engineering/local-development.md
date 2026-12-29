@@ -93,6 +93,10 @@ python -m scripts.smoke_dev
 
 该命令忽略本地.env，生成本次专用随机密钥、项目名和端口，构建全部镜像，等待健康状态，并验证直连与Nginx入口的登录页200和无Token401。无论成功失败均清理自己创建的容器、网络和数据库卷；不会复用开发数据库。完整构建需要Docker及网络，可在Linux CI和Windows Docker Desktop执行。
 
+两套开发 Compose 从同一份 `backend-repo/Dockerfile.postgres` 构建 PostgreSQL 16。该镜像和开发 Web 镜像在各自的 Alpine 分支内更新系统包。两套后端镜像均在最终的 Temurin 21 JRE 阶段刷新 Ubuntu 软件源、升级已安装的系统包并清理索引，任何软件源更新失败都会中断构建。更改构建输入时，开发检查调用 [开发容器工作流](../../.github/workflows/development-container-security.yml)，每周也会执行。工作流校验 Trivy 压缩包摘要，清缓存构建后按三个运行中容器的镜像 ID 扫描系统包。严重或高危发现、系统停止维护、缺少软件包清单、镜像不匹配及扫描失败均阻断检查。JSON 报告保留 7 天。
+
+在有 Docker 的环境中可传入已校验的扫描器路径和不存在的报告目录，例如 `python -m scripts.smoke_dev --trivy /path/to/trivy --reports /path/to/new-directory`。默认命令仍仅检查构建和启动。正式 Windows 部署沿用现有流程。
+
 ## 实施顺序、验证与回滚
 
 1. 修复Dockerfile、指南、预检及CI工具链；以配置漂移失败测试和真实无缓存Wrapper下载验证。

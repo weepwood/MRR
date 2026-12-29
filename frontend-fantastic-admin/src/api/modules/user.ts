@@ -10,6 +10,7 @@ import type {
   UserCredentialResult,
 } from '../user-credential-types'
 import { deleteRequest, getRequest, postRequest, putRequest, revokeAuthSession } from '../index'
+import { sessionOrigin } from '../session-origin'
 
 const AUTH_SKIP_GLOBAL_ERROR = { skipGlobalError: true }
 
@@ -43,6 +44,7 @@ export default {
 
   getUsers: (params: { page?: number, size?: number, keyword?: string, roleCode?: string, status?: string } = {}) =>
     getRequest<PaginatedResult<AuthUser>>('/api/v1/auth/users', {
+      ...sessionOrigin(),
       params: {
         page: params.page ?? 1,
         size: params.size ?? 20,
@@ -55,35 +57,40 @@ export default {
   createUser: (data: AdminCreateUserPayload) => postRequest<UserCredentialResult>(
     '/api/v1/auth/users',
     data,
+    sessionOrigin(),
   ),
 
   approveRegistration: (id: string | number, data: RegistrationApprovalPayload) => postRequest<AuthUser>(
     `/api/v1/auth/users/${id}/registration/approve`,
     data,
+    sessionOrigin(),
   ),
 
   rejectRegistration: (id: string | number, data: RegistrationRejectionPayload) => postRequest<AuthUser>(
     `/api/v1/auth/users/${id}/registration/reject`,
     data,
+    sessionOrigin(),
   ),
 
   reopenRegistration: (id: string | number) => postRequest<AuthUser>(
     `/api/v1/auth/users/${id}/registration/reopen`,
     {},
+    sessionOrigin(),
   ),
 
   resetUserPassword: (id: string | number, data: AdminResetPasswordPayload) => postRequest<UserCredentialResult>(
     `/api/v1/auth/users/${id}/password/reset`,
     data,
+    sessionOrigin(),
   ),
 
-  getRoles: () => getRequest<AuthRole[]>('/api/v1/auth/roles'),
+  getRoles: () => getRequest<AuthRole[]>('/api/v1/auth/roles', sessionOrigin()),
 
   updateRole: (code: string, data: AuthRoleUpdatePayload) =>
-    putRequest<AuthRole, AuthRoleUpdatePayload>(`/api/v1/auth/roles/${code}`, data),
+    putRequest<AuthRole, AuthRoleUpdatePayload>(`/api/v1/auth/roles/${code}`, data, sessionOrigin()),
 
   updateUser: (id: string | number, data: AuthUserUpdatePayload) =>
-    putRequest<AuthUser, AuthUserUpdatePayload>(`/api/v1/auth/users/${id}`, data),
+    putRequest<AuthUser, AuthUserUpdatePayload>(`/api/v1/auth/users/${id}`, data, sessionOrigin()),
 
-  disableUser: (id: string | number) => deleteRequest<void>(`/api/v1/auth/users/${id}`),
+  disableUser: (id: string | number) => deleteRequest<void>(`/api/v1/auth/users/${id}`, sessionOrigin()),
 }

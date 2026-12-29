@@ -35,22 +35,94 @@
     </sql>
 
     <!-- 列表、精确计数与导出预检共享筛选条件 -->
+    <sql id="statisticsPredicates">
+        <if test="keyword != null and keyword != ''">
+            <include refid="statisticsKeywordPredicate"/>
+        </if>
+        <if test="bah != null and bah != ''">
+            <bind name="bahPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bah)"/>
+            AND bah ILIKE #{bahPattern}
+        </if>
+        <if test="sjh != null and sjh != ''">
+            <bind name="sjhPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
+            AND sjh ILIKE #{sjhPattern}
+        </if>
+        <include refid="statisticsPeriodAndType"/>
+    </sql>
+
     <sql id="statisticsFilters">
+        <where><include refid="statisticsPredicates"/></where>
+    </sql>
+
+    <sql id="statisticsOrder">
+        ORDER BY
+        <choose>
+            <when test="sortBy == 'bah'">bah</when>
+            <when test="sortBy == 'cid'">cid</when>
+            <when test="sortBy == 'openerNo'">openerno</when>
+            <when test="sortBy == 'date'">app.try_parse_date(replace(date, '.', '-'))</when>
+            <when test="sortBy == 'type'">type</when>
+            <when test="sortBy == 'pages'">pages</when>
+            <when test="sortBy == 'sjh'">sjh</when>
+            <when test="sortBy == 'patientName'">patientname</when>
+            <when test="sortBy == 'inpatientDepartment'">inpatientdepartment</when>
+            <when test="sortBy == 'patientId'">patientid</when>
+            <when test="sortBy == 'dischargeDate'">REPLACE(dischargedate, '/', '-')</when>
+            <otherwise>app.try_parse_date(replace(date, '.', '-'))</otherwise>
+        </choose>
+        <choose>
+            <when test="sortOrder == 'asc'">ASC</when>
+            <otherwise>DESC</otherwise>
+        </choose>
+        , bah ASC, id ASC
+    </sql>
+
+    <sql id="batchFilters">
+        <bind name="keyword" value="q.keyword"/>
+        <bind name="bah" value="q.bah"/>
+        <bind name="sjh" value="q.sjh"/>
+        <bind name="type" value="q.type"/>
+        <bind name="startDate" value="q.startDate"/>
+        <bind name="endDate" value="q.endDate"/>
         <where>
-            <if test="keyword != null and keyword != ''">
-                <include refid="statisticsKeywordPredicate"/>
-            </if>
-            <if test="bah != null and bah != ''">
-                <bind name="bahPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bah)"/>
-                AND bah ILIKE #{bahPattern}
-            </if>
-            <if test="sjh != null and sjh != ''">
-                <bind name="sjhPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
-                AND sjh ILIKE #{sjhPattern}
-            </if>
-            <include refid="statisticsPeriodAndType"/>
+            <include refid="statisticsPredicates"/>
+            <choose>
+                <when test="q.isConsistentBatch()">
+                    AND
+                    <choose>
+                        <when test="q.batch[0].bah == null">
+                            sjh IN <foreach collection="q.batch" item="item" open="(" separator="," close=")">#{item.sjh}</foreach>
+                        </when>
+                        <when test="q.batch[0].sjh == null">
+                            bah IN <foreach collection="q.batch" item="item" open="(" separator="," close=")">#{item.bah}</foreach>
+                        </when>
+                        <otherwise>
+                            (bah, sjh) IN
+                            <foreach collection="q.batch" item="item" open="(" separator="," close=")">
+                                (#{item.bah}, #{item.sjh})
+                            </foreach>
+                        </otherwise>
+                    </choose>
+                </when>
+                <otherwise>AND FALSE</otherwise>
+            </choose>
         </where>
     </sql>
+
+    <select id="findBatch" resultType="com.zjcxph.imgapi.entity.Statistics">
+        SELECT * FROM mr_statistics
+        <include refid="batchFilters"/>
+        <include refid="statisticsOrder"/>
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countBatch" resultType="java.lang.Long">
+        SELECT COUNT(*) FROM (
+            SELECT 1 FROM mr_statistics
+            <include refid="batchFilters"/>
+            <if test="limit != null">LIMIT #{limit}</if>
+        ) matched
+    </select>
 
     <select id="getExportCount" resultType="java.lang.Long">
         SELECT COUNT(*) FROM (
@@ -78,26 +150,7 @@
             <otherwise>
                 SELECT * FROM mr_statistics
                 <include refid="statisticsFilters"/>
-                ORDER BY
-                <choose>
-                    <when test="sortBy == 'bah'">bah</when>
-                    <when test="sortBy == 'cid'">cid</when>
-                    <when test="sortBy == 'openerNo'">openerno</when>
-                    <when test="sortBy == 'date'">app.try_parse_date(replace(date, '.', '-'))</when>
-                    <when test="sortBy == 'type'">type</when>
-                    <when test="sortBy == 'pages'">pages</when>
-                    <when test="sortBy == 'sjh'">sjh</when>
-                    <when test="sortBy == 'patientName'">patientname</when>
-                    <when test="sortBy == 'inpatientDepartment'">inpatientdepartment</when>
-                    <when test="sortBy == 'patientId'">patientid</when>
-                    <when test="sortBy == 'dischargeDate'">REPLACE(dischargedate, '/', '-')</when>
-                    <otherwise>app.try_parse_date(replace(date, '.', '-'))</otherwise>
-                </choose>
-                <choose>
-                    <when test="sortOrder == 'asc'">ASC</when>
-                    <otherwise>DESC</otherwise>
-                </choose>
-                , bah ASC, id ASC
+                <include refid="statisticsOrder"/>
                 LIMIT #{limit} OFFSET #{offset}
             </otherwise>
         </choose>

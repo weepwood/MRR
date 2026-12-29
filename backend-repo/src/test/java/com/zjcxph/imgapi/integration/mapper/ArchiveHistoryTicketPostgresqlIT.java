@@ -1,0 +1,99 @@
+package com.zjcxph.imgapi.integration.mapper;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zjcxph.imgapi.config.IntegrationProperties;
+import com.zjcxph.imgapi.dto.req.ExternalArchiveTicketRequest;
+import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
+import com.zjcxph.imgapi.mapper.ArchiveHistoryMapper;
+import com.zjcxph.imgapi.mapper.ExternalArchiveAccessMapper;
+import com.zjcxph.imgapi.service.ArchiveHistoryService;
+import com.zjcxph.imgapi.service.ExternalArchiveAccessService;
+import com.zjcxph.imgapi.service.ScanService;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+
+@MybatisTest
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+class ArchiveHistoryTicketPostgresqlIT extends PostgresqlIntegrationTestSupport {
+    @Autowired ArchiveHistoryMapper history;
+    @Autowired ExternalArchiveAccessMapper tickets;
+    @Autowired JdbcTemplate jdbc;
+
+    private void stay(String bah, String sjh, String document) {
+        Long id = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES (?,?) RETURNING id",
+                Long.class, bah, sjh);
+        jdbc.update("INSERT INTO app.mr_patient(archive_id,bah,sjh,idcard,name) VALUES (?,?,?,?,?)",
+                id, bah, sjh, document, "synthetic-history");
+    }
+
+    @Test void singleSignedShelfFindsOnlySameDocumentAndRevokesAfterCorrection() throws Exception {
+        String card = "00000120000102001X";
+        stay("10109001", "78109001", card);
+        stay("10109002", "78109002", card);
+        stay("10109001", "78109003", "000001200001020010");
+        var config = new IntegrationProperties();
+        var client = new IntegrationProperties.Client();
+        client.setClientId("synthetic-history");
+        client.setSecret(UUID.randomUUID().toString());
+        client.setHistoryEnabled(true);
+        client.setAllowedIps(List.of("127.0.0.1"));
+        config.setClients(List.of(client));
+        config.setEnabled(true);
+        var json = new ObjectMapper();
+        var service = new ExternalArchiveAccessService(config, mock(ScanService.class), tickets, json,
+                new ArchiveHistoryService(history));
+        String path = "/api/v1/integration/archive/tickets";
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+        String body = """
+                {"externalUserId":"synthetic-staff","sjh":"78109001","scope":"HISTORY","allowDownload":false}
+                """;
+        var digest = MessageDigest.getInstance("SHA-256").digest(body.getBytes(UTF_8));
+        var signed = String.join("\n","POST",path,timestamp,nonce,HexFormat.of().formatHex(digest));
+        var mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(client.getSecret().getBytes(UTF_8),"HmacSHA256"));
+        var signature = HexFormat.of().formatHex(mac.doFinal(signed.getBytes(UTF_8)));
+        var previous = RequestContextHolder.getRequestAttributes();
+        var http = new MockHttpServletRequest("POST",path);
+        http.setAttribute("requestId","synthetic-history-" + nonce);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
+        try {
+            var ticket = service.createTicket(client.getClientId(),timestamp,nonce,signature,"POST",path,body,
+                    "127.0.0.1",json.readValue(body, ExternalArchiveTicketRequest.class));
+            var session = service.consumeTicket(ticket.token(),"127.0.0.1");
+            var grant = service.requireSession(session.token());
+            assertThat(grant.cases()).extracting(item -> item.getSjh()).containsExactly("78109001","78109002");
+            assertThat(grant.allows("10109001","78109003")).isFalse();
+            assertThat(jdbc.queryForObject("SELECT grant_json::text FROM app.mr_external_archive_session WHERE client_id=?",
+                    String.class,client.getClientId())).doesNotContain(card,"synthetic-history");
+            jdbc.update("UPDATE app.mr_patient SET idcard=NULL WHERE sjh='78109002'");
+            assertThatThrownBy(() -> service.requireSession(session.token())).isInstanceOfSatisfying(
+                    BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+        } finally {
+            RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+}

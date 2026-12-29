@@ -10,7 +10,7 @@ API 省略 `/api/v1`。依据[权限矩阵](../backend/api-access-matrix.tsv)、
 |---|---|
 | HIS、EMR 后端 POST `integration/archive/tickets` | 保留。校验客户端、签名、时间戳、nonce 和来源 IP。限定病案范围，优先提供明确病案号与上架号组合。身份证选择器停用。GET `integration/archive/status` 仅供具备 `user:manage` 的管理人员核对状态。 |
 | 浏览器打开 `/archive/external?ticket=…` | 保留。POST `external/archive/session` 一次兑换，使用 HttpOnly Cookie。进入 `/archive?external=ticket` 时 GET `external/archive/context` 重验。GET 同前缀的 `images`、`image/{id}`、`download` 由服务端限定范围，下载另验授权。免内部 JWT 的路由仍有独立校验。 |
-| 浏览器 POST `external/archive/logout` | 保留。仅正式票据模式显示“退出调阅”，不注销内部账号。HIS 后端不代管浏览器 Cookie。 |
+| 浏览器 POST `external/archive/logout` | 保留。正式票据阅读页按 Alt + Shift + X 主动结束调阅，失败后可重试，不注销内部账号。HIS 后端不代管浏览器 Cookie。 |
 | 旧系统直开 `/archive` 并传病案参数 | 迁移至票据。开发者兼容模式默认关闭，另受运行开关、真实 IP/CIDR、只读 GET 白名单和审计约束。禁用前核实哪些无令牌请求仍靠兼容放行，不能按全部档案页访问量判断。 |
 | GET `search/getBAHByEncryptIDLegacy` 和 `search/getBAHByEncryptID` | 均需 `search:read`。前者无时间戳，默认业务码 410，先清点例外。后者有时间戳，保留到调用方完成迁移。未接入备份旧 V2。 |
 | GET `search/getBAHByID/{idCard}`、`patients/idcard/{idCard}`、页面 `/idcard/:idCard` | 分别迁移至同名无路径参数 POST（搜索需 `search:read`，患者需 `record:read`）和 `/idcard` 表单。患者列表与 Excel 查询改用 POST `patients/query`、`patients/export/excel`。详见[身份查询清单](identity-migration-20261225.md)。 |

@@ -11,6 +11,7 @@ import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ExternalArchiveAccessMapper;
 import com.zjcxph.imgapi.security.ExternalArchiveGrant;
+import com.zjcxph.imgapi.security.ExternalArchiveGrant.Binding;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.utils.SecretPolicy;
 import org.slf4j.Logger;
@@ -42,6 +43,7 @@ public class ExternalArchiveAccessService {
     private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int EXPLICIT_SCOPE_VERSION = 2;
+    private static final int HISTORY_SCOPE_VERSION = 3;
     private static final TypeReference<List<ExternalArchiveCaseDTO>> CASE_LIST_TYPE = new TypeReference<>() { };
     private static final Logger logger = LoggerFactory.getLogger(ExternalArchiveAccessService.class);
 
@@ -51,13 +53,16 @@ public class ExternalArchiveAccessService {
     private final ScanService scanService;
     private final ExternalArchiveAccessMapper accessMapper;
     private final ObjectMapper objectMapper;
+    private final ArchiveHistoryService history;
 
     public ExternalArchiveAccessService(
             IntegrationProperties properties,
             ScanService scanService,
             ExternalArchiveAccessMapper accessMapper,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ArchiveHistoryService history
     ) {
+        this.history = history;
         this.properties = properties;
         this.scanService = scanService;
         this.accessMapper = accessMapper;
@@ -84,7 +89,7 @@ public class ExternalArchiveAccessService {
         );
         validateExternalUser(request.getExternalUserId());
         strictAudit(client.getClientId(),request.getExternalUserId().trim(),null,null,"TICKET_CREATE",null,clientIp);
-        List<ExternalArchiveCaseDTO> cases = resolveCases(request);
+        Scope scope = requestedScope(client, request);
         LocalDateTime expiresAt = LocalDateTime.now().plusSeconds(properties.getTicketTtlSeconds());
         long expiresAtMillis = toEpochMillis(expiresAt);
         ExternalArchiveGrant grant = new ExternalArchiveGrant(
@@ -92,7 +97,7 @@ public class ExternalArchiveAccessService {
                 request.getExternalUserId().trim(),
                 request.isAllowDownload(),
                 expiresAtMillis,
-                List.copyOf(cases)
+                scope.cases(), scope.bindings()
         );
 
         String ticket = randomToken();
@@ -101,11 +106,11 @@ public class ExternalArchiveAccessService {
                 grant.clientId(),
                 grant.externalUserId(),
                 grant.allowDownload(),
-                serializeCases(grant.cases()),
+                serializeScope(grant),
                 expiresAt,
                 clientIp
         )!=1) throw new BusinessException(503,"外部访问票据暂不可用");
-        strictTerminal(grant,"TICKET_CREATE",clientIp,"archives="+grant.cases().size());
+        strictTerminal(grant,"TICKET_CREATE",clientIp,"archives="+grant.cases().size()+(grant.history().isEmpty() ? "" : ",scope=HISTORY"));
         return new IssuedTicket(ticket, grant, properties.getTicketTtlSeconds());
     }
 
@@ -120,14 +125,14 @@ public class ExternalArchiveAccessService {
         }
 
         strictAudit(stored.getClientId(),stored.getExternalUserId(),null,null,"SESSION_CREATE",null,clientIp);
-        List<ExternalArchiveCaseDTO> cases = deserializeCases(stored.getGrantJson());
+        Scope scope = storedScope(stored);
         LocalDateTime expiresAt = LocalDateTime.now().plusSeconds(properties.getSessionTtlSeconds());
         ExternalArchiveGrant sessionGrant = new ExternalArchiveGrant(
                 stored.getClientId(),
                 stored.getExternalUserId(),
                 Boolean.TRUE.equals(stored.getAllowDownload()),
                 toEpochMillis(expiresAt),
-                List.copyOf(cases)
+                scope.cases(), scope.bindings()
         );
 
         String sessionToken = randomToken();
@@ -136,7 +141,7 @@ public class ExternalArchiveAccessService {
                 sessionGrant.clientId(),
                 sessionGrant.externalUserId(),
                 sessionGrant.allowDownload(),
-                serializeCases(sessionGrant.cases()),
+                serializeScope(sessionGrant),
                 expiresAt,
                 clientIp
         )!=1) throw new BusinessException(503,"外部访问会话暂不可用");
@@ -189,6 +194,9 @@ public class ExternalArchiveAccessService {
         for (Scan scan : scans) {
             if (!ExternalArchiveGrant.keyOf(normalizedBah, normalizedSjh).equals(ExternalArchiveGrant.keyOf(scan.getBah(), scan.getSjh()))) {
                 continue;
+            }
+            if (!grant.history().isEmpty() && !grant.allows(scan)) {
+                throw new BusinessException(409, "影像与授权主档不一致，请核实归属");
             }
             BAHDataResponseDTO dto = new BAHDataResponseDTO();
             dto.setId(scan.getId());
@@ -360,6 +368,36 @@ public class ExternalArchiveAccessService {
         return client;
     }
 
+    private record Scope(List<ExternalArchiveCaseDTO> cases, List<Binding> bindings) {}
+
+    private Scope requestedScope(IntegrationProperties.Client client, ExternalArchiveTicketRequest request) {
+        if (request.getScope() == null) return new Scope(List.copyOf(resolveCases(request)), List.of());
+        boolean historyRequested = "HISTORY".equals(request.getScope());
+        if (!historyRequested && !"CURRENT".equals(request.getScope())) {
+            throw new BusinessException(400, "不支持的病案调阅范围");
+        }
+        if (!safeList(request.getBahs()).isEmpty() || !safeList(request.getSjhs()).isEmpty()
+                || !safeList(request.getArchives()).isEmpty() || request.getIdCard() != null) {
+            throw new BusinessException(400, "指定调阅范围时不能混用其他检索条件");
+        }
+        if (!historyRequested) return new Scope(List.copyOf(resolveCases(request)), List.of());
+        if (!client.isHistoryEnabled()) throw new BusinessException(403, "该客户端未获历史病案调阅权限");
+        if (request.isAllowDownload() || request.getBah() != null) {
+            throw new BusinessException(400, "历史调阅仅允许单个上架号和只读权限");
+        }
+        return historyScope(request.getSjh());
+    }
+
+    private Scope historyScope(String sjh) {
+        var rows = history.history(sjh, properties.getMaxArchivesPerTicket());
+        if (rows.isEmpty()) throw new BusinessException(409, "无法确认患者归属，请核实上架号和身份证号");
+        var bindings = rows.stream().map(row -> new Binding(row.archiveId(), row.patientId(), row.revision(),
+                row.bah(), row.sjh())).toList();
+        var cases = rows.stream().map(row -> new ExternalArchiveCaseDTO(row.bah(), row.sjh(), row.name(),
+                row.department(), row.admissionTime())).toList();
+        return new Scope(cases, bindings);
+    }
+
     private List<ExternalArchiveCaseDTO> resolveCases(ExternalArchiveTicketRequest request) {
         LinkedHashMap<String, ExternalArchiveCaseDTO> resolved = new LinkedHashMap<>();
 
@@ -444,26 +482,46 @@ public class ExternalArchiveAccessService {
     }
 
     private ExternalArchiveGrant toGrant(ExternalArchiveStoredGrant stored) {
+        Scope scope = storedScope(stored);
         return new ExternalArchiveGrant(
                 stored.getClientId(),
                 stored.getExternalUserId(),
                 Boolean.TRUE.equals(stored.getAllowDownload()),
                 toEpochMillis(stored.getExpiresAt()),
-                List.copyOf(deserializeCases(stored.getGrantJson()))
+                scope.cases(), scope.bindings()
         );
     }
 
-    private String serializeCases(List<ExternalArchiveCaseDTO> cases) {
+    private String serializeScope(ExternalArchiveGrant grant) {
         try {
-            return objectMapper.writeValueAsString(Map.of("version",EXPLICIT_SCOPE_VERSION,"cases",cases));
+            // No demographics or document numbers in the persisted history grant.
+            return objectMapper.writeValueAsString(grant.history().isEmpty()
+                    ? Map.of("version", EXPLICIT_SCOPE_VERSION, "cases", grant.cases())
+                    : Map.of("version", HISTORY_SCOPE_VERSION, "bindings", grant.history()));
         } catch (Exception exception) {
             throw new IllegalStateException("无法序列化外部影像授权范围", exception);
         }
     }
 
-    private List<ExternalArchiveCaseDTO> deserializeCases(String grantJson) {
+    private Scope storedScope(ExternalArchiveStoredGrant stored) {
         try {
-            var envelope=objectMapper.readTree(grantJson);
+            var envelope=objectMapper.readTree(stored.getGrantJson());
+            if (envelope != null && envelope.path("version").isIntegralNumber()
+                    && envelope.path("version").canConvertToInt()
+                    && envelope.path("version").intValue() == HISTORY_SCOPE_VERSION) {
+                if (!properties.isEnabled() || !Boolean.FALSE.equals(stored.getAllowDownload())
+                        || properties.getClients().stream().noneMatch(c -> c.isEnabled() && c.isHistoryEnabled()
+                            && stored.getClientId().equals(c.getClientId()))
+                        || !envelope.path("bindings").isArray() || envelope.path("bindings").isEmpty()
+                        || envelope.path("bindings").size() > properties.getMaxArchivesPerTicket()) {
+                    throw new IllegalArgumentException("invalid history scope");
+                }
+                List<Binding> saved = objectMapper.convertValue(envelope.get("bindings"), new TypeReference<>() {});
+                // Re-evaluate the anchor and exact document equality on every redemption and access.
+                Scope current = historyScope(saved.getFirst().sjh());
+                if (!current.bindings().equals(saved)) throw new IllegalArgumentException("history changed");
+                return current;
+            }
             // Pre-cutover arrays have no provenance. Never treat them as explicit scopes.
             if (envelope==null || !envelope.isObject()
                     || !envelope.path("version").isIntegralNumber()
@@ -479,7 +537,7 @@ public class ExternalArchiveAccessService {
                            MedicalRecordCodeUtils.toSearchTerm(item.getSjh())))) {
                 throw new IllegalArgumentException("invalid explicit scope");
             }
-            return cases;
+            return new Scope(List.copyOf(cases), List.of());
         } catch (Exception exception) {
             // No raw grant contents or patient identifiers in diagnostics.
             throw new BusinessException(401,"外部授权范围已失效，请使用明确病案条件重新申请票据");

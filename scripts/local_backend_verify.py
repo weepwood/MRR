@@ -19,6 +19,11 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .local_cache import cache_environment, postgres_temp_parent
+else:
+    from local_cache import cache_environment, postgres_temp_parent
+
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
@@ -302,6 +307,14 @@ SCOPES = {
         "-Dit.test=ArchiveIdentityShadowExperiment",
         "-Dmrr.test.shadow.synthetic=true",
     ),
+    "history-by-shelf": (
+        "-Dtest=ExternalArchiveAccessServiceTest,ExternalArchiveControllerImageTest,ImageContentServiceImplTest,"
+        "ExternalArchiveIntegrationStatusControllerTest,"
+        "ExternalArchiveControllerDownloadAuditTest,SearchServiceImplTest,SearchControllerTest,AuthorizationInterceptorTest,"
+        "ControllerAccessPolicyTest,ArchivePatientObservationTest",
+        "-Dit.test=ExactPatientDisclosurePostgresqlIT,ExternalArchiveAccessPostgresqlIT,InternalDisclosureAuditPostgresqlIT,"
+        "ArchiveHistoryTicketPostgresqlIT",
+    ),
     "exact-patient": (
         "-Dtest=ArchivePatientObservationTest,SearchServiceImplTest,SearchControllerTest,EncounterReadIdentityTest,AuthorizationInterceptorTest",
         "-Dit.test=ExactPatientDisclosurePostgresqlIT,ArchiveReadModelPostgresqlIT",
@@ -324,6 +337,7 @@ def clean_environment(java_home: Path) -> dict[str, str]:
     allowed = ("HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL", "TERM",
                "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
     env = {key: os.environ[key] for key in allowed if key in os.environ}
+    env.update(cache_environment())
     env.update(JAVA_HOME=str(java_home), PATH=str(java_home / "bin") + os.pathsep + env.get("PATH", ""),
                LC_ALL="C", JWT_SECRET_KEY=secrets.token_urlsafe(48),
                MRR_TEST_PYTHON=sys.executable)
@@ -387,7 +401,7 @@ def local_port() -> int:
 
 def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     # A short, private path also avoids macOS UNIX socket path length limits.
-    parent = Path("/tmp")
+    parent = postgres_temp_parent()
     if shutil.disk_usage(parent).free < MIN_FREE_BYTES:
         raise ValueError("Insufficient disk space for the isolated test cluster")
     lab = Path(tempfile.mkdtemp(prefix="mrr-it-", dir=parent))

@@ -1,7 +1,7 @@
 // Only Vite dev --mode mock includes this file. No production or Pages bundle.
 import { randomUUID } from 'node:crypto'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
-import { syntheticArchivePatients } from '../mock-support/archive-images'
+import { historyStays, syntheticArchivePatients } from '../mock-support/archive-images'
 import { demoRecords } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
 
@@ -33,6 +33,17 @@ function purge() {
 }
 
 export default defineFakeRoute([
+  {
+    url: '/api/v1/search/archive-history',
+    method: 'POST',
+    response: ({ body }) => {
+      const origin = historyStays.find(item => item.sjh === body?.sjh)
+      if (!origin) { return demoOk([]) }
+      const syntheticCard = (id: number) => id === 9054 ? '000000200001010003' : '000000200001010002'
+      const others = historyStays.filter(row => row !== origin && syntheticCard(row.id) === syntheticCard(origin.id))
+      return demoOk([origin, ...others].map(({ id, ...stay }) => ({ ...stay, archiveId: String(id), relationState: 'LINKED' })))
+    },
+  },
   {
     url: '/api/v1/search/archive-cases',
     method: 'POST',

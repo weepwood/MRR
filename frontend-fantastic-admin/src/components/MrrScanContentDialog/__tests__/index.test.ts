@@ -5,7 +5,7 @@ import ScanContent from '../index.vue'
 
 const api = vi.hoisted(() => ({ getReviewImage: vi.fn() }))
 vi.mock('@/api/modules/classification', () => api)
-const session = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true })
+const session = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read'], sharedSessionIsCurrent: () => true })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 const image = () => new Blob(['image'], { type: 'image/png' })
 const stubs = { 'el-button': { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' } }
@@ -20,6 +20,8 @@ describe('受控影像原图读取', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     session.isSessionVerified = true
+    session.permissions = ['record:read']
+    session.sharedSessionIsCurrent = () => true
     vi.stubGlobal('URL', class extends URL {
       static createObjectURL = create
       static revokeObjectURL = revoke
@@ -169,5 +171,29 @@ describe('受控影像原图读取', () => {
     expect(wrapper.get('img').attributes('src')).toBe('blob:synthetic-image')
     wrapper.unmount()
     expect(revoke).toHaveBeenCalledWith('blob:synthetic-image')
+  })
+
+  it('读取权限撤销或读取被拒绝时关闭并释放原图', async () => {
+    api.getReviewImage.mockResolvedValueOnce(image())
+    const wrapper = viewer(1)
+    await flushPromises()
+    session.permissions = []
+    expect(revoke).toHaveBeenCalledWith('blob:synthetic-image')
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+    session.permissions = ['record:read']
+    api.getReviewImage.mockRejectedValueOnce({ response: { status: 403 } })
+    const denied = viewer(2)
+    await flushPromises()
+    expect(denied.emitted('close')).toHaveLength(1)
+    denied.unmount()
+  })
+  it('共享会话切换但事件未送达时不生成 URL', async () => {
+    api.getReviewImage.mockResolvedValueOnce(image())
+    const wrapper = viewer(1)
+    session.sharedSessionIsCurrent = () => false
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

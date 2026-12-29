@@ -30,3 +30,15 @@ export function getRawRequest<T = unknown>(
     adapter: preserveRawResponseAdapter(adapter),
   }) as unknown as Promise<RawApiResponse<T>>
 }
+
+export function postRawRequest<T = unknown>(
+  url: string,
+  data: unknown,
+  config?: AxiosRequestConfig,
+): Promise<RawApiResponse<T>> {
+  const adapter = axios.getAdapter(config?.adapter ?? api.defaults.adapter)
+  return api.post<RawApiResponse<T>>(url, data, {
+    ...config,
+    adapter: preserveRawResponseAdapter(adapter),
+  }) as unknown as Promise<RawApiResponse<T>>
+}

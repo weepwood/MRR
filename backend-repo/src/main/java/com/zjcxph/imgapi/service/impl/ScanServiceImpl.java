@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ScanMapper;
+import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
 import com.zjcxph.imgapi.service.ScanService;
 import com.zjcxph.imgapi.service.ImageTypeService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
@@ -197,12 +198,16 @@ public class ScanServiceImpl implements ScanService {
     public Scan create(Scan scan) {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
-        if (scanMapper.insert(scan) > 0) {
-            ScanQueryCacheInvalidation.afterCommit(cacheManager);
-            // archive_id 由数据库触发器解析，重新读取以返回数据库最终状态。
-            return scanMapper.findById(scan.getId());
+        ArchiveImportClaimCheck.validateManual(scanMapper, scan.getBah(), scan.getSjh());
+        int inserted = scanMapper.insert(scan);
+        if (inserted == 0) return null;
+        // archive_id 由数据库触发器解析，重新读取以返回数据库最终状态。
+        Scan saved = inserted == 1 && scan.getId() != null ? scanMapper.findById(scan.getId()) : null;
+        if (saved == null || !scan.getId().equals(saved.getId())) {
+            throw new BusinessException(409, "新增扫描记录回读不一致，已取消保存");
         }
-        return null;
+        ScanQueryCacheInvalidation.afterCommit(cacheManager);
+        return saved;
     }
 
     @Override
@@ -220,8 +225,8 @@ public class ScanServiceImpl implements ScanService {
         medicalAccess.requireCurrentWrite("record:edit");
         normalizeStoredCodes(scan);
         if (scan.getBtype()!=null) imageTypes.manual(scan.getId(),scan.getBtype());
-        Scan patch = withoutUnchangedCodes(scan);
-        int updated = scanMapper.update(patch);
+        ScanEdit edit = prepareEdit(scan);
+        int updated = scanMapper.update(edit.patch());
         if (updated == 0 && scan.getBtype() == null) return null;
         // 改类及审计已加入本事务，后续写入未确认时必须一并回滚。
         if (updated != 1) throw new BusinessException(409, "扫描记录更新未确认");
@@ -229,6 +234,13 @@ public class ScanServiceImpl implements ScanService {
         if (stored == null || stored.getId() == null || !stored.getId().equals(scan.getId())
                 || (scan.getBtype() != null && !scan.getBtype().equals(stored.getBtype()))) {
             throw new BusinessException(409, "扫描记录回读不一致");
+        }
+        if (edit.clearHighShelf()) {
+            if (stored.getArchiveId() != null || stored.getSjh() != null) {
+                throw new BusinessException(409, "上架号清空结果不一致，已取消保存");
+            }
+        } else {
+            ArchiveImportClaimCheck.requirePreservedOwner(edit.owner(), stored.getArchiveId());
         }
         ScanQueryCacheInvalidation.afterCommit(cacheManager);
         return stored;
@@ -467,16 +479,30 @@ public class ScanServiceImpl implements ScanService {
         return Math.min(limit, MAX_LEGACY_QUERY_LIMIT);
     }
 
-    private Scan withoutUnchangedCodes(Scan scan) {
-        if (scan.getBah() == null && scan.getSjh() == null) return scan;
+    private record ScanEdit(Scan patch, Long owner, boolean clearHighShelf) {}
+
+    private ScanEdit prepareEdit(Scan scan) {
+        if (scan.getBah() == null && scan.getSjh() == null) return new ScanEdit(scan, null, false);
         Scan stored = scanMapper.lockCodes(scan.getId());
-        if (stored == null) return scan;
+        if (stored == null) return new ScanEdit(scan, null, false);
         Scan patch = new Scan();
         org.springframework.beans.BeanUtils.copyProperties(scan, patch);
         // null 表示省略，空串仍可显式清除已有编号。
         if (MedicalRecordCodeUtils.normalizeOrEmpty(stored.getBah()).equals(scan.getBah())) patch.setBah(null);
         if (MedicalRecordCodeUtils.normalizeOrEmpty(stored.getSjh()).equals(scan.getSjh())) patch.setSjh(null);
-        return patch;
+        // Existing API: explicitly clearing only SJH on a high BAH must detach,
+        // never resolve a different stay. An omitted SJH does not request this.
+        if (patch.getBah() == null && "".equals(patch.getSjh())
+                && MedicalRecordCodeUtils.requiresSjhForBah(stored.getBah())) {
+            ArchiveImportClaimCheck.lockManual(scanMapper);
+            return new ScanEdit(patch, stored.getArchiveId(), true);
+        }
+        if (patch.getBah() != null || patch.getSjh() != null) {
+            ArchiveImportClaimCheck.validateManual(scanMapper,
+                    patch.getBah() == null ? stored.getBah() : patch.getBah(),
+                    patch.getSjh() == null ? stored.getSjh() : patch.getSjh());
+        }
+        return new ScanEdit(patch, stored.getArchiveId(), false);
     }
 
     private void normalizeStoredCodes(Scan scan) {

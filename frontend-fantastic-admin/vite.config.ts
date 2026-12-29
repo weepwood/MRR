@@ -3,9 +3,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { defineConfig, loadEnv } from 'vite'
-import pkg from './package.json'
-import { browserBuildTargets } from './vite/browser-targets'
-import createVitePlugins from './vite/plugins'
+import pkg from './package.json' with { type: 'json' }
+import { browserBuildTargets } from './vite/browser-targets.ts'
+import createVitePlugins from './vite/plugins.ts'
 
 interface ReleaseBaseline {
   database: {
@@ -22,7 +22,7 @@ interface ReleaseBaseline {
   }
 }
 
-const repositoryRoot = path.resolve(__dirname, '..')
+const repositoryRoot = path.resolve(import.meta.dirname, '..')
 
 function readProductVersion(): string {
   const version = fs.readFileSync(path.join(repositoryRoot, 'VERSION'), 'utf8').trim()
@@ -78,7 +78,7 @@ function getElementPlusStyleImports(): string[] {
   const componentNames = new Set<string>()
   const componentTag = /<\s*(?:el-([\da-z-]+)|El([A-Z]\w*))/g
 
-  for (const file of getVueFiles(path.resolve(__dirname, 'src'))) {
+  for (const file of getVueFiles(path.resolve(import.meta.dirname, 'src'))) {
     const source = fs.readFileSync(file, 'utf8')
     for (const [, kebabName, pascalName] of source.matchAll(componentTag)) {
       const componentName = kebabName ?? pascalName
@@ -214,8 +214,8 @@ export default defineConfig(({ mode, command }) => {
     plugins: createVitePlugins(mode, command === 'build'),
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, 'src'),
-        '#': path.resolve(__dirname, 'src/types'),
+        '@': path.resolve(import.meta.dirname, 'src'),
+        '#': path.resolve(import.meta.dirname, 'src/types'),
       },
     },
     css: {

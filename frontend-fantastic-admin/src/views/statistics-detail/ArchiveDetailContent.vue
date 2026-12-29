@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /* eslint-disable vue/first-attribute-linebreak, vue/html-closing-bracket-newline, vue/html-indent */
-import type { StatisticsFilters } from '@/api/modules/statistics'
+import type { StatisticsBatchItem, StatisticsFilters } from '@/api/modules/statistics'
 import type { StatisticsRecord, StatisticsSummary, TypeStatistics } from '@/api/types'
 import type { MetricTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { useMediaQuery } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
-import { Download } from 'lucide-vue-next'
+import { Download, ListFilter, X } from 'lucide-vue-next'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 
 import { useRouter } from 'vue-router'
@@ -36,6 +36,7 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 import { ARCHIVE_DEFAULT_PAGE_SIZE, getArchivePageSize } from './archive-layout'
+import StatisticsBatchDialog from './StatisticsBatchDialog.vue'
 
 defineOptions({ name: 'StatisticsDetailPage' })
 
@@ -116,8 +117,9 @@ let exportRequestId = 0
 let needsFullRefresh = false
 let activationId = 0
 let isPageActive = false
-function isCurrentPage() { return isPageActive && canRead.value }
+function isCurrentPage() { return isPageActive && canRead.value && userStore.sharedSessionIsCurrent() }
 
+const batchOpen = ref(false)
 const filters = reactive({
   keyword: '',
   bah: '',
@@ -259,19 +261,17 @@ async function retrySummary() {
 
 // 重新排版、翻页与失败重试会再次请求列表，只有用户提交筛选时才读取输入框。
 const submittedFilters = ref<StatisticsFilters>({})
+const batch = computed(() => submittedFilters.value.batch)
 const draftChanged = computed(() => JSON.stringify(buildFilters()) !== JSON.stringify(submittedFilters.value))
 const loadedFilters = ref<StatisticsFilters>()
-const canExport = computed(() => {
-  const loaded = loadedFilters.value
-  const draft = buildFilters()
-  return Boolean(isCurrentPage() && !loading.value && loaded
-    && loaded.keyword === draft.keyword && loaded.type === draft.type
-    && loaded.bah === draft.bah && loaded.sjh === draft.sjh
-    && loaded.startDate === draft.startDate && loaded.endDate === draft.endDate)
-})
+const canExport = computed(() => loadedFilters.value !== undefined && loadedFilters.value === submittedFilters.value
+  && isCurrentPage() && !loading.value && !draftChanged.value)
 
-function buildFilters(): StatisticsFilters {
+function buildFilters(items = batch.value): StatisticsFilters {
   const params: StatisticsFilters = {}
+  if (items) {
+    params.batch = items
+  }
   if (filters.keyword.trim()) {
     params.keyword = filters.keyword.trim()
   }
@@ -369,14 +369,30 @@ function handleSearch() {
   restartList()
 }
 
+function applyBatch(items: StatisticsBatchItem[]) {
+  if (!isCurrentPage()) { return }
+  submittedFilters.value = buildFilters(items)
+  restartList()
+}
+
+function clearBatch() {
+  if (!isCurrentPage()) { return }
+  // 单独移除批次时保留已提交的其他条件，不提交输入框中的草稿。
+  const remaining = { ...submittedFilters.value }
+  delete remaining.batch
+  submittedFilters.value = remaining
+  restartList()
+}
+
 function resetSearch() {
+  submittedFilters.value = {}
   filters.keyword = ''
   filters.bah = ''
   filters.sjh = ''
   filters.type = ''
   filters.dateRange = []
   sortKey.value = 'date-desc'
-  handleSearch()
+  restartList()
 }
 
 function updateArchivePageSize(containerWidth: number, reload = true) {
@@ -458,13 +474,13 @@ function handleArchiveAction(action: string, item: ArchiveItem) {
 
 async function handleExportCsv() {
   const params = loadedFilters.value
-  if (!params || !canExport.value || exportLoading.value) { return }
+  if (!isCurrentPage() || !params || !canExport.value || exportLoading.value) { return }
   const requestId = ++exportRequestId
-  const current = () => isCurrentPage() && requestId === exportRequestId && canExport.value && params === loadedFilters.value
+  const ownsExport = () => isCurrentPage() && requestId === exportRequestId && params === loadedFilters.value
   exportLoading.value = true
   try {
     const response = await exportStatisticsCsv(params)
-    if (!current()) { return }
+    if (!ownsExport() || !canExport.value) { return }
     const blob = response instanceof Blob ? response : response.data
     if (!(blob instanceof Blob)) {
       throw new TypeError('导出接口未返回有效文件')
@@ -473,8 +489,9 @@ async function handleExportCsv() {
     ElMessage.success('导出成功')
   }
   catch (error: unknown) {
-    if (!current()) { return }
+    if (!ownsExport()) { return }
     if (isSessionAccessDenied(error)) { denyStatistics(); return }
+    if (!canExport.value) { return }
     ElMessage.error(`导出失败：${getRequestErrorMessage(error)}`)
   }
   finally {
@@ -489,6 +506,7 @@ function stopArchiveResizeObserver() {
 }
 
 function invalidateRequests() {
+  batchOpen.value = false
   activationId++
   archiveListRequest?.abort()
   summaryRequest?.abort()
@@ -571,13 +589,19 @@ onBeforeUnmount(deactivatePage)
 
     <section class="content-layout">
       <MrrDataTablePanel title="档案列表" :loading="loading" :result-key="listData.list">
+        <template v-if="batch" #title-suffix>
+          <el-button text type="primary" aria-label="清除批量查询" title="清除批量查询" @click="clearBatch">
+            批量筛选 {{ batch.length }} 项
+            <el-icon><X /></el-icon>
+          </el-button>
+        </template>
         <template #actions>
           <el-segmented v-model="archiveDisplayMode" aria-label="档案展示方式" size="small" :options="[{ label: '档案袋', value: 'folder' }, { label: '列表', value: 'list' }]" />
         </template>
 
         <template #filters>
-          <MrrFilterBar class="archive-filters" embedded :draft-changed="draftChanged" :focus-ring="false" :advanced-count="advancedCount">
-            <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室等"
+          <MrrFilterBar class="archive-filters" embedded :tight-below="1052" :draft-changed="draftChanged" :focus-ring="false" :advanced-count="advancedCount">
+            <el-input v-model="filters.keyword" class="filter-keyword mrr-filter-field--keyword" clearable aria-label="综合筛选" placeholder="姓名、ID、科室"
               @keyup.enter="handleSearch">
               <template #prefix>
                 <FaIcon name="i-lucide:search" aria-hidden="true" />
@@ -622,6 +646,9 @@ onBeforeUnmount(deactivatePage)
               </MrrFilterActionButton>
             </template>
             <template #business>
+              <el-button type="primary" plain :icon="ListFilter" :disabled="!canRead" @click="batchOpen = true">
+                批量查询
+              </el-button>
               <el-button type="success" plain :icon="Download" :loading="exportLoading" :disabled="!canExport" :title="canExport ? '导出当前筛选结果' : '查询当前筛选条件后可导出'" @click="handleExportCsv">
                 导出 CSV
               </el-button>
@@ -771,6 +798,7 @@ onBeforeUnmount(deactivatePage)
         </template>
       </MrrDataTablePanel>
     </section>
+    <StatisticsBatchDialog v-model="batchOpen" :batch="batch" @apply="applyBatch" />
   </MrrPageShell>
 </template>
 
@@ -781,32 +809,36 @@ onBeforeUnmount(deactivatePage)
   width: 196px;
 }
 
-/* 「病案类型」标签比默认 144px 字段宽，给值留出完整显示的空间。 */
-.archive-filters :deep(.filter-type) {
-  flex: 0 1 160px;
-  width: 160px;
-}
-
 .archive-filters.mrr-filter-bar--narrow :deep(.filter-type) {
   grid-column: 1 / -1;
   width: 100%;
 }
 
-/* 标签、八位编号和清空按钮在 160px 以下会截断末位。 */
+/* 手机双列过窄时让八位编号和清空按钮独占一行。 */
 @media (max-width: 389px) {
   .archive-filters.mrr-filter-bar--narrow :deep(.mrr-filter-field--code) {
     grid-column: 1 / -1;
   }
 }
 
-/* 默认条件与命令在常用桌面宽度共用一行，长条件计数出现时由筛选栏整组换行。 */
-.archive-filters :deep(.filter-keyword) {
-  flex: 1 1 144px;
-  max-width: 360px;
+.archive-filters:not(.mrr-filter-bar--narrow) :deep(.filter-keyword) {
+  flex-basis: 128px;
 }
 
-.archive-filters :deep(.mrr-filter-bar__business) {
-  --mrr-button-padding-x: var(--mrr-button-padding-x-sm);
+.archive-filters:not(.mrr-filter-bar--narrow) :deep(.filter-type),
+.archive-filters:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-field--code) {
+  flex: 1 1 148px;
+  max-width: 160px;
+}
+
+.archive-filters:not(.mrr-filter-bar--narrow) :deep(.filter-type) {
+  flex-basis: 144px;
+}
+
+/* 在有常驻滚动条的桌面上给整组按钮预留宽度。 */
+.archive-filters.mrr-filter-bar--tight :deep(.filter-type),
+.archive-filters.mrr-filter-bar--tight :deep(.mrr-filter-field--code) {
+  flex-basis: 136px;
 }
 
 .content-layout,

@@ -1,15 +1,18 @@
 html[data-mrr-access-mode="archive-legacy"] .archive-page .search-card,
-html[data-mrr-access-mode="external-ticket"] .archive-page .search-card,
-html[data-mrr-access-mode="archive-legacy"] .archive-page .preview-type-select,
-html[data-mrr-access-mode="external-ticket"] .archive-page .preview-type-select {
+html[data-mrr-access-mode="external-ticket"] .archive-page .search-card {
   display: none !important;
 }
 
-html[data-mrr-access-mode="archive-legacy"] .archive-page .archive-bottom-actions,
-html[data-mrr-access-mode="archive-legacy"] .archive-page .preview-controls > .el-button {
-  display: none !important;
+/* 覆盖普通、全景及挂在 body 上的全屏查看器。保留阅读器的指针平移和缩放。 */
+html[data-mrr-access-mode] body.archive-immersive img,
+html[data-mrr-access-mode] body.archive-immersive canvas {
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
 }
 
-html[data-mrr-access-mode="external-ticket"] .archive-page .archive-bottom-actions > .el-button:nth-child(3) {
-  display: none !important;
+@media print {
+  html[data-mrr-access-mode] body.archive-immersive {
+    display: none !important;
+  }
 }

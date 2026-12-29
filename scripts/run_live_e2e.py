@@ -19,8 +19,10 @@ from threading import Thread
 
 try:
     from .embed_frontend_in_jar import verify_frontend
+    from .local_cache import cache_environment
 except ImportError:  # Support the existing direct script entry point.
     from embed_frontend_in_jar import verify_frontend
+    from local_cache import cache_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,7 +71,7 @@ def isolated_environment() -> dict[str, str]:
                "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "JAVA_HOME", "CI",
                "PLAYWRIGHT_BROWSERS_PATH", "LANG", "ProgramFiles", "ProgramFiles(x86)",
                "ProgramW6432", "ProgramData", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"}
-    return {key: value for key, value in os.environ.items() if key in allowed}
+    return {key: value for key, value in os.environ.items() if key in allowed} | cache_environment()
 
 
 def stop_process(process: subprocess.Popen | None) -> None:
@@ -206,7 +208,7 @@ def run(jar: Path, embedded: bool = False, native_pg_bin: Path | None = None) ->
     def docker(*args: str, sql: str | None = None) -> str:
         return docker_command(list(args), env | {"POSTGRES_PASSWORD": password}, sql)
 
-    with tempfile.TemporaryDirectory(prefix="mrr-live-e2e-") as directory:
+    with tempfile.TemporaryDirectory(prefix="mrr-live-e2e-", dir=env.get("TMPDIR")) as directory:
         temporary = Path(directory)
         native = NativePostgres(native_pg_bin, temporary, env, password) if native_pg_bin else None
         image_source = ThreadingHTTPServer(("127.0.0.1", 0), SyntheticImageSource)

@@ -85,6 +85,23 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_statistics WHERE archive_id IS NULL AND sjh='7000777'",Integer.class)).isOne();
     }
 
+    @Test void allSourcesFindPaddedAndExplicitCandidatesForAnImplicitShelf() {
+        jdbc.execute("SET LOCAL session_replication_role = replica");
+        long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('00007221') RETURNING id",Long.class);
+        jdbc.update("INSERT INTO app.mr_statistics(bah,sjh) VALUES ('7221',NULL),('10007221','7221')");
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,status,box_no,expected_box_no) VALUES ('7221',NULL,'NORMAL','A','A'),('10007221','7221','NORMAL','B','B')");
+        jdbc.update("INSERT INTO app.mr_scan(bah,sjh,uploadflag) VALUES ('7221',NULL,1),('10007221','7221',1),('7221',NULL,0)");
+        jdbc.execute("SET LOCAL session_replication_role = origin");
+        var detail=service.getArchiveRelation(id);
+        for (String key : java.util.List.of("statistics","boxes")) {
+            assertThat((List<Map<String,Object>>)detail.get(key)).extracting(r->r.get("identityState"))
+                    .containsExactlyInAnyOrder("UNLINKED_CANDIDATE","CODE_CONFLICT");
+        }
+        assertThat((List<Map<String,Object>>)detail.get("boxes"))
+                .allSatisfy(row -> assertThat(row).doesNotContainKeys("boxNo", "expectedBoxNo"));
+        assertThat(((Map<?,?>)detail.get("scanSummary")).get("unlinkedCandidateCount")).isEqualTo(2L);
+    }
+
     @Test void ambiguousMasterCannotConfirmIdenticalSourceCodes() {
         jdbc.execute("SET LOCAL session_replication_role = replica");
         long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('07000771') RETURNING id",Long.class);

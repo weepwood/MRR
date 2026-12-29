@@ -13,12 +13,13 @@ import { getImgByCode, updateImageType } from '@/api/modules/image'
 import {
   getArchiveCasesByIdCard,
   getArchiveCasesByToken,
+  getArchiveHistory,
   getPatientByArchive,
   getPatientByBah,
 } from '@/api/modules/search'
 import { addArchiveSearchHistory, captureArchiveSearchHistorySession, clearArchiveSearchHistory } from '@/features/archive/lookup/useArchiveSearchHistory'
 import { archiveAccessMode } from '@/utils/archive-access-mode'
-import { canSelectArchiveCase } from '@/utils/archive-case-selection'
+import { canSelectArchiveCase, chooseArchiveCase } from '@/utils/archive-case-selection'
 import { clearArchiveCaseLocalState } from '@/utils/archive-local-state'
 import useAuth from '@/utils/composables/useAuth'
 import { isArchiveIdentityId, observeImageEncounter, readEncounterIdentity, sameReadEncounter } from '@/utils/encounter-read-identity'
@@ -33,6 +34,7 @@ import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
+import { admissionTimeText } from '../utils/admission-time'
 import { useArchiveZip } from './useArchiveZip'
 
 export interface UseArchiveImagesOptions {
@@ -174,6 +176,78 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     }
   }
 
+  async function readHistory(sjh: string) {
+    if (disposed || isExternalTicketMode() || currentExternalSession()
+      || !auth('search:read') || !auth('record:read')) { return [] }
+    const version = queryVersion
+    const res = await getArchiveHistory(sjh, lookupSignal())
+    if (version !== queryVersion) { return [] }
+    const rows = res.data
+    if (!Array.isArray(rows) || !rows.length) { return [] }
+    const ids = new Set<string>()
+    const shelves = new Set<string>()
+    for (const row of rows) {
+      const identity = readEncounterIdentity(row)
+      if (!identity?.sjh || row.relationState !== 'LINKED' || !isArchiveIdentityId(row.archiveId)
+        || ids.has(row.archiveId) || shelves.has(identity.shelfKey)) { return [] }
+      ids.add(row.archiveId)
+      shelves.add(identity.shelfKey)
+    }
+    return toMedicalRecordCodeSearchTerm(rows[0]!.sjh) === toMedicalRecordCodeSearchTerm(sjh) ? rows : []
+  }
+
+  // Normal searches keep their own result if optional history cannot be confirmed.
+  async function discoverHistory(sjh: string, bah: string, archiveId?: string) {
+    const version = queryVersion
+    if (!sjh || idCardToken.value) { return }
+    try {
+      const rows = await readHistory(sjh)
+      const anchor = rows[0]
+      if (version !== queryVersion || !anchor || rows.length < 2
+        || (archiveId && anchor.archiveId !== archiveId)
+        || (bah && toMedicalRecordCodeSearchTerm(anchor.bah) !== toMedicalRecordCodeSearchTerm(bah))) { return }
+      archiveCases.value = rows
+    }
+    catch (error) {
+      if (isSessionAccessDenied(error)) { throw error }
+    }
+  }
+
+  // Never treat a stale list item as authorization to switch to a different patient.
+  async function loadHistorySelection(origin: string, bah: string, sjh: string, forceRefresh = false) {
+    if (disposed || isExternalTicketMode() || currentExternalSession()) { return }
+    const epoch = options.sessionEpoch?.()
+    // 切换同一份目录时只保留已展示的行和滚动位置。旧目录不参与新影像授权。
+    const sameDirectory = !idCardToken.value && !!origin && archiveCases.value[0]?.sjh === origin
+      && !!bah && !!sjh && !!chooseArchiveCase(archiveCases.value, bah, sjh)
+    const version = resetImageLookup()
+    if (!sameDirectory) { clearIdCardSearch() }
+    idCardLoading.value = true
+    errorMsg.value = ''
+    try {
+      const rows = await readHistory(origin)
+      if (version !== queryVersion) { return }
+      const selected = bah && sjh && chooseArchiveCase(rows, bah, sjh)
+      if (!selected) {
+        clearIdCardSearch()
+        errorMsg.value = '历史病案关联已变化，请重新查询'
+        return
+      }
+      archiveCases.value = rows
+      searchBah.value = bah
+      searchSjh.value = sjh
+      await loadImages(forceRefresh, selected)
+    }
+    catch (error) {
+      if (clearDeniedLookup(error, epoch) || version !== queryVersion) { return }
+      clearIdCardSearch()
+      errorMsg.value = '无法确认历史病案归属，请重新查询'
+    }
+    finally {
+      if (version === queryVersion) { idCardLoading.value = false }
+    }
+  }
+
   async function loadExactPatient(archiveId: string, bah: string, sjh: string) {
     const version = queryVersion
     if (!auth('search:read') || !auth('record:read')) {
@@ -198,6 +272,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       }
       patientList.value = [data.patient]
       patientReadState.value = 'linked'
+      await discoverHistory(data.patient.sjh || sjh, bah, archiveId)
     }
     catch (error) {
       if (isSessionAccessDenied(error)) { throw error }
@@ -249,6 +324,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     const epoch = options.sessionEpoch?.()
     const lookup = resolveArchiveLookup(searchBah.value, searchSjh.value)
     const { bah, sjh } = lookup
+    if (!archiveCase && !isExternalTicketMode() && !idCardToken.value) { archiveCases.value = [] }
     const previous = loadedImageQuery.value
     const refreshSame = forceRefresh && !archiveCase && previous?.bah === bah && previous.sjh === sjh
     const version = resetImageLookup('', refreshSame)
@@ -351,6 +427,9 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       const patientBah = normalizeMedicalRecordCode(rawList[0]?.bah || bah)
       if (externalSession) {
         if (rawList.length) { await loadPatient(patientBah, requestSjh || sjh) }
+      }
+      else if (!rawList.length && !archiveCase && requestSjh) {
+        await discoverHistory(requestSjh, bah)
       }
       else if (rawList.length && !archiveCase) {
         patientReadState.value = 'review'
@@ -531,7 +610,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       bah: archiveCase.bah,
       name: archiveCase.name,
       department: archiveCase.department,
-      admissionTime: archiveCase.admissionTime,
+      admissionTime: admissionTimeText(archiveCase),
     }]
   }
 
@@ -548,7 +627,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   }
 
   async function saveImageType(img: GalleryImage, nextType: number): Promise<void> {
-    if (isExternalTicketMode()) {
+    if (archiveAccessMode.value !== 'internal') {
       ElMessage.warning('外部影像会话为只读模式，不能修改图片类型')
       return
     }
@@ -630,6 +709,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     getImageLookupVersion: () => queryVersion,
     loadArchiveCasesByIdCard,
     loadArchiveCasesByToken,
+    loadHistorySelection,
     clearIdCardSearch,
     saveImageType,
   }

@@ -25,6 +25,7 @@ import { useUserStore } from '@/store/modules/user'
 import { statusOptions } from '@/utils/archive-box-status'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import DatasetImportPanel from './components/DatasetImportPanel.vue'
 import ExchangeFilterInput from './components/ExchangeFilterInput.vue'
 import VolumeReceipt from './components/VolumeReceipt.vue'
@@ -196,12 +197,35 @@ function compactParams(source: Record<string, unknown>) {
 
 const user = useUserStore()
 const volume = ref<{ count: number, next?: number | string } | null>()
-let exportVersion = 0
+let pending: AbortController | undefined
 function resetVolume() {
-  exportVersion++
+  pending?.abort()
+  pending = undefined
+  exporting.value = {}
   volume.value = undefined
 }
-watch([scanFilters, patientFilters, statisticsFilters, archiveFilters, archiveBoxFilters, statisticsDateRange, archiveDateRange, activeTab, canReadRecords, canReadStatistics, () => user.sessionEpoch], resetVolume, { flush: 'sync', deep: true })
+function clearRecordFilters() {
+  resetPatientFilters()
+  resetArchiveFilters()
+  resetArchiveBoxFilters()
+  resetScanFilters()
+}
+watch([() => exportParams(activeTab.value), activeTab], resetVolume, { flush: 'sync', deep: true })
+watch(() => user.sessionEpoch, () => {
+  resetVolume()
+  clearRecordFilters()
+  resetStatisticsFilters()
+}, { flush: 'sync' })
+watch(canReadRecords, (allowed) => {
+  if (allowed) { return }
+  if (activeTab.value !== 'statistics') { resetVolume() }
+  clearRecordFilters()
+}, { flush: 'sync' })
+watch(canReadStatistics, (allowed) => {
+  if (allowed) { return }
+  if (activeTab.value === 'statistics') { resetVolume() }
+  resetStatisticsFilters()
+}, { flush: 'sync' })
 onDeactivated(resetVolume)
 onBeforeUnmount(resetVolume)
 
@@ -228,23 +252,38 @@ async function exportDataset(tab: ExchangeTab, next = false) {
   if (exporting.value[tab] || activeTab.value !== tab || !canExport.value) { return }
   const cursor = next ? volume.value?.next : tab === 'scan' ? scanFilters.afterId : undefined
   if (next && !cursor) { return }
-  const version = exportVersion
+  if (!user.sharedSessionIsCurrent()) { return }
+  const controller = new AbortController()
+  pending = controller
+  const current = () => pending === controller && canExport.value && user.sharedSessionIsCurrent()
   exporting.value[tab] = true
   try {
-    const response = await exportDataExchangeCsv(tab, compactParams({ ...exportParams(tab), afterId: cursor }))
-    if (version !== exportVersion) { return }
+    const response = await exportDataExchangeCsv(tab, compactParams({ ...exportParams(tab), afterId: cursor }), controller.signal)
+    if (!current()) { return }
     const receipt = tab === 'scan'
       ? await readScanVolume(response.data, response.headers, cursor == null ? undefined : Number(cursor))
       : await readDatasetVolume(tab, response.data, response.headers, cursor?.toString())
-    if (version !== exportVersion) { return }
+    if (!current()) { return }
     const suffix = cursor ? `-after-${cursor}` : ''
     downloadBlob(response.data, `${files[tab]}-${dayjs().format('YYYY-MM-DD')}${suffix}.csv`)
     volume.value = receipt
   }
-  catch {
-    if (version === exportVersion) { ElMessage.error('导出失败或分卷信息不完整，未推进游标，请重试') }
+  catch (error) {
+    if (!current()) { return }
+    if (isSessionAccessDenied(error)) {
+      resetVolume()
+      if (tab === 'statistics') { resetStatisticsFilters() }
+      else { clearRecordFilters() }
+      ElMessage.error('导出权限不足，请重新验证')
+    }
+    else { ElMessage.error('导出失败或分卷信息不完整，未推进游标，请重试') }
   }
-  finally { exporting.value[tab] = false }
+  finally {
+    if (pending === controller) {
+      pending = undefined
+      exporting.value[tab] = false
+    }
+  }
 }
 
 function exportScans(next = false) {
@@ -291,7 +330,7 @@ function resetArchiveBoxFilters() {
 }
 
 function resetScanFilters() {
-  resetVolume()
+  if (activeTab.value === 'scan') { resetVolume() }
   Object.assign(scanFilters, {
     bah: '',
     sjh: '',

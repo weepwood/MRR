@@ -6,9 +6,9 @@ import { downloadSelectedImagesPdf, getSelectedImagesPdfExportPlan } from '@/api
 import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { requireArchiveExportBlob } from '@/utils/archive-export-budget'
 import { createPdfFromImageUrls } from '@/utils/client-pdf'
-import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import { exportSelectionKey, selectedExportIds } from '../utils/export-selection'
+import { useArchiveExportAccess } from './useArchiveExportAccess'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 function saveBlob(blob: Blob, fileName: string) {
@@ -19,7 +19,7 @@ function saveBlob(blob: Blob, fileName: string) {
 /** 只编排选页 PDF；后台任务状态、轮询和取消继续由 useArchiveExportJob 管理。 */
 export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly GalleryImage[]>>) {
   const exportingPdf = ref(false)
-  const { auth } = useAuth()
+  const ownsSession = useArchiveExportAccess(() => 'PDF', () => invalidate(true))
   const exportJob = useArchiveExportJob('PDF')
   let boundSelection: string | null = null
   let generation = 0
@@ -44,7 +44,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
 
   async function exportSelectedPdf(selection: GalleryImage[]): Promise<void> {
     if (disposed) { return }
-    if (archiveAccessMode.value !== 'internal' || !auth('record:pdf:export')) {
+    if (!ownsSession()) {
       ElMessage.warning(archiveAccessMode.value === 'internal' ? '当前账号没有病案 PDF 导出权限' : '当前访问模式不支持选页 PDF 导出')
       return
     }
@@ -75,7 +75,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
     const fileName = `${bah || 'archive'}${sjh ? `-${sjh}` : ''}-selected.pdf`
     boundSelection = nextSignature
     const token = ++generation
-    const isCurrent = () => !disposed && token === generation
+    const isCurrent = () => !disposed && token === generation && ownsSession()
     exportingPdf.value = true
     try {
       const response = await getSelectedImagesPdfExportPlan(ids)
@@ -119,7 +119,7 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
       ElMessage.error(message.includes('Failed to fetch') ? '影像获取失败，请检查图片服务配置' : message)
     }
     finally {
-      if (isCurrent()) {
+      if (!disposed && token === generation) {
         clientPdfController = undefined
         exportingPdf.value = false
       }
@@ -127,9 +127,6 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
   }
 
   if (getCurrentScope()) {
-    watch(archiveAccessMode, (mode) => {
-      if (mode !== 'internal' && exportingPdf.value) { invalidate(true) }
-    }, { flush: 'sync' })
     onScopeDispose(() => {
       disposed = true
       invalidate()

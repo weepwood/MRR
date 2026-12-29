@@ -65,7 +65,7 @@ describe('resumable archive export download', () => {
     const bytes = 16 * 1024 * 1024
     const write = vi.fn()
     ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
-      getFile: async () => new File([], 'empty.zip'),
+      getFile: vi.fn().mockResolvedValue(new File([], 'empty.zip')),
       createWritable: async () => ({ write, truncate: vi.fn(), close: vi.fn() }),
     })
     api.downloadArchiveExportJob.mockResolvedValueOnce(new Blob([new Uint8Array(bytes)]))
@@ -193,7 +193,7 @@ describe('resumable archive export download', () => {
     const abort = vi.fn().mockRejectedValue(new Error('synthetic abort failure'))
     const truncate = vi.fn().mockRejectedValue(new Error('synthetic disk failure'))
     ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
-      getFile: async () => new File([], 'partial.zip'),
+      getFile: vi.fn().mockResolvedValue(new File([], 'partial.zip')),
       createWritable: async () => ({ truncate, abort }),
     })
     api.downloadArchiveExportJob.mockRejectedValueOnce(failure)
@@ -225,7 +225,7 @@ describe('resumable archive export download', () => {
     const truncate = vi.fn()
     const close = vi.fn()
     ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
-      getFile: async () => new File([], 'partial.zip'),
+      getFile: vi.fn().mockResolvedValue(new File([], 'partial.zip')),
       createWritable: async () => ({ truncate, close }),
     })
     const error = Object.assign(new Error('interrupted'), { code })

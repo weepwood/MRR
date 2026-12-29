@@ -28,6 +28,9 @@ const permission = vi.hoisted(() => ({
   auth: vi.fn(() => true),
 }))
 
+vi.mock('@/store/modules/user', () => ({
+  useUserStore: () => ({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'DOCTOR' }, permissions: permission.auth() ? ['record:read', 'record:pdf:export'] : ['record:read'], sharedSessionIsCurrent: () => true }),
+}))
 vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('@/utils/composables/useAuth', () => ({
   default: () => permission,

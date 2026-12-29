@@ -13,6 +13,8 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.jdbc.core.JdbcTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,6 +25,51 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired StatisticsMapper mapper;
     @Autowired JdbcTemplate jdbc;
+
+    @Test void batchUsesWholeCodesAndPairsForPageCountAndCsv() throws Exception {
+        jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,sjh,pages,date,type) values
+                ('0012','0001',15,'2098-01-01','synthetic'),
+                ('0012','0002',20,'2098-01-02','synthetic'),
+                ('0013','0003',10,'2098-01-03','synthetic'),
+                ('12','1',30,'2098-01-04','other')
+                """);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new StatisticsController(new StatisticsServiceImpl(mapper))).build();
+        String path = "/api/v1/statistics/batch-query";
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
+                {"batch":[{"bah":"0012"},{"bah":"0012"}],"page":2,"size":1,"sortBy":"pages","sortOrder":"desc"}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.list[0].sjh").value("0001"));
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
+                {"batch":[{"sjh":"0001"},{"sjh":"1"}],"keyword":"SYNTHETIC","type":"synthetic","bah":"0012"}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.list[0].bah").value("0012"));
+        String shelves = java.util.stream.IntStream.rangeClosed(1, 200)
+                .mapToObj(i -> "{\"sjh\":\"%04d\"}".formatted(i))
+                .collect(java.util.stream.Collectors.joining(","));
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("{\"batch\":[" + shelves + "]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(3));
+        String pairs = """
+                {"batch":[{"bah":"0012","sjh":"0003"},{"bah":"0013","sjh":"0002"},
+                {"bah":"0012","sjh":"0001"},{"bah":"12","sjh":"1"}],"endDate":"2098-01-03","size":1}
+                """;
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content(pairs))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.list[0].sjh").value("0001"));
+        var csv = mvc.perform(post(path + "/export/csv").contentType(APPLICATION_JSON).content(pairs))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(csv).contains("'0012,", "'0001").doesNotContain("0002", "0003", "other");
+        for (String batch : java.util.List.of("null", "[]", "[null]", "[{}]", "[{\"sjh\":\"\"}]",
+                "[{\"bah\":\"0012\"},{\"bah\":\"0012\",\"sjh\":\"0001\"}]",
+                "[" + "{\"sjh\":\"1\"},".repeat(200) + "{\"sjh\":\"1\"}]")) {
+            for (String endpoint : java.util.List.of(path, path + "/export/csv")) {
+                mvc.perform(post(endpoint).contentType(APPLICATION_JSON).content("{\"batch\":" + batch + "}"))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+    }
 
     @Test void deepDatePageKeepsFiltersTiesAndLastPartialPage() {
         jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");

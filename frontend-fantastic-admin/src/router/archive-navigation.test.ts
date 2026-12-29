@@ -85,3 +85,22 @@ it('重新选择当前页面时也取消在途的调阅授权', async () => {
   expect(externalArchiveSession.value).toBeNull()
   expect(archiveAccessMode.value).toBe('internal')
 })
+
+it('授权已过期时不能进入外部影像模式', async () => {
+  const router = createNavigation()
+  context.mockResolvedValueOnce({ ...granted, data: { ...granted.data, expiresIn: 0 } })
+  await router.push('/archive?external=ticket')
+  expect(router.currentRoute.value.name).toBe('externalArchive')
+  expect(externalArchiveSession.value).toBeNull()
+  expect(archiveAccessMode.value).toBe('internal')
+})
+
+it('外调复核期间授权换成其他病案时不得进入阅片页', async () => {
+  const router = createNavigation()
+  context.mockResolvedValueOnce(granted)
+  await router.push('/archive?external=ticket&bah=000002')
+  expect(router.currentRoute.value.name).toBe('externalArchive')
+  expect(router.currentRoute.value.query).toEqual({ bah: '000002' })
+  expect(externalArchiveSession.value).toBeNull()
+  expect(archiveAccessMode.value).toBe('internal')
+})

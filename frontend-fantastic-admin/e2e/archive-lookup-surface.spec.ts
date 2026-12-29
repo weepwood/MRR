@@ -82,7 +82,7 @@ test('病案顶部图标工具栏紧凑对齐，设置入口随阅读布局切�
   const dialog = page.locator('.archive-reading-settings-dialog')
   await expect(position).toContainText('1 / 8 张')
   const patient = page.locator('.patient-card')
-  await expect(patient.locator('.patient-field--name .field-value')).toHaveCSS('font-weight', '650')
+  await expect(patient.locator('.patient-field--name .field-value')).toHaveCSS('font-weight', '400')
   await expect(patient.locator('.patient-field--record-number .field-value')).toHaveCSS('font-weight', '400')
   await expect(patient.locator('.patient-field--admission-time .field-value')).toHaveCSS('font-variant-numeric', 'tabular-nums')
   await expect(patient.locator('.patient-field--department .field-value')).toHaveCSS('font-weight', '400')

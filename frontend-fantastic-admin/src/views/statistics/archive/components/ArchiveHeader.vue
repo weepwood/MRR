@@ -29,6 +29,7 @@ defineOptions({ name: 'ArchiveHeader' })
 
 const props = withDefaults(defineProps<{
   loading?: boolean
+  switching?: boolean
   imageIndex?: number
   imageTotal?: number
   showBack?: boolean
@@ -53,7 +54,6 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  logout: []
   back: []
   refresh: []
   nextLookup: []
@@ -283,9 +283,9 @@ defineExpose({ openAllHistory })
 
 <template>
   <header class="archive-header">
-    <div class="archive-heading">
-      <div class="archive-title" :class="{ 'archive-title--lookup': props.lookupPresentation }">
-        <span v-if="props.lookupPresentation" class="archive-title__icon" aria-hidden="true">
+    <div class="archive-heading" :class="{ 'archive-heading--external': externalAccess }">
+      <div class="archive-title" :class="{ 'archive-title--lookup': props.lookupPresentation && !externalAccess }">
+        <span v-if="props.lookupPresentation && !externalAccess" class="archive-title__icon" aria-hidden="true">
           <FaIcon name="i-lucide:folder-search" />
         </span>
         <div class="archive-title__copy">
@@ -293,18 +293,15 @@ defineExpose({ openAllHistory })
             <h2>住院病案</h2>
             <MrrInfoTip v-if="!props.canRefresh && !externalAccess" label="查询规则" :content="ARCHIVE_SEARCH_RULES" placement="bottom" />
           </div>
-          <p v-if="props.lookupPresentation">
+          <p v-if="props.lookupPresentation && !externalAccess">
             按编号或身份信息查找病案影像
           </p>
         </div>
         <span v-if="accessModeLabel" class="access-mode-label">{{ accessModeLabel }}</span>
       </div>
       <div class="heading-actions">
-        <el-button v-if="archiveAccessMode === 'external-ticket'" size="small" @click="emit('logout')">
-          退出调阅
-        </el-button>
-        <el-button v-if="props.canLookupNext && !externalAccess" class="archive-heading-action" text size="small" :icon="FolderSearch" aria-label="查下一份" title="查下一份，选中病案号" @click="emit('nextLookup')" />
-        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading" aria-label="刷新" title="重新读取病案并清空勾选" @click="emit('refresh')" />
+        <el-button v-if="props.canLookupNext && !externalAccess" class="archive-heading-action" text size="small" :icon="FolderSearch" :disabled="props.switching" aria-label="查下一份" title="查下一份，选中病案号" @click="emit('nextLookup')" />
+        <el-button v-if="props.canRefresh" class="archive-heading-action" text size="small" :icon="Refresh" :loading="props.loading && !props.switching" :disabled="props.switching" aria-label="刷新" :title="externalAccess ? '重新读取当前病案' : '重新读取病案并清空勾选'" @click="emit('refresh')" />
         <template v-if="!externalAccess">
           <el-popover
             v-if="props.showHistoryTrigger"
@@ -452,7 +449,8 @@ defineExpose({ openAllHistory })
           </MrrDialog>
         </template>
         <el-button class="archive-heading-action" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
-        <span v-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
+        <span v-if="props.switching" class="archive-image-position" aria-hidden="true">— / — 张</span>
+        <span v-else-if="props.imageTotal > 0 && !props.loading" class="archive-image-position">
           <input
             v-if="editingPosition"
             ref="positionInput"
@@ -511,6 +509,16 @@ defineExpose({ openAllHistory })
   gap: 2px;
   max-width: 100%;
   margin-inline-start: auto;
+}
+
+.archive-heading--external,
+.archive-heading--external .heading-actions {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.archive-heading--external .archive-title {
+  min-width: 0;
 }
 
 .heading-actions > :deep(.archive-heading-action.el-button) {

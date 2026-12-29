@@ -59,7 +59,7 @@ public class ImageContentServiceImpl implements ImageContentService {
     @Override
     public ScopedImage openExternal(Integer scanId, com.zjcxph.imgapi.security.ExternalArchiveGrant grant) {
         Scan scan = requireActiveScan(scanId);
-        if (grant == null || !grant.allows(scan.getBah(), scan.getSjh())) {
+        if (grant == null || !grant.allows(scan)) {
             throw new BusinessException(403, "当前外部会话无权访问该影像");
         }
         return new ScopedImage(openScan(scan), scan.getBah(), scan.getSjh());

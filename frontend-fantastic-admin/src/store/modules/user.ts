@@ -109,7 +109,7 @@ export const useUserStore = defineStore('user', () => {
   async function login(data: { account: string, password: string }) {
     const generation = ++sessionGeneration
     const res = await apiUser.login(data)
-    if (generation !== sessionGeneration) { throw new Error('登录请求已失效') }
+    if (generation !== sessionGeneration || !sharedSessionIsCurrent()) { throw new Error('登录请求已失效') }
     const payload: LoginResponse = res.data || {}
     const loginData: LoginResponse = payload.data || payload
     const returnedUser: AuthProfile = { ...(loginData.user || loginData.profile || payload.user) }
@@ -251,6 +251,7 @@ export const useUserStore = defineStore('user', () => {
     profile,
     sessionStatus,
     sessionEpoch,
+    sharedSessionIsCurrent,
     isLogin,
     isSessionVerified,
     mustChangePassword,

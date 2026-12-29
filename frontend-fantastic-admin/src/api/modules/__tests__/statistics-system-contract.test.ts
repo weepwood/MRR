@@ -6,9 +6,13 @@ import * as system from '../system'
 const http = vi.hoisted(() => ({
   getRequest: vi.fn(),
   postRequest: vi.fn(),
+  post: vi.fn(),
   get: vi.fn(),
 }))
-vi.mock('../../index', () => ({ ...http, default: { get: http.get } }))
+vi.mock('../../index', () => ({ ...http, default: { get: http.get, post: http.post } }))
+
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic-session', sessionEpoch: 1 }) }))
+const origin = { authOriginToken: 'synthetic-session', authOriginEpoch: 1, authSessionToken: 'synthetic-session' }
 
 beforeEach(() => vi.resetAllMocks())
 
@@ -29,7 +33,7 @@ describe('统计和运维 API 请求契约', () => {
     statistics.getDateSummaryByCondition(dateFilter)
     statistics.getDepartments()
     expect(http.getRequest.mock.calls).toEqual([
-      ['/api/v1/statistics', { params, signal }],
+      ['/api/v1/statistics', { ...origin, params, signal }],
       ['/api/v1/statistics/summary', { signal }],
       ['/api/v1/statistics/date-summary', { signal }],
       ['/api/v1/statistics/dashboard'],
@@ -48,8 +52,18 @@ describe('统计和运维 API 请求契约', () => {
     const blob = new Blob(['synthetic'], { type: 'text/csv' })
     http.get.mockResolvedValue(blob)
     expect(await statistics.exportStatisticsCsv(params)).toBe(blob)
-    expect(http.get).toHaveBeenCalledExactlyOnceWith('/api/v1/statistics/export/csv', { params, responseType: 'blob' })
+    expect(http.get).toHaveBeenCalledExactlyOnceWith('/api/v1/statistics/export/csv', { ...origin, params, responseType: 'blob' })
     expect(http.getRequest).not.toHaveBeenCalled()
+  })
+
+  it('批量统计和导出在发起时绑定会话，保持请求体与禁止重试选项', () => {
+    const batch = [{ bah: '01', sjh: '02' }]
+    const params = { batch, page: 1, size: 20 }
+    const signal = new AbortController().signal
+    statistics.getStatisticsList(params, signal)
+    statistics.exportStatisticsCsv({ batch })
+    expect(http.postRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/statistics/batch-query', params, { ...origin, signal, retry: false })
+    expect(http.post).toHaveBeenCalledExactlyOnceWith('/api/v1/statistics/batch-query/export/csv', { batch }, { ...origin, responseType: 'blob', retry: false })
   })
 
   it('健康检查可取消，其他诊断端点保持独立', () => {

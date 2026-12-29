@@ -97,8 +97,8 @@ describe('外部影像客户端请求契约', () => {
     expect(clientConfiguration).toEqual(expect.objectContaining({ withCredentials: true, responseType: 'json' }))
     exchangeExternalArchiveTicket('synthetic-ticket', { timeout: 5000 })
     getExternalArchiveContext({ timeout: 3000 })
-    expect(transport.instance.post).toHaveBeenCalledExactlyOnceWith('/api/v1/external/archive/session', { ticket: 'synthetic-ticket' }, { timeout: 5000 })
-    expect(transport.instance.get).toHaveBeenCalledExactlyOnceWith('/api/v1/external/archive/context', { timeout: 3000 })
+    expect(transport.instance.post).toHaveBeenCalledExactlyOnceWith('/api/v1/external/archive/session', { ticket: 'synthetic-ticket' }, { timeout: 5000, externalSessionRevision: expect.any(Number) })
+    expect(transport.instance.get).toHaveBeenCalledExactlyOnceWith('/api/v1/external/archive/context', { timeout: 3000, externalSessionRevision: expect.any(Number) })
   })
 
   it('查询保留病案组合键和刷新语义，下载仅使用二进制响应', () => {
@@ -108,10 +108,11 @@ describe('外部影像客户端请求契约', () => {
     downloadExternalArchive('000123', '000456')
     expect(transport.instance.get.mock.calls).toEqual([
       ['/api/v1/external/archive/images', {
+        externalSessionRevision: expect.any(Number),
         params: { bah: '000123', sjh: undefined, _: 123456 },
         headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' },
       }],
-      ['/api/v1/external/archive/download', { params: { bah: '000123', sjh: '000456' }, responseType: 'blob' }],
+      ['/api/v1/external/archive/download', { externalSessionRevision: expect.any(Number), params: { bah: '000123', sjh: '000456' }, responseType: 'blob' }],
     ])
   })
 
@@ -124,17 +125,50 @@ describe('外部影像客户端请求契约', () => {
   it('成功 JSON 解包、二进制保留完整响应，明确的会话失效清除状态', async () => {
     setExternalArchiveSession(synthetic)
     expect(externalArchiveSession.value).toEqual(synthetic)
+    getExternalArchiveImages('000123', '000456')
+    const config = transport.instance.get.mock.calls.at(-1)![1]
     const payload = { code: 200, data: synthetic }
-    expect(onResponse({ config: {}, data: payload })).toBe(payload)
-    const blob = { config: { responseType: 'blob' }, data: new Blob(['synthetic']) }
+    expect(onResponse({ config, data: payload })).toBe(payload)
+    const blob = { config: { ...config, responseType: 'blob' }, data: new Blob(['synthetic']) }
     expect(onResponse(blob)).toBe(blob)
-    await expect(onResponse({ config: {}, data: { code: 403, message: 'synthetic denied' } })).rejects.toThrow('synthetic denied')
+    await expect(onResponse({ config, data: { code: 403, message: 'synthetic denied' } })).rejects.toThrow('synthetic denied')
     expect(externalArchiveSession.value).toEqual(synthetic)
-    await expect(onResponse({ config: {}, data: { code: 401, message: 'synthetic expired' } })).rejects.toThrow('synthetic expired')
+    await expect(onResponse({ config, data: { code: 401, message: 'synthetic expired' } })).rejects.toThrow('synthetic expired')
     expect(externalArchiveSession.value).toBeNull()
     setExternalArchiveSession(synthetic)
-    const error = Object.assign(new Error('synthetic expired'), { response: { status: 401 } })
+    getExternalArchiveImages('000123', '000456')
+    const error = Object.assign(new Error('synthetic expired'), { config: transport.instance.get.mock.calls.at(-1)![1], response: { status: 401 } })
     await expect(onFailure(error)).rejects.toBe(error)
     expect(externalArchiveSession.value).toBeNull()
+  })
+  it('迟到的旧会话401不能清除新会话', async () => {
+    setExternalArchiveSession(synthetic)
+    getExternalArchiveImages('000123', '000456')
+    const config = transport.instance.get.mock.calls[0][1]
+    const next = { ...synthetic, externalUserId: 'replacement' }
+    setExternalArchiveSession(next)
+    const error = Object.assign(new Error('expired'), { config, response: { status: 401 } })
+    await expect(onFailure(error)).rejects.toBeDefined()
+    expect(externalArchiveSession.value).toEqual(next)
+  })
+  it('迟到的旧会话成功响应不能交付', async () => {
+    setExternalArchiveSession(synthetic)
+    getExternalArchiveImages('000123', '000456')
+    const config = transport.instance.get.mock.calls[0][1]
+    setExternalArchiveSession({ ...synthetic, externalUserId: 'replacement' })
+    await expect(Promise.resolve().then(() => onResponse({ config, data: { code: 200, data: [] } }))).rejects.toThrow()
+  })
+  it('内存会话到期自动清理，替换会话不受旧定时器影响', () => {
+    vi.useFakeTimers()
+    try {
+      setExternalArchiveSession({ ...synthetic, expiresIn: 1 })
+      vi.advanceTimersByTime(500)
+      setExternalArchiveSession({ ...synthetic, expiresIn: 2 })
+      vi.advanceTimersByTime(500)
+      expect(externalArchiveSession.value).not.toBeNull()
+      vi.advanceTimersByTime(1500)
+      expect(externalArchiveSession.value).toBeNull()
+    }
+    finally { vi.useRealTimers() }
   })
 })

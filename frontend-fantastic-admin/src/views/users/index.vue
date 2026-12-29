@@ -23,9 +23,12 @@ import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
-import { copyText } from '@/utils/copy-text'
+import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { formatDateTime } from '@/utils/display-format'
+import { checkSessionPermission } from '@/utils/permission'
 import { getRawRequestErrorMessage } from '@/utils/request-error-message'
+
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'UsersPage' })
@@ -33,9 +36,20 @@ defineOptions({ name: 'UsersPage' })
 type MetricTone = 'blue' | 'green' | 'danger' | 'violet'
 type StatusTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral'
 
-const { auth } = useAuth()
 const userStore = useUserStore()
-const canManage = computed(() => auth('user:manage'))
+const pageEpoch = userStore.sessionEpoch
+const canManage = computed(() => userStore.sessionEpoch === pageEpoch && userStore.isSessionVerified
+  && checkSessionPermission(userStore.profile?.roleCode, userStore.permissions, 'user:manage'))
+let active = true
+let contextGeneration = 0
+let listGeneration = 0
+let createGeneration = 0
+let resetGeneration = 0
+const ownsContext = () => active && canManage.value && userStore.sharedSessionIsCurrent()
+function captureContext() {
+  const generation = contextGeneration
+  return () => generation === contextGeneration && ownsContext()
+}
 const loading = ref(false)
 const hasLoaded = ref(false)
 const hasMetricSnapshot = ref(false)
@@ -116,14 +130,48 @@ const reopenSaving = ref(false)
 const registrationBusy = computed(() => approveSaving.value || rejectSaving.value || reopenSaving.value)
 
 function openRegistrationDialog(row: CredentialAwareUser, mode: RegistrationDialogMode) {
-  if (registrationBusy.value || registrationVisible.value) return
+  if (!ownsContext() || registrationBusy.value || registrationVisible.value || !users.value.some(item => item === row)) return
   registrationTarget.value = row
   registrationMode.value = mode
   registrationVisible.value = true
 }
 
 function clearRegistrationDialog() {
-  if (!registrationVisible.value) registrationTarget.value = null
+  if (!registrationVisible.value) {
+    registrationTarget.value = null
+    approveForm.roleCode = ''
+  }
+}
+
+function registrationSignature(row: CredentialAwareUser) {
+  return JSON.stringify([row.id, row.username, row.displayName, normalizeStatus(row.status), row.roleCode,
+    row.appliedAt, row.reviewedAt, row.reviewedBy, row.rejectReason, row.contactInfo, row.applyRemark, row.updatedAt])
+}
+
+function currentRegistration(row: CredentialAwareUser, status: string, signature: string) {
+  const latest = users.value.find(item => item.id === row.id)
+  return !!latest && normalizeStatus(latest.status) === status && registrationSignature(latest) === signature
+}
+
+const approvableRoles = computed(() => {
+  return roles.value.filter(role => !!role.code && role.code.toUpperCase() !== 'ADMIN')
+})
+
+function selectedRoleSignature(code: string) {
+  const role = approvableRoles.value.find(item => item.code === code)
+  return role ? JSON.stringify([role.code, role.editVersion, role.permissions, role.name]) : ''
+}
+
+async function refreshReviewConflict() {
+  registrationVisible.value = false
+  clearRegistrationDialog()
+  ElMessage.warning('注册申请或审核角色已变化，请刷新后重新审核')
+  await loadData()
+}
+
+function isReviewConflict(error: unknown) {
+  const failure = error as { response?: { status?: number, data?: { code?: number } }, code?: number | string } | undefined
+  return [404, 409].includes(Number(failure?.response?.status ?? failure?.response?.data?.code ?? failure?.code))
 }
 
 const resetVisible = ref(false)
@@ -135,19 +183,122 @@ const resetForm = reactive({ administratorPassword: '', temporaryPasswordValidHo
 const disableVisible = ref(false)
 const disableSaving = ref(false)
 const disableTarget = ref<CredentialAwareUser | null>(null)
+let editSnapshot = ''
+let disableSnapshot = ''
+
+function accountSignature(row: CredentialAwareUser) {
+  return JSON.stringify([registrationSignature(row), row.passwordVersion, row.mustChangePassword, row.passwordResetAt])
+}
+
+function currentAccount(row: CredentialAwareUser, signature: string) {
+  const latest = users.value.find(item => item.id === row.id)
+  return !!latest && accountSignature(latest) === signature
+}
+
+function editRoleSignature(code: string) {
+  const role = roles.value.find(item => item.code === code)
+  return role ? JSON.stringify([role.code, role.editVersion, role.permissions, role.name]) : ''
+}
+
+async function refreshAccountConflict(operation: 'edit' | 'disable', error?: unknown) {
+  if (operation === 'edit') { editVisible.value = false }
+  else { disableVisible.value = false }
+  const failure = error as { response?: { data?: { meta?: { reasonCode?: string } } }, meta?: { reasonCode?: string } } | undefined
+  const reasonCode = failure?.response?.data?.meta?.reasonCode ?? failure?.meta?.reasonCode
+  ElMessage.warning(reasonCode === 'LAST_ACTIVE_ADMIN_REQUIRED' ? '不能停用或降级最后一个有效管理员' : '账号状态或角色已变化，请刷新后重新确认')
+  await loadData()
+}
+
+watch(editVisible, (visible) => {
+  if (!visible) {
+    editTarget.value = null
+    editSnapshot = ''
+    Object.assign(editForm, { displayName: '', roleCode: '', status: '' })
+  }
+}, { flush: 'sync' })
+watch(disableVisible, (visible) => {
+  if (!visible) {
+    disableTarget.value = null
+    disableSnapshot = ''
+  }
+}, { flush: 'sync' })
 
 const credentialVisible = ref(false)
 const credentialAcknowledged = ref(false)
 const credentialTitle = ref('')
 const credentialResult = ref<UserCredentialResult | null>(null)
+const credentialBusy = computed(() => createSaving.value || resetSaving.value || credentialVisible.value)
+
+function clearCredential() {
+  credentialResult.value = null
+  credentialVisible.value = false
+  credentialTitle.value = ''
+  credentialAcknowledged.value = false
+}
+
+function clearContext() {
+  contextGeneration++
+  listGeneration++
+  users.value = []
+  roles.value = []
+  total.value = 0
+  loadedRowOffset.value = 0
+  page.value = 1
+  hasLoaded.value = false
+  hasMetricSnapshot.value = false
+  loading.value = false
+  dataLoadingAction.value = null
+  Object.assign(filters, { keyword: '', roleCode: '', status: '' })
+  editVisible.value = false
+  editTarget.value = null
+  Object.assign(editForm, { displayName: '', roleCode: '', status: '' })
+  createVisible.value = false
+  Object.assign(createForm, { username: '', displayName: '', roleCode: '', temporaryPasswordValidHours: 24 })
+  resetVisible.value = false
+  resetTarget.value = null
+  resetForm.administratorPassword = ''
+  resetForm.temporaryPasswordValidHours = 24
+  registrationVisible.value = false
+  registrationTarget.value = null
+  approveForm.roleCode = ''
+  disableVisible.value = false
+  disableTarget.value = null
+  clearCredential()
+  for (const busy of [createSaving, resetSaving, editSaving, approveSaving, rejectSaving, reopenSaving, disableSaving]) { busy.value = false }
+}
+
+function handleDenied(error: unknown) {
+  if (!isSessionAccessDenied(error)) return false
+  clearContext()
+  ElMessage.error('访问权限不足，请重新验证后重试')
+  return true
+}
+
+watch(resetVisible, (visible) => {
+  if (!visible) {
+    resetGeneration++
+    resetForm.administratorPassword = ''
+    resetTarget.value = null
+  }
+}, { flush: 'sync' })
+watch(createVisible, (visible) => {
+  if (!visible) {
+    createGeneration++
+    Object.assign(createForm, { username: '', displayName: '', roleCode: '', temporaryPasswordValidHours: 24 })
+  }
+}, { flush: 'sync' })
+watch(credentialVisible, (visible) => { if (!visible) { credentialResult.value = null; credentialTitle.value = ''; credentialAcknowledged.value = false } }, { flush: 'sync' })
+watch(canManage, (allowed) => {
+  if (!allowed) { clearContext() }
+  else if (active) { void loadData() }
+}, { flush: 'sync' })
+watch(() => userStore.token, clearContext, { flush: 'sync' })
+onDeactivated(() => { active = false; clearContext() })
+onActivated(() => { if (!active) { active = true; void loadData() } })
+onBeforeUnmount(() => { active = false; clearContext() })
 
 // Two stable action slots at every width, including fixed narrow-screen columns.
 const userActionColumnWidth = 96
-
-const approvableRoles = computed(() => {
-  const nonAdminRoles = roles.value.filter(role => String(role.code || '').toUpperCase() !== 'ADMIN')
-  return nonAdminRoles.length ? nonAdminRoles : roles.value
-})
 
 const summaryCards = computed(() => [
   {
@@ -207,6 +358,10 @@ watch(resetSaving, (isSaving, _, onCleanup) => {
 })
 
 async function loadData(action?: 'search' | 'reset') {
+  if (!ownsContext()) { clearContext(); return }
+  const owns = captureContext()
+  const generation = ++listGeneration
+  const current = () => owns() && generation === listGeneration
   const requestedPage = page.value
   const requestedSize = size.value
   const showButtonLoading = hasLoaded.value && action !== undefined
@@ -226,6 +381,7 @@ async function loadData(action?: 'search' | 'reset') {
       }),
       apiUser.getRoles(),
     ])
+    if (!current()) { if (generation === listGeneration && !owns()) clearContext(); return }
     users.value = (Array.isArray(usersRes.data?.list) ? usersRes.data.list : []) as CredentialAwareUser[]
     loadedRowOffset.value = (requestedPage - 1) * requestedSize
     total.value = Number(usersRes.data?.total ?? users.value.length)
@@ -233,16 +389,18 @@ async function loadData(action?: 'search' | 'reset') {
     hasMetricSnapshot.value = true
   }
   catch (err: unknown) {
+    if (!current()) { if (generation === listGeneration && !owns()) clearContext(); return }
+    if (handleDenied(err)) { error.value = '访问权限不足，请重新验证后重试'; return }
     hasMetricSnapshot.value = false
     users.value = []
     total.value = 0
     error.value = getRawRequestErrorMessage(err, '用户列表加载失败')
   }
   finally {
-    loading.value = false
-    hasLoaded.value = true
-    if (showButtonLoading && dataLoadingAction.value === action) {
-      dataLoadingAction.value = null
+    if (generation === listGeneration) {
+      loading.value = false
+      hasLoaded.value = true
+      if (showButtonLoading && dataLoadingAction.value === action) dataLoadingAction.value = null
     }
   }
 }
@@ -344,7 +502,7 @@ function userActions(row: CredentialAwareUser): MrrTableAction[] {
 }
 
 function handleUserAction(action: string, row: CredentialAwareUser) {
-  if (!canManage.value || loading.value) return
+  if (!ownsContext() || loading.value) return
   switch (action) {
     case 'approve': openApprove(row); break
     case 'reject': void handleReject(row); break
@@ -368,51 +526,32 @@ function openReopen(row: CredentialAwareUser) {
 }
 
 async function handleReopen() {
+  if (!ownsContext()) return
+  const current = captureContext()
   const row = registrationTarget.value
-  if (!canManage.value || !registrationVisible.value || registrationMode.value !== 'reopen' || !row?.id || registrationBusy.value) return
+  if (!ownsContext() || !registrationVisible.value || registrationMode.value !== 'reopen' || !row?.id || registrationBusy.value) return
+  if (!currentRegistration(row, 'rejected', registrationSignature(row))) { await refreshReviewConflict(); return }
   reopenSaving.value = true
   try {
     await apiUser.reopenRegistration(row.id)
+    if (!current()) return
     registrationVisible.value = false
     ElMessage.success('注册申请已恢复待审核')
     page.value = 1
     await loadData()
   }
   catch (err: unknown) {
+    if (!current()) return
+    if (isReviewConflict(err)) { await refreshReviewConflict(); return }
     ElMessage.error(getRawRequestErrorMessage(err, '恢复申请失败'))
   }
   finally {
-    reopenSaving.value = false
+    if (current()) reopenSaving.value = false
   }
 }
-
-let credentialGeneration = 0
-
-function clearCredentialDialogs() {
-  credentialGeneration++
-  createVisible.value = false
-  resetVisible.value = false
-  resetTarget.value = null
-  resetForm.administratorPassword = ''
-  credentialVisible.value = false
-  credentialResult.value = null
-  credentialAcknowledged.value = false
-  createSaving.value = false
-  resetSaving.value = false
-}
-
-watch([() => userStore.sessionEpoch, canManage], clearCredentialDialogs, { flush: 'sync' })
-onDeactivated(clearCredentialDialogs)
-onBeforeUnmount(clearCredentialDialogs)
-watch(resetVisible, (visible) => {
-  if (!visible) {
-    resetForm.administratorPassword = ''
-    resetTarget.value = null
-  }
-}, { flush: 'sync' })
 
 function openCreate() {
-  if (!canManage.value || createSaving.value || resetSaving.value || credentialVisible.value) return
+  if (!ownsContext() || credentialBusy.value || createVisible.value || resetVisible.value) return
   Object.assign(createForm, {
     username: '',
     displayName: '',
@@ -423,30 +562,42 @@ function openCreate() {
 }
 
 async function handleCreate() {
-  if (!canManage.value || !createVisible.value || createSaving.value) return
-  const generation = credentialGeneration
+  if (!ownsContext() || !createVisible.value || credentialBusy.value) return
+  const owns = captureContext()
+  const generation = createGeneration
+  const current = () => owns() && generation === createGeneration && createVisible.value
+  const payload = {
+    username: createForm.username.trim(),
+    displayName: createForm.displayName.trim() || undefined,
+    roleCode: createForm.roleCode,
+    status: 'active' as const,
+    temporaryPasswordValidHours: createForm.temporaryPasswordValidHours,
+  }
+  const roleSignature = editRoleSignature(payload.roleCode)
   createSaving.value = true
   try {
-    const valid = await createFormRef.value?.validate().catch(() => false)
-    if (!valid || generation !== credentialGeneration || !createVisible.value) return
-    const response = await apiUser.createUser({
-      username: createForm.username.trim(),
-      displayName: createForm.displayName.trim() || undefined,
-      roleCode: createForm.roleCode,
-      status: 'active',
-      temporaryPasswordValidHours: createForm.temporaryPasswordValidHours,
-    })
-    if (generation !== credentialGeneration) return
+    await createFormRef.value?.validate()
+    if (!current() || payload.username !== createForm.username.trim() || payload.displayName !== (createForm.displayName.trim() || undefined)
+      || payload.roleCode !== createForm.roleCode || payload.temporaryPasswordValidHours !== createForm.temporaryPasswordValidHours) {
+      return
+    }
+    if (!roleSignature || editRoleSignature(payload.roleCode) !== roleSignature) {
+      createForm.roleCode = ''
+      ElMessage.warning('角色已变化，请重新选择')
+      return
+    }
+    const response = await apiUser.createUser(payload)
+    if (!current()) { if (!ownsContext()) clearContext(); return }
     createVisible.value = false
     showCredentialResult('账号创建成功', response.data)
     await loadData()
   }
   catch (err: unknown) {
-    if (generation !== credentialGeneration) return
-    ElMessage.error(getRawRequestErrorMessage(err, '创建用户失败'))
+    if (!ownsContext()) { clearContext(); return }
+    if (current() && !handleDenied(err)) ElMessage.error(getRawRequestErrorMessage(err, '创建用户失败'))
   }
   finally {
-    if (generation === credentialGeneration) createSaving.value = false
+    if (owns()) createSaving.value = false
   }
 }
 
@@ -457,24 +608,38 @@ function openApprove(row: CredentialAwareUser) {
 }
 
 async function handleApprove() {
+  if (!ownsContext() || registrationBusy.value) return
+  const current = captureContext()
   const row = registrationTarget.value
-  if (registrationBusy.value || !canManage.value || !registrationVisible.value || registrationMode.value !== 'review' || !row?.id || !isPending(row)) return
-  await approveFormRef.value?.validate()
-  if (registrationBusy.value || !registrationVisible.value || registrationMode.value !== 'review' || registrationTarget.value !== row) return
+  if (!registrationVisible.value || registrationMode.value !== 'review' || !row?.id || !isPending(row)) return
+  const signature = registrationSignature(row)
+  const roleCode = approveForm.roleCode
+  const roleSignature = selectedRoleSignature(roleCode)
+  if (!roleSignature) { ElMessage.warning('请选择有效的非管理员角色'); return }
   approveSaving.value = true
   try {
-    const response = await apiUser.approveRegistration(row.id, { roleCode: approveForm.roleCode })
+    await approveFormRef.value?.validate()
+    if (!current() || !registrationVisible.value || registrationMode.value !== 'review' || registrationTarget.value !== row) return
+    if (approveForm.roleCode !== roleCode) return
+    if (!currentRegistration(row, 'pending', signature) || selectedRoleSignature(roleCode) !== roleSignature) {
+      await refreshReviewConflict()
+      return
+    }
+    const response = await apiUser.approveRegistration(row.id, { roleCode })
+    if (!current()) return
     const index = users.value.findIndex(item => item.id === row.id)
-    if (index !== -1) users.value[index] = { ...users.value[index], ...response.data }
+    if (index !== -1 && currentRegistration(row, 'pending', signature)) users.value[index] = { ...users.value[index], ...response.data }
     registrationVisible.value = false
     ElMessage.success('注册申请已通过，用户现在可以登录')
     await loadData()
   }
   catch (err: unknown) {
+    if (!current()) return
+    if (isReviewConflict(err)) { await refreshReviewConflict(); return }
     ElMessage.error(getRawRequestErrorMessage(err, '审核通过操作失败'))
   }
   finally {
-    approveSaving.value = false
+    if (current()) approveSaving.value = false
   }
 }
 
@@ -486,7 +651,11 @@ function rejectFromReview() {
 }
 
 async function handleReject(row: CredentialAwareUser) {
-  if (!row.id || !isPending(row) || approveSaving.value || rejectSaving.value || !canManage.value) return
+  if (!ownsContext()) return
+  const current = captureContext()
+  if (!row.id || !isPending(row) || registrationBusy.value || !ownsContext()) return
+  const signature = registrationSignature(row)
+  if (!currentRegistration(row, 'pending', signature)) { await refreshReviewConflict(); return }
   rejectSaving.value = true
   try {
     const { value } = await actionDialog.prompt(
@@ -502,29 +671,38 @@ async function handleReject(row: CredentialAwareUser) {
         inputValidator: value => Boolean(value?.trim()) || '拒绝原因不能为空',
       },
     )
-    const response = await apiUser.rejectRegistration(row.id, { rejectReason: value.trim() })
+    if (!current()) return
+    if (!currentRegistration(row, 'pending', signature)) { await refreshReviewConflict(); return }
+    const reason = value.trim()
+    if (!reason) return
+    const response = await apiUser.rejectRegistration(row.id, { rejectReason: reason })
+    if (!current()) return
     const index = users.value.findIndex(item => item.id === row.id)
-    if (index !== -1) users.value[index] = { ...users.value[index], ...response.data }
+    if (index !== -1 && currentRegistration(row, 'pending', signature)) users.value[index] = { ...users.value[index], ...response.data }
     registrationVisible.value = false
     ElMessage.success('注册申请已拒绝')
     await loadData()
   }
   catch (err: unknown) {
+    if (!current()) return
     if (err instanceof ActionDialogCancelled) return
+    if (isReviewConflict(err)) { await refreshReviewConflict(); return }
     ElMessage.error(getRawRequestErrorMessage(err, '拒绝操作失败'))
   }
   finally {
-    rejectSaving.value = false
+    if (current()) rejectSaving.value = false
   }
 }
 
 function openEdit(row: CredentialAwareUser) {
+  if (!ownsContext() || editSaving.value || editVisible.value || disableVisible.value || disableSaving.value || !row.id || !users.value.includes(row)) return
   const status = normalizeStatus(row.status)
   if (!['active', 'disabled'].includes(status)) {
     ElMessage.warning('待审核或已拒绝账号不能通过编辑直接启用')
     return
   }
   editTarget.value = row
+  editSnapshot = accountSignature(row)
   editForm.displayName = row.displayName ?? ''
   editForm.roleCode = row.roleCode ?? ''
   editForm.status = status
@@ -532,34 +710,59 @@ function openEdit(row: CredentialAwareUser) {
 }
 
 async function handleSaveEdit() {
-  await editFormRef.value?.validate()
-  if (!editTarget.value?.id) return
-  if (isSelf(editTarget.value.id) && normalizeStatus(editForm.status) === 'disabled') {
-    ElMessage.warning('不能禁用当前登录账号')
+  if (!ownsContext() || editSaving.value || disableSaving.value || disableVisible.value || !editVisible.value) return
+  const current = captureContext()
+  const target = editTarget.value
+  if (!target?.id) return
+  const signature = editSnapshot
+  const payload = {
+    displayName: editForm.displayName?.trim() || undefined,
+    roleCode: editForm.roleCode,
+    status: editForm.status,
+  }
+  const roleSignature = editRoleSignature(payload.roleCode)
+  if (!roleSignature || !['active', 'disabled'].includes(normalizeStatus(payload.status))) {
+    ElMessage.warning('请选择有效的角色及账号状态')
     return
   }
   editSaving.value = true
   try {
-    const res = await apiUser.updateUser(editTarget.value.id, {
-      displayName: editForm.displayName?.trim() || undefined,
-      roleCode: editForm.roleCode,
-      status: editForm.status,
-    })
-    const index = users.value.findIndex(item => item.id === editTarget.value!.id)
-    if (index !== -1) users.value[index] = { ...users.value[index], ...res.data }
-    editVisible.value = false
-    ElMessage.success('用户信息已更新')
+    await editFormRef.value?.validate()
+    if (!current() || !editVisible.value || editTarget.value !== target) return
+    if (payload.displayName !== (editForm.displayName?.trim() || undefined) || payload.roleCode !== editForm.roleCode || payload.status !== editForm.status) return
+    if (!currentAccount(target, signature) || editRoleSignature(payload.roleCode) !== roleSignature) {
+      await refreshAccountConflict('edit')
+      return
+    }
+    if (isSelf(target.id) && normalizeStatus(payload.status) === 'disabled') {
+      ElMessage.warning('不能禁用当前登录账号')
+      return
+    }
+    const res = await apiUser.updateUser(target.id, payload)
+    if (!current()) return
+    const index = users.value.findIndex(item => item.id === target.id)
+    if (index !== -1 && currentAccount(target, signature)) {
+      users.value[index] = { ...users.value[index], ...res.data }
+      editVisible.value = false
+      ElMessage.success('用户信息已更新')
+    }
+    else {
+      editVisible.value = false
+      await loadData()
+    }
   }
   catch (err: unknown) {
+    if (!current()) return
+    if (isReviewConflict(err)) { await refreshAccountConflict('edit', err); return }
     ElMessage.error(getRawRequestErrorMessage(err, '更新失败'))
   }
   finally {
-    editSaving.value = false
+    if (current()) editSaving.value = false
   }
 }
 
 function openReset(row: CredentialAwareUser) {
-  if (!canManage.value || createSaving.value || resetSaving.value || credentialVisible.value || !isActive(row) || isSelf(row.id)) return
+  if (!ownsContext() || credentialBusy.value || resetVisible.value || createVisible.value || !row.id || isSelf(row.id) || !isActive(row)) return
   resetTarget.value = row
   resetForm.administratorPassword = ''
   resetForm.temporaryPasswordValidHours = 24
@@ -567,32 +770,52 @@ function openReset(row: CredentialAwareUser) {
 }
 
 async function handleResetPassword() {
-  const id = resetTarget.value?.id
-  if (!id || isSelf(id)) return
-  if (!canManage.value || !resetVisible.value || resetSaving.value) return
-  const generation = credentialGeneration
+  const row = resetTarget.value
+  if (!ownsContext() || !resetVisible.value || credentialBusy.value || !row?.id || isSelf(row.id) || !isActive(row)) return
+  const owns = captureContext()
+  const generation = resetGeneration
+  const signature = accountSignature(row)
+  const sameTarget = () => !isSelf(row.id) && isActive(row) && currentAccount(row, signature)
+  let formChanged = false
+  const stopValidationWatch = watch(resetForm, () => { formChanged = true }, { flush: 'sync' })
+  const current = () => owns() && generation === resetGeneration && resetVisible.value && resetTarget.value === row
   resetSaving.value = true
   try {
-    const valid = await resetFormRef.value?.validate().catch(() => false)
-    if (!valid || generation !== credentialGeneration || !resetVisible.value) return
-    const response = await apiUser.resetUserPassword(id, { ...resetForm })
-    if (generation !== credentialGeneration) return
+    await resetFormRef.value?.validate()
+    stopValidationWatch()
+    if (!current()) return
+    if (!sameTarget()) {
+      resetVisible.value = false
+      ElMessage.warning('账号状态已变化，请重新核对')
+      return
+    }
+    if (formChanged || !resetForm.administratorPassword) return
+    const payload = { ...resetForm }
+    resetForm.administratorPassword = ''
+    const response = await apiUser.resetUserPassword(row.id, payload)
+    if (!current()) { if (!ownsContext()) clearContext(); return }
     resetVisible.value = false
+    if (!sameTarget()) {
+      ElMessage.warning('密码已重置，账号状态已变化，请重新核对')
+      await loadData()
+      return
+    }
     showCredentialResult('密码重置成功', response.data)
     await loadData()
   }
   catch (err: unknown) {
-    if (generation !== credentialGeneration) return
-    resetForm.administratorPassword = ''
-    ElMessage.error(getRawRequestErrorMessage(err, '密码重置失败'))
+    if (!ownsContext()) { clearContext(); return }
+    if (current() && !handleDenied(err)) ElMessage.error(getRawRequestErrorMessage(err, '密码重置失败'))
   }
   finally {
-    if (generation === credentialGeneration) resetSaving.value = false
+    stopValidationWatch()
+    if (owns()) resetSaving.value = false
   }
 }
 
 function showCredentialResult(title: string, result?: UserCredentialResult) {
-  if (!result) {
+  if (!ownsContext()) { clearCredential(); return }
+  if (!result?.temporaryPassword || !result.user) {
     ElMessage.error('服务端未返回临时凭据')
     return
   }
@@ -602,16 +825,23 @@ function showCredentialResult(title: string, result?: UserCredentialResult) {
   credentialVisible.value = true
 }
 
+async function copyText(value: string, successMessage: string) {
+  if (!ownsContext()) { clearContext(); return }
+  if (!credentialVisible.value || !credentialResult.value || !value) return
+  await copyToClipboard(value, { success: successMessage })
+}
+
 function copyCredentialSummary() {
+  if (!ownsContext()) { clearContext(); return }
   const result = credentialResult.value
-  if (!result) return
+  if (!credentialVisible.value || !result) return
   const text = [
     `用户名：${result.user.username}`,
     `临时密码：${result.temporaryPassword}`,
     `有效期至：${formatDateTime(result.temporaryPasswordExpiresAt)}`,
     '首次登录后必须修改密码。',
   ].join('\n')
-  void copyText(text, { success: '账号信息已复制' })
+  void copyText(text, '账号信息已复制')
 }
 
 function closeCredentialResult() {
@@ -619,32 +849,53 @@ function closeCredentialResult() {
     ElMessage.warning('请确认已经安全保存或交付临时密码')
     return
   }
-  credentialVisible.value = false
-  credentialResult.value = null
+  clearCredential()
 }
 
 function openDisable(row: CredentialAwareUser) {
-  if (disableVisible.value || disableSaving.value || !row.id || isSelf(row.id) || !isActive(row)) return
+  if (!ownsContext() || disableVisible.value || disableSaving.value || editVisible.value || editSaving.value || !row.id || isSelf(row.id) || !isActive(row) || !users.value.includes(row)) return
   disableTarget.value = row
+  disableSnapshot = accountSignature(row)
   disableVisible.value = true
 }
 
 async function handleDisable() {
+  if (!ownsContext() || editSaving.value || editVisible.value) return
+  const current = captureContext()
   const row = disableTarget.value
   if (!disableVisible.value || disableSaving.value || !row?.id) return
+  const signature = disableSnapshot
+  if (isSelf(row.id)) {
+    disableVisible.value = false
+    ElMessage.warning('不能禁用当前登录账号')
+    return
+  }
   disableSaving.value = true
   try {
+    if (!isActive(row) || !currentAccount(row, signature)) {
+      await refreshAccountConflict('disable')
+      return
+    }
     await apiUser.disableUser(row.id)
+    if (!current()) return
     const index = users.value.findIndex(item => item.id === row.id)
-    if (index !== -1) users.value[index] = { ...users.value[index], status: 'disabled' }
-    disableVisible.value = false
-    ElMessage.success('已禁用用户')
+    if (index !== -1 && currentAccount(row, signature)) {
+      users.value[index] = { ...users.value[index], status: 'disabled' }
+      disableVisible.value = false
+      ElMessage.success('已禁用用户')
+    }
+    else {
+      disableVisible.value = false
+      await loadData()
+    }
   }
   catch (err: unknown) {
+    if (!current()) return
+    if (isReviewConflict(err)) { await refreshAccountConflict('disable', err); return }
     ElMessage.error(getRawRequestErrorMessage(err, '禁用操作失败'))
   }
   finally {
-    disableSaving.value = false
+    if (current()) disableSaving.value = false
   }
 }
 
@@ -847,8 +1098,8 @@ onMounted(loadData)
       <template #footer><el-button :disabled="createSaving" @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createSaving" @click="handleCreate">创建用户</el-button></template>
     </MrrDialog>
 
-    <MrrDialog v-model="editVisible" title="编辑用户" width="480px" :close-on-click-overlay="false">
-      <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-position="top" class="dialog-form mrr-edit-form mrr-edit-form--paired">
+    <MrrDialog v-model="editVisible" :closable="!editSaving" :close-on-press-escape="!editSaving" title="编辑用户" width="480px" :close-on-click-overlay="false">
+      <el-form ref="editFormRef" :model="editForm" :rules="editRules" :disabled="editSaving" label-position="top" class="dialog-form mrr-edit-form mrr-edit-form--paired">
         <h3 class="mrr-edit-form__section">账号信息</h3>
         <el-form-item label="用户名"><div class="readonly-field"><span>{{ editTarget?.username }}</span></div></el-form-item>
         <el-form-item label="显示名称"><el-input v-model="editForm.displayName" /></el-form-item>
@@ -856,7 +1107,7 @@ onMounted(loadData)
         <el-form-item label="角色" prop="roleCode"><el-select v-model="editForm.roleCode" class="full-width"><el-option v-for="role in roles" :key="role.code" :label="role.name || role.code" :value="role.code!" /></el-select></el-form-item>
         <el-form-item label="状态" prop="status"><el-select v-model="editForm.status" class="full-width"><el-option v-for="option in editableStatusOptions" :key="option.value" v-bind="option" /></el-select></el-form-item>
       </el-form>
-      <template #footer><el-button @click="editVisible = false">取消</el-button><el-button type="primary" :loading="editSaving" @click="handleSaveEdit">保存修改</el-button></template>
+      <template #footer><el-button :disabled="editSaving" @click="editVisible = false">取消</el-button><el-button type="primary" :loading="editSaving" @click="handleSaveEdit">保存修改</el-button></template>
     </MrrDialog>
 
     <MrrDialog v-model="resetVisible" :closable="!resetSaving" :close-on-press-escape="!resetSaving" title="重置用户密码" width="500px" :close-on-click-overlay="false">
@@ -875,7 +1126,6 @@ onMounted(loadData)
       :close-on-click-overlay="!disableSaving"
       :close-on-press-escape="!disableSaving"
       :closable="!disableSaving"
-      @closed="disableTarget = null"
     >
       <el-alert
         v-if="disableTarget"
@@ -897,7 +1147,7 @@ onMounted(loadData)
         <div><span>临时密码</span><code>{{ credentialResult?.temporaryPassword }}</code></div>
         <div><span>有效期至</span><strong>{{ formatDateTime(credentialResult?.temporaryPasswordExpiresAt) }}</strong></div>
       </div>
-      <div class="credential-actions"><el-button @click="copyCredentialSummary">复制账号信息</el-button><el-button type="primary" @click="copyText(credentialResult?.temporaryPassword || '', { success: '临时密码已复制' })">复制临时密码</el-button></div>
+      <div class="credential-actions"><el-button @click="copyCredentialSummary">复制账号信息</el-button><el-button type="primary" @click="copyText(credentialResult?.temporaryPassword || '', '临时密码已复制')">复制临时密码</el-button></div>
       <el-checkbox v-model="credentialAcknowledged" class="acknowledge">我已通过安全方式保存或交付临时密码</el-checkbox>
       <template #footer><el-button type="primary" :disabled="!credentialAcknowledged" @click="closeCredentialResult">完成</el-button></template>
     </MrrDialog>

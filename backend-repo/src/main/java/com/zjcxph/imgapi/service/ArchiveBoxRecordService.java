@@ -1,7 +1,9 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.dto.req.ArchiveBoxLookupRequest;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
+import com.zjcxph.imgapi.dto.resp.ArchiveBoxLookupRow;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
@@ -35,6 +37,8 @@ public interface ArchiveBoxRecordService {
     );
 
     long countPage(String keyword, String bah, String sjh, String boxNo, String status);
+
+    List<ArchiveBoxLookupRow> lookupBatch(ArchiveBoxLookupRequest request);
 
     List<ArchiveBoxRecord> findByRecordCode(String code);
 

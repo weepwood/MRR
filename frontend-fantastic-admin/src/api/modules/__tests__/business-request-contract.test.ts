@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as exports from '../archive-export'
+import * as manifest from '../archive-manifest'
 import { getBrowseRows, getBrowseSchema, getBrowseTables } from '../database-browse'
 import * as image from '../image'
 import * as ocr from '../ocr'
@@ -7,6 +8,9 @@ import * as quality from '../quality-case-review'
 import * as search from '../search'
 import { deleteSetting, getSetting, setSetting } from '../settings'
 import user from '../user'
+
+const origin = { authOriginToken: 'synthetic-session', authOriginEpoch: 1, authSessionToken: 'synthetic-session' }
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic-session', sessionEpoch: 1 }) }))
 
 const http = vi.hoisted(() => ({
   getRequest: vi.fn(),
@@ -63,22 +67,22 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     user.getRoles()
     user.updateRole('READER', { name: '测试角色', expectedVersion: '0'.repeat(64) })
     expect(http.getRequest.mock.calls).toEqual([
-      ['/api/v1/auth/users', { params: { page: 1, size: 20, keyword: undefined, roleCode: undefined, status: undefined } }],
-      ['/api/v1/auth/users', { params: { page: 3, size: 50, keyword: 'synthetic', roleCode: 'READER', status: 'pending' } }],
-      ['/api/v1/auth/roles'],
+      ['/api/v1/auth/users', { ...origin, params: { page: 1, size: 20, keyword: undefined, roleCode: undefined, status: undefined } }],
+      ['/api/v1/auth/users', { ...origin, params: { page: 3, size: 50, keyword: 'synthetic', roleCode: 'READER', status: 'pending' } }],
+      ['/api/v1/auth/roles', origin],
     ])
     expect(http.postRequest.mock.calls).toEqual([
-      ['/api/v1/auth/users', create],
-      ['/api/v1/auth/users/7/registration/approve', { roleCode: 'READER' }],
-      ['/api/v1/auth/users/8/registration/reject', { rejectReason: '测试' }],
-      ['/api/v1/auth/users/8/registration/reopen', {}],
-      ['/api/v1/auth/users/9/password/reset', reset],
+      ['/api/v1/auth/users', create, origin],
+      ['/api/v1/auth/users/7/registration/approve', { roleCode: 'READER' }, origin],
+      ['/api/v1/auth/users/8/registration/reject', { rejectReason: '测试' }, origin],
+      ['/api/v1/auth/users/8/registration/reopen', {}, origin],
+      ['/api/v1/auth/users/9/password/reset', reset, origin],
     ])
     expect(http.putRequest.mock.calls).toEqual([
-      ['/api/v1/auth/users/9', update],
-      ['/api/v1/auth/roles/READER', { name: '测试角色', expectedVersion: '0'.repeat(64) }],
+      ['/api/v1/auth/users/9', update, origin],
+      ['/api/v1/auth/roles/READER', { name: '测试角色', expectedVersion: '0'.repeat(64) }, origin],
     ])
-    expect(http.deleteRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/auth/users/10')
+    expect(http.deleteRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/auth/users/10', origin)
   })
 
   it('影像查询保留组合键、显式调用方优先级和刷新语义', () => {
@@ -125,6 +129,17 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     expect(http.putRequest).toHaveBeenCalledExactlyOnceWith('/api/v1/img/updateImageType/9', { btype: 3 })
   })
 
+  it('校验任务的开始、恢复和取消均绑定调用时账号，写操作不重试', () => {
+    manifest.startManifest(4)
+    manifest.resumeManifest(4, 2)
+    manifest.cancelManifest(2)
+    expect(http.postRequest.mock.calls).toEqual([
+      ['/api/v1/operations/archive-manifests', undefined, { ...origin, params: { archiveId: 4 }, retry: false }],
+      ['/api/v1/operations/archive-manifests/2/resume', undefined, { ...origin, params: { archiveId: 4 }, retry: false }],
+      ['/api/v1/operations/archive-manifests/2/cancel', undefined, { ...origin, retry: false }],
+    ])
+  })
+
   it('导出规划区分完整病案与精确选中影像，任务 ID 正确编码', () => {
     exports.getArchiveZipExportPlan('000123', '')
     exports.getArchivePdfExportPlan('000123', '000456', 2)
@@ -134,15 +149,15 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     exports.getArchiveExportJob('synthetic/id')
     exports.cancelArchiveExportJob('synthetic/id')
     expect(http.getRequest.mock.calls).toEqual([
-      ['/api/v1/archive-exports/plan/zip', { params: { bah: '000123', sjh: undefined } }],
-      ['/api/v1/archive-exports/plan/pdf', { params: { bah: '000123', sjh: '000456', selectedCount: 2 } }],
-      ['/api/v1/archive-exports/jobs', { params: { format: 'PDF', limit: 5 } }],
-      ['/api/v1/archive-exports/jobs/synthetic%2Fid', { retry: true, maxRetryCount: 2, skipGlobalError: true }],
+      ['/api/v1/archive-exports/plan/zip', { ...origin, params: { bah: '000123', sjh: undefined } }],
+      ['/api/v1/archive-exports/plan/pdf', { ...origin, params: { bah: '000123', sjh: '000456', selectedCount: 2 } }],
+      ['/api/v1/archive-exports/jobs', { ...origin, params: { format: 'PDF', limit: 5 } }],
+      ['/api/v1/archive-exports/jobs/synthetic%2Fid', { ...origin, retry: true, maxRetryCount: 2, skipGlobalError: true }],
     ])
     expect(http.postRequest.mock.calls).toEqual([
-      ['/api/v1/archive-exports/plan/pdf/selection', { ids: ['1', '002'] }],
-      ['/api/v1/archive-exports/jobs', { format: 'PDF', ids: ['1', '002'], idempotencyKey: 'synthetic-job' }],
-      ['/api/v1/archive-exports/jobs/synthetic%2Fid/cancel'],
+      ['/api/v1/archive-exports/plan/pdf/selection', { ids: ['1', '002'] }, origin],
+      ['/api/v1/archive-exports/jobs', { format: 'PDF', ids: ['1', '002'], idempotencyKey: 'synthetic-job' }, origin],
+      ['/api/v1/archive-exports/jobs/synthetic%2Fid/cancel', undefined, origin],
     ])
   })
 

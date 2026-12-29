@@ -7,9 +7,13 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [上架号定位与同身份证历史调阅](docs/backend/archive-history-by-shelf.md) | 本地验证。现场核查住院关联覆盖率、占位证件、完整历史授权、只读工具栏和 HIS 容器退出联动。HIS 客户端历史权限默认关闭，未核实前不得放行。 |
+| P1 | [统计明细批量查询](docs/engineering/statistics-detail-batch.md) | 验收 Excel 原值和两列配对、同一病案号多条登记与筛选导出。错配、越权或导出范围不符时停用。 |
+| P1 | [批量查档与取档清单](docs/engineering/archive-box-batch-lookup.md) | 本地核对编号、待核对项及输出前复查。现场验收 Excel 粘贴、实物取档及打印机出纸，编号或位置不符时停止使用。 |
+| P1 | [影像操作权限提示与装箱明细返回](docs/engineering/archive-action-access-and-box-return.md) | 核对院内常用角色下的按钮位置、打印可用性及查箱后返回。权限状态不符或换账号残留筛选时停止交付。 |
 | P1 | [Windows 单文件管理器](deploy/windows-manager/README.md) · [决策草案](docs/adr/0013-windows-manager.md) | 0.15.0 已在本地整合四栏导航、数据库健康、恢复候选时间和隔离回放。[恢复验证及回退](deploy/windows-manager/DESIGN.md)待独立复核与隔离 Windows Server 2022 实测，不允许写回正式库。0.14.0 支持本机现有数据库检查与专用权限授权、PG16 离线新建、本机物理备份和 WAL 接收。保留异机压缩物理全量、持续 WAL、按恢复链轮换及统一侧栏。支持本机每日或按周备份、按份数滚动保留、独立时效规则、异机提醒与客户端访问检查。整合运行、配置、备份和安装与升级，支持全新安装与已安装实例端口变更、受限备份及恢复访问前还原。统一 Wails + Vue 3 界面，移除独立 Win32 窗口。Windows 本机管理支持空库首装、配置编辑、服务控制及升级，内置 WebView2 x64 安装程序，启动前检测，缺失或不兼容时离线补装。支持首装预检、运行巡检、数据库只读验证、脱敏报告、配置差异和受限备份恢复。增加单项恢复、首装中断定位、任务核对与人工排空例外、本机备份、外部归档登记及临时独立实例恢复演练。配置表逐项说明、跨组草稿、已保存目标只读复核、人工验收和管理员本机持久记录已接入。待重启、未验收或验收文件异常时阻止升级。升级核对摘要、迁移范围，保存阶段记录，验收后手动开放入口。新增管理员手动启用的双任务关窗值守、已解锁管理员提醒、认领与换班复查、按目标授权的依赖巡检、容量和备份时效。Mac 演练支持真实 ZIP 校验和手动保存演练报告。完整发布流程构建 EXE，回读 ZIP 并在 Windows 上自检。待实际 CI、隔离 Windows 服务与恢复验证，院内验收归 #350。 |
 | P1 | [登记一致性与大档案阅片](docs/engineering/consistency-viewer-followup.md) | 已用隔离库、Chromium 和嵌入式应用核对登记、2,000 张阅片、打印与设置。千张全景已验证卡片虚拟化、逐屏、快速往返和连续换档，另抽查一万张。逐屏模拟 P95 下降，键盘和滚轮慢页、返回首页重取及内存仍需在低配实机复核。现场另查并发锁等待、无 Web Locks 的终端及实际出纸。出现错档、重复送印或旧设置覆盖时暂停相关操作。 |
-| P1 | [设置、阅片和数据交换复核](docs/engineering/workflow-review-after-settings.md) | 本地静态审查与修复，尚未运行测试。优先补验缺列整批退回、跨档选页、预设冲突和导出失效。 |
+| P1 | [设置、阅片和数据交换复核](docs/engineering/workflow-review-after-settings.md) | [已补验](docs/engineering/mrr-project-review-20261230.md)四类 CSV 缺列整批退回、选页与换档、打印预设竞争和导出恢复。保留旧终端与真实打印验收。 |
 | P1 | [系统设置第二阶段](docs/engineering/settings-phase-two.md) | 核对全院阅片与打印模板、已有个人覆盖、真实打印机方向和边距。 |
 | P1 | [系统设置第一阶段](docs/engineering/settings-phase-one.md) | 核对旧客户端、第三方设置写入方和院内代理的 DELETE 请求体。前后端一起升级，确认后刷新旧页面。 |
 | P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 两项前端任务的三组盲测各通过 36 项。扩大精简范围时先复核领域规则和业务断言，保留打印调度覆盖。 |
@@ -37,6 +41,10 @@
 [实验候选及发布阻塞](docs/backend/governance-stage-freeze-batch13.md) 是既有边界。自定义审计存储、双阶段分组、快照优化、条件OSS、外部严格候选保持默认关闭；不删除密文/账本/钥匙，不自动删除孤儿对象。无新生产证据不重复性能基准，不增加新框架、消息中间件或部署组件。
 
 ## 最近交付
+
+- **2026-12-30 · P1 · [病案归属与三表一致性复核](docs/backend/archive-consistency-20261230.md)**　扫描和装箱核对改号前后主档，三类导入拒绝已有编号冲突，待核实样本不显示箱号。已提供分表只读核对工具和现场清单。医院确认差异、权威来源及恢复证据前，归属切换与回填继续冻结。
+- **2026-12-30 · P1 · [当前版本、外调错档与跨账号操作复核](docs/engineering/mrr-project-review-20261230.md)**　指定住院记录不匹配时停止调阅，装箱与统计补齐会话和响应保护。已补验 CSV 缺列、打印预设与按时间恢复。病案归属和医院现场验收仍待确认。
+- **2026-12-30 · P1 · [患者导出、会话与开发镜像检查](docs/engineering/mrr-audit-integration-20261230.md)**　按现版差异整合两份旧审计提交，补齐患者 CSV 请求体筛选、账号变更与影像导出校验。本地回归通过，Linux 镜像和现场验收待验证。
 
 - **2026-12-29 · P3 · [项目审查与文档核对](docs/engineering/project-documentation-review-20261229.md)**　基于 `da27518c` 修订菜单、查档与输出、导入、运维和版本记录。增加两份发布摘要的版本检查。双站构建和本地回归范围见审查记录。仅本地，现场事项沿用 #350。
 - **2026-12-29 · 已发布**　[#958](https://github.com/weepwood/MRR/pull/958) 合入 `da27518c`，发布 [v1.2.18](release-notes/1.2.18.md)。[三轮 Linux Chromium 报告](docs/engineering/ci-tiered-verification.md#标签页右键菜单首轮重试)均未出现重试。Windows 自动恢复演练通过，院内验收仍归 #350。

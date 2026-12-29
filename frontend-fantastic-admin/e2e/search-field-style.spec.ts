@@ -57,7 +57,7 @@ for (const [path, name] of [
   ['/logs', '关键字'],
   ['/audit-images', '关键字'],
 ]) {
-  test(`${path} 空框提示完整，输入和清除不改变筛选布局`, async ({ page }) => {
+  test(`${path} 空框可辨认，输入和清除不改变筛选布局`, async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
         app: { enableMotion: false },
@@ -69,7 +69,14 @@ for (const [path, name] of [
     const box = page.locator('.el-input').filter({ has: input })
     const bar = page.locator('.mrr-filter-bar').filter({ has: input })
     await expect(input).toBeEnabled()
-    await expect(input).toHaveAttribute('placeholder', /\S/)
+    const checkEmptyField = async (width: number) => {
+      if (path === '/archive-boxes') {
+        await expect(input).toHaveJSProperty('placeholder', '')
+        await expect(box.locator('.el-input__prefix [class~="i-lucide:search"]')).toBeVisible()
+        return
+      }
+      await expectInputHints(input, width)
+    }
     if (path === '/patients' || path === '/data-exchange?dataset=patients') {
       await expect(input).toHaveAttribute('placeholder', /病案号.+姓名.+证件号.+科室.+病区.+床位/)
     }
@@ -78,7 +85,7 @@ for (const [path, name] of [
       await page.setViewportSize({ width, height: 900 })
       await expect(page.locator('body')).toHaveAttribute('data-mode', width < 1024 ? 'mobile' : 'pc')
       await settleGeometry(bar)
-      await expectInputHints(input, width)
+      await checkEmptyField(width)
       if (path === '/logs' || path === '/audit-images') {
         await expect(input).toHaveAttribute('placeholder', /request-id:/)
         const user = bar.locator('.mrr-user-search-select .el-select__placeholder')
@@ -108,6 +115,6 @@ for (const [path, name] of [
     await expect(input).toHaveValue('')
     await expect(input).toBeFocused()
     expect(await position()).toEqual(before)
-    await expectInputHints(input, 320)
+    await checkEmptyField(320)
   })
 }

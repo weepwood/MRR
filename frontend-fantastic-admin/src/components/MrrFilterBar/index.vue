@@ -8,6 +8,8 @@ defineOptions({ name: 'MrrFilterBar' })
 
 const props = withDefaults(defineProps<{
   compact?: boolean
+  /** 仅密集的行内筛选栏指定，按可用宽度收紧间距，进入手机分栏后恢复。 */
+  tightBelow?: number
   embedded?: boolean
   focusRing?: boolean
   /**
@@ -26,6 +28,7 @@ const props = withDefaults(defineProps<{
   draftChanged?: boolean
 }>(), {
   compact: false,
+  tightBelow: 0,
   embedded: false,
   focusRing: true,
   labelled: false,
@@ -37,6 +40,7 @@ const slots = useSlots()
 const root = ref<HTMLElement>()
 const rootWidth = useLayoutWidth(root)
 const narrow = computed(() => rootWidth.value > 0 && rootWidth.value < 560)
+const tight = computed(() => rootWidth.value > 0 && !narrow.value && rootWidth.value < props.tightBelow)
 const tiny = computed(() => rootWidth.value > 0 && rootWidth.value < 280)
 const fields = ref<HTMLElement>()
 const fieldsWidth = useLayoutWidth(computed(() => props.layout === 'grid' ? fields.value : undefined))
@@ -166,14 +170,29 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 </script>
 
 <template>
-  <div ref="root" class="mrr-filter-bar" :class="{ 'mrr-filter-bar--narrow': narrow, 'mrr-filter-bar--tiny': tiny, 'mrr-filter-bar--compact': props.compact, 'mrr-filter-bar--embedded': props.embedded, 'mrr-filter-bar--focus-ring': props.focusRing, 'mrr-filter-bar--labelled': props.labelled, 'mrr-filter-bar--grid': props.layout === 'grid', 'mrr-filter-bar--has-summary': showSummary || props.draftChanged }">
+  <div
+    ref="root"
+    class="mrr-filter-bar"
+    :class="{
+      'mrr-filter-bar--narrow': narrow,
+      'mrr-filter-bar--tiny': tiny,
+      'mrr-filter-bar--adaptive': props.tightBelow > 0,
+      'mrr-filter-bar--tight': tight,
+      'mrr-filter-bar--compact': props.compact,
+      'mrr-filter-bar--embedded': props.embedded,
+      'mrr-filter-bar--focus-ring': props.focusRing,
+      'mrr-filter-bar--labelled': props.labelled,
+      'mrr-filter-bar--grid': props.layout === 'grid',
+      'mrr-filter-bar--has-summary': showSummary || props.draftChanged,
+    }"
+  >
     <div class="mrr-filter-bar__row">
       <div ref="fields" class="mrr-filter-bar__fields" :data-grid-columns="columns">
         <slot />
       </div>
       <div v-if="slots.actions || slots.advanced || slots.business" class="mrr-filter-bar__commands">
         <div v-if="slots.actions || slots.advanced" class="mrr-filter-bar__actions">
-          <slot name="actions" />
+          <slot name="actions" :width="rootWidth" />
           <el-button v-if="slots.advanced" class="mrr-filter-bar__disclosure" native-type="button" :aria-controls="advancedId" :aria-expanded="advancedExpanded" @click="toggleAdvanced">
             高级筛选<span v-if="props.advancedCount > 0">（已填写 {{ props.advancedCount }} 项）</span>
             <FaIcon :name="advancedExpanded ? 'i-lucide:chevron-up' : 'i-lucide:chevron-down'" aria-hidden="true" />
@@ -495,6 +514,40 @@ const showSummary = computed(() => Boolean(slots.advanced) && props.appliedAdvan
 
 .mrr-filter-bar__business {
   margin-inline-start: auto;
+}
+
+/* 按页面指定的临界宽度切换密度，其他页面保留默认规格。 */
+.mrr-filter-bar--adaptive .mrr-filter-bar__commands {
+  --mrr-button-padding-x: var(--mrr-space-2);
+}
+
+.mrr-filter-bar--adaptive:not(.mrr-filter-bar--narrow) .mrr-filter-bar__fields {
+  --mrr-field-padding-x: var(--mrr-field-icon-gap);
+}
+
+.mrr-filter-bar--adaptive:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-field--keyword) {
+  max-width: 192px;
+}
+
+/* 仅缩小主行留白。保留图标、文字和控件高度，放不下时命令仍整组换行。 */
+.mrr-filter-bar--tight .mrr-filter-bar__row,
+.mrr-filter-bar--tight .mrr-filter-bar__commands,
+.mrr-filter-bar--tight .mrr-filter-bar__actions,
+.mrr-filter-bar--tight .mrr-filter-bar__business {
+  column-gap: var(--mrr-space-1);
+}
+
+.mrr-filter-bar--adaptive.mrr-filter-bar--tight .mrr-filter-bar__fields {
+  --mrr-field-padding-x: var(--mrr-space-1);
+}
+
+.mrr-filter-bar--tight .mrr-filter-bar__commands {
+  --mrr-button-padding-x: var(--mrr-field-icon-gap);
+  --mrr-button-icon-gap: var(--mrr-space-1);
+}
+
+.mrr-filter-bar--tight .mrr-filter-bar__actions :deep(.el-button) {
+  min-width: 0;
 }
 
 /* Toolbar primary actions use readable semantic ink, not the saturated fill.

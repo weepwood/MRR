@@ -135,7 +135,7 @@ public class ExternalArchiveController {
                 grant.externalUserId(),
                 grant.allowDownload(),
                 issued.expiresIn(),
-                grant.cases()
+                grant.cases(), !grant.history().isEmpty()
         ));
     }
 
@@ -146,7 +146,7 @@ public class ExternalArchiveController {
         externalArchiveAccessService.recordContextOutcome(grant,IpUtil.getClientIp(request),requestId(request));
         int expiresIn = Math.max(0, (int) ((grant.expiresAt() - System.currentTimeMillis()) / 1000L));
         return Result.success(new ExternalArchiveSessionResponse(
-                grant.clientId(), grant.externalUserId(), grant.allowDownload(), expiresIn, grant.cases()
+                grant.clientId(), grant.externalUserId(), grant.allowDownload(), expiresIn, grant.cases(), !grant.history().isEmpty()
         ));
     }
 

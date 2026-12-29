@@ -15,7 +15,7 @@ import { ListFilter, Settings } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
-import { logoutExternalArchive } from '@/api/modules/external-archive'
+import { externalArchiveSession, logoutExternalArchive } from '@/api/modules/external-archive'
 import { getArchiveSettings } from '@/api/modules/settings'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { getArchiveIdCardError } from '@/features/archive/lookup/archive-search-rules'
@@ -62,12 +62,14 @@ import { useArchiveLookupState } from './archive/composables/useArchiveLookupSta
 import { useArchivePrint } from './archive/composables/useArchivePrint'
 import { useArchiveSelectedZip } from './archive/composables/useArchiveSelectedZip'
 import { useArchiveSelectionStorage } from './archive/composables/useArchiveSelectionStorage'
+import { useExternalReaderProtection } from './archive/composables/useExternalReaderProtection'
 import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, getTypeLabel, LARGE_ARCHIVE_THRESHOLD, TYPE_OPTION_MAP } from './archive/constants'
 import { isExportActive } from './archive/utils/export-presentation'
 import { initialPrintLayout } from './archive/utils/print-document'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
+import { allowsExternalZip } from './archive/utils/reader-access'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
 import { openReadingSettings, provideReaderBehavior, readingSettingsOpen } from './archive/utils/reader-settings'
 import { viewportNavigationKey } from './archive/utils/reader-viewport'
@@ -113,6 +115,7 @@ const {
   getImageLookupVersion,
   loadArchiveCasesByIdCard,
   loadArchiveCasesByToken,
+  loadHistorySelection,
   clearIdCardSearch,
   handleDownload,
   cancelDownloadJob,
@@ -209,8 +212,6 @@ const archiveDisplaySettings = computed(() => resolveArchiveDisplayPreferences(
 ))
 provide(archiveScrollbarModeKey, computed(() => archiveDisplaySettings.value.archiveScrollbarMode))
 const typeStats = computed(() => buildTypeStats(images.value, archiveDisplaySettings.value.archiveShowTypeCode))
-const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && images.value.length > 0)
-const reader = computed(() => isWallLayout.value ? archiveWallRef.value : previewPanelRef.value)
 watch(wallToolbarHeight, (height, previous) => {
   if (height && !previous && selectedImageIndex.value > 0) { archiveWallRef.value?.revealCurrent() }
   else if (previous && height > previous) { archiveWallRef.value?.keepTargetVisible(height - previous) }
@@ -252,6 +253,13 @@ const { isExternalTicketMode, showSelectionStatus } = useArchiveAccessScope(() =
   },
 })
 
+const visibleTypeStats = computed(() => showSelectionStatus.value
+  ? typeStats.value
+  : typeStats.value.filter(item => item.count > 0))
+const showingHistory = computed(() => isExternalTicketMode.value
+  ? externalArchiveSession.value?.history === true
+  : showSelectionStatus.value && !idCardToken.value && archiveCases.value.length > 1)
+
 const { resultBah, resultSjh, draftChanged, restoreLoaded, pendingResult, canSelect, searchPending, outputBlocked }
   = useArchiveLookupState(lookup, currentImage, () => ({
     internal: showSelectionStatus.value,
@@ -260,8 +268,17 @@ const { resultBah, resultSjh, draftChanged, restoreLoaded, pendingResult, canSel
     bah: sanitizeParam(route.query.bah),
   }))
 
+// 目录重验、清单重读期间立即移除旧影像与患者资料，只保留工作区的布局。
+const switchingHistory = computed(() => showingHistory.value && !images.value.length && !errorMsg.value)
+const isWallLayout = computed(() => archiveDisplaySettings.value.archiveLayoutMode === 'wall' && (images.value.length > 0 || switchingHistory.value))
+const reader = computed(() => isWallLayout.value ? archiveWallRef.value : previewPanelRef.value)
+const activeCaseBah = computed(() => switchingHistory.value ? sanitizeParam(route.query.bah) : resultBah.value || loadedImageQuery.value?.bah)
+const activeCaseSjh = computed(() => switchingHistory.value ? sanitizeParam(route.query.sjh) : resultSjh.value || loadedImageQuery.value?.sjh)
+
 const canLookupNext = computed(() => canSelect.value && userStore.isSessionVerified && auth('record:read') && auth('search:read'))
 watch([isWallLayout, canLookupNext], () => { nextLookupOpen.value = false }, { flush: 'sync' })
+
+useExternalReaderProtection(exitExternalArchive)
 
 function exitExternalArchive() {
   if (!isExternalTicketMode.value) { return }
@@ -358,14 +375,20 @@ function followReadingDefaults() {
 }
 
 async function loadArchiveSettings() {
+  if (!showSelectionStatus.value) {
+    readingSource.value = 'default'
+    applyArchiveSettings(createDefaultSystemSettings())
+    return
+  }
   const epoch = userStore.sessionEpoch
   const { settings, source } = await loadArchiveDefaults(hasPermission('system:read'))
-  if (epoch !== userStore.sessionEpoch) { return }
+  if (!showSelectionStatus.value || epoch !== userStore.sessionEpoch) { return }
   readingSource.value = source
   applyArchiveSettings(settings)
 }
 
 function handleRuntimeSettingsUpdated(event: Event) {
+  if (!showSelectionStatus.value) { return }
   const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
   if (settings) {
     readingSource.value = 'server'
@@ -453,6 +476,10 @@ async function loadSearchFromRoute(forceRefresh = false) {
     return
   }
 
+  if (route.query.historyFrom !== undefined && showSelectionStatus.value) {
+    await loadHistorySelection(sanitizeParam(route.query.historyFrom), bah, sjh, forceRefresh)
+    return
+  }
   clearIdCardSearch()
   if (bah || sjh) {
     await loadImages(forceRefresh)
@@ -465,7 +492,7 @@ async function loadSearchFromRoute(forceRefresh = false) {
 // Position is UI state only; the existing medical lookup and route guards still
 // determine which images can be loaded. Never use page/type in a data request.
 function positionRouteKey() {
-  return JSON.stringify([route.path, route.query.bah, route.query.sjh, route.query.id])
+  return JSON.stringify([route.path, route.query.bah, route.query.sjh, route.query.id, route.query.historyFrom])
 }
 
 function applyPositionFromRoute() {
@@ -595,7 +622,7 @@ async function handleSearch() {
   }
 
   const location = { path: archivePath.value, query }
-  if (bah === sanitizeParam(route.query.bah) && sjh === sanitizeParam(route.query.sjh) && !route.query.id) {
+  if (bah === sanitizeParam(route.query.bah) && sjh === sanitizeParam(route.query.sjh) && !route.query.id && route.query.historyFrom === undefined) {
     selectedType.value = 'all'
     selectedImageIndex.value = 0
     syncPositionToRoute()
@@ -615,12 +642,16 @@ async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
   if (!canSelectArchiveCase(archiveCase, isExternalTicketMode.value)
     || chooseArchiveCase(archiveCases.value, sanitizeParam(archiveCase.bah), sanitizeParam(archiveCase.sjh), isExternalTicketMode.value) !== archiveCase) { return }
   const token = idCardToken.value || sanitizeParam(route.query.id)
-  if (!token) {
-    return
-  }
+  const historyFrom = !token && showSelectionStatus.value && archiveCases.value[0]?.sjh
+  if (!token && !historyFrom) { return }
   const bah = sanitizeParam(archiveCase.bah)
   const sjh = sanitizeParam(archiveCase.sjh)
   // 已接受同一住院时不切换、不清空选择。仅按规范化的完整编号对比较。
+  if (showingHistory.value && !pendingResult.value && loadedImageQuery.value
+    && activeCaseBah.value === bah && activeCaseSjh.value === sjh) {
+    if (draftChanged.value) { restoreLoaded() }
+    return
+  }
   if (canSelect.value && loadedImageQuery.value?.bah === bah && loadedImageQuery.value.sjh === sjh) {
     restoreLoaded()
     return
@@ -628,13 +659,14 @@ async function selectArchiveCase(archiveCase: IdCardArchiveCase) {
   const location = {
     path: archivePath.value,
     query: {
-      id: token,
+      ...(token ? { id: token } : { historyFrom: String(historyFrom) }),
       bah,
       ...(sjh ? { sjh } : {}),
     },
   }
   if (router.resolve(location).fullPath === route.fullPath) {
-    await loadSelectedArchiveCase(archiveCase)
+    if (historyFrom) { await syncSearchFromRoute(true) }
+    else { await loadSelectedArchiveCase(archiveCase) }
     return
   }
   await router.push(location)
@@ -834,7 +866,7 @@ let printEpoch = -1
 let printLookup = -1
 
 function canPrint() {
-  return showSelectionStatus.value && userStore.isSessionVerified && auth('record:read') && userStore.sessionEpoch === printEpoch
+  return showSelectionStatus.value && userStore.isSessionVerified && auth('record:read') && userStore.sharedSessionIsCurrent() && userStore.sessionEpoch === printEpoch
     && getImageLookupVersion() === printLookup && !outputBlocked.value
 }
 
@@ -853,7 +885,7 @@ function closePrint() {
 }
 
 async function handlePrint(page?: GalleryImage) {
-  if (pagePrint.value !== 'enabled') { return }
+  if (pagePrint.value !== 'enabled' || !userStore.sharedSessionIsCurrent()) { return }
   if (page && (page !== currentImage.value || !inlinePageReady())) { return }
   const source = page ? [page] : selectedItems.value.slice()
   if (!source.length || source.length > ARCHIVE_PRINT_MAX_IMAGES) {
@@ -954,16 +986,20 @@ watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.i
 }, { flush: 'sync' })
 
 // 两种布局共享动作，三个导出实例仍各自校验会话、任务与选页范围。
+const externalZip = computed(() => allowsExternalZip(externalArchiveSession.value))
+const showOutputActions = computed(() => showSelectionStatus.value || externalZip.value)
+const downloadDisabledReason = computed(() => auth('record:download') ? undefined : '无病案下载权限')
 const outputControls = computed(() => ({
   internal: showSelectionStatus.value,
   compact: archiveLocalPreferences.value.archiveCompactExport,
   selectedCount: selectedCount.value,
-  pending: pendingResult.value,
+  pending: pendingResult.value && !switchingHistory.value,
   changed: draftChanged.value,
   blocked: outputBlocked.value,
   printing: printing.value,
   whole: {
     name: '整档 ZIP',
+    disabledReason: externalZip.value ? undefined : downloadDisabledReason.value,
     requiresSelection: false,
     job: downloadJob.value,
     issue: downloadPollIssue.value,
@@ -976,6 +1012,7 @@ const outputControls = computed(() => ({
   },
   zip: {
     name: '选页 ZIP',
+    disabledReason: downloadDisabledReason.value,
     requiresSelection: true,
     job: selectedZipJob.value,
     issue: selectedZipIssue.value,
@@ -988,6 +1025,7 @@ const outputControls = computed(() => ({
   },
   pdf: {
     name: '选页 PDF',
+    disabledReason: auth('record:pdf:export') ? undefined : '无 PDF 导出权限',
     requiresSelection: true,
     job: pdfJob.value,
     issue: pdfPollIssue.value,
@@ -1052,7 +1090,7 @@ function onKeydown(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
   }
-  const target = e.target as HTMLElement | null
+  const target = e.target instanceof HTMLElement ? e.target : null
   if (isActivatableTarget(target)) {
     return
   }
@@ -1184,7 +1222,7 @@ watch(loadedImageQuery, (query) => {
 }, { flush: 'sync' })
 
 watch(
-  [() => route.query.bah, () => route.query.sjh, () => route.query.id],
+  [() => route.query.bah, () => route.query.sjh, () => route.query.id, () => route.query.historyFrom],
   () => void syncSearchFromRoute(),
   { immediate: true },
 )
@@ -1223,7 +1261,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="archivePage" v-loading="waitingForTemplate" element-loading-text="正在读取打印模板，按 Esc 取消" class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+  <div ref="archivePage" v-loading="waitingForTemplate" element-loading-text="正在读取打印模板，按 Esc 取消" class="archive-page" :aria-keyshortcuts="isExternalTicketMode ? 'Alt+Shift+X' : undefined" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <!-- 页面没有可见标题栏，这里提供主标题供读屏与路由定位；独立页与嵌入页共用。 -->
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
@@ -1238,8 +1276,10 @@ onUnmounted(() => {
       <ArchiveCaseList
         v-if="archiveCases.length"
         :cases="archiveCases"
-        :active-bah="loadedImageQuery?.bah"
-        :active-sjh="loadedImageQuery?.sjh"
+        :history="showingHistory"
+        :visible-scrollbar="!archiveLocalPreferences.archiveScrollbarMode"
+        :active-bah="activeCaseBah"
+        :active-sjh="activeCaseSjh"
         :masked-id-card="maskedIdCard"
         :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
         @select="nextLookupOpen = false; selectArchiveCase($event)"
@@ -1325,6 +1365,10 @@ onUnmounted(() => {
         'is-empty': !showViewer,
         'is-list-mode': viewMode === 'list',
         'is-wall-layout': isWallLayout,
+        'is-external-reader': !showSelectionStatus,
+        'has-history': showingHistory,
+        'is-switching-history': switchingHistory,
+        'has-two-type-columns': typeDisplayMode === 'double-column',
         'is-viewer-empty': showViewer && !filteredImages.length && viewerEmptyKind !== 'loading',
       }"
       :style="archiveWorkspaceStyle"
@@ -1341,6 +1385,7 @@ onUnmounted(() => {
           :show-meta="archiveDisplaySettings.archiveWallShowMeta"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :selection-enabled="canSelect"
+          :switching="switchingHistory"
           :saving-type="savingType || pendingResult"
           @select="selectImage"
           @card-click="handleCardClick"
@@ -1353,8 +1398,25 @@ onUnmounted(() => {
             <el-button v-if="showSelectionStatus" type="primary" plain size="small" :disabled="!canLookupNext" @click="nextLookupOpen = true">
               查下一份
             </el-button>
+            <el-popover v-if="archiveCases.length > 1" trigger="click" placement="bottom-start" :width="320">
+              <template #reference>
+                <el-button size="small">
+                  病案列表 ({{ archiveCases.length }})
+                </el-button>
+              </template>
+              <ArchiveCaseList
+                embedded
+                :cases="archiveCases"
+                :history="showingHistory"
+                :visible-scrollbar="!archiveLocalPreferences.archiveScrollbarMode"
+                :active-bah="activeCaseBah"
+                :active-sjh="activeCaseSjh"
+                :external="isExternalTicketMode"
+                @select="selectArchiveCase"
+              />
+            </el-popover>
             <div class="archive-wall-record">
-              <strong>病案号 {{ resultBah || '-' }}</strong>
+              <strong>病案号 {{ resultBah || '—' }}</strong>
               <span class="archive-wall-total">{{ filteredImages.length }} 张影像</span>
               <span v-if="resultSjh" class="archive-wall-shelf">上架号 {{ resultSjh }}</span>
             </div>
@@ -1378,7 +1440,7 @@ onUnmounted(() => {
               </template>
               <el-option :label="`全部类型 (${images.length})`" value="all" />
               <el-option
-                v-for="item in typeStats"
+                v-for="item in visibleTypeStats"
                 :key="item.value"
                 :label="`${item.label} (${item.count})`"
                 :value="item.value"
@@ -1390,12 +1452,8 @@ onUnmounted(() => {
                 {{ filteredImagesSelected ? '取消当前全选' : '全选当前类型' }}
               </el-button>
             </template>
-
-            <el-button v-if="isExternalTicketMode" size="small" @click="exitExternalArchive">
-              退出调阅
-            </el-button>
           </div>
-          <ArchiveOutputActions v-if="!isExternalTicketMode" wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint()" />
+          <ArchiveOutputActions v-if="showOutputActions" wall v-bind="outputControls" @restore="restoreLoaded" @review="selectionReviewOpen = true" @print="handlePrint()" />
           <el-button class="archive-wall-settings-trigger" text size="small" :icon="Settings" aria-label="更多显示设置" title="病案阅读设置" @click="openReadingSettings()" />
         </div>
       </section>
@@ -1410,14 +1468,14 @@ onUnmounted(() => {
             :loading="loading || idCardLoading"
             :show-back="showBackToStatisticsDetail"
             :can-refresh="showViewer"
-            :can-lookup-next="canLookupNext"
+            :can-lookup-next="canLookupNext || (switchingHistory && showSelectionStatus)"
+            :switching="switchingHistory"
             :lookup-presentation="!showViewer"
             :show-history-trigger="showViewer"
             :image-index="selectedImageIndex"
             :image-total="filteredImages.length"
             @next-lookup="searchBarRef?.focusRecordNumber()"
             @jump="selectImage"
-            @logout="exitExternalArchive"
             @back="goBack"
             @refresh="handleRefresh"
             @search="handleSearch"
@@ -1435,8 +1493,10 @@ onUnmounted(() => {
 
           <ArchiveCaseList
             :cases="archiveCases"
-            :active-bah="loadedImageQuery?.bah"
-            :active-sjh="loadedImageQuery?.sjh"
+            :history="showingHistory"
+            :visible-scrollbar="!archiveLocalPreferences.archiveScrollbarMode"
+            :active-bah="activeCaseBah"
+            :active-sjh="activeCaseSjh"
             :masked-id-card="maskedIdCard"
             :external="isExternalTicketMode"
             :department-colors-enabled="archiveDisplaySettings.archiveDepartmentColorsEnabled"
@@ -1444,7 +1504,7 @@ onUnmounted(() => {
             @select="selectArchiveCase"
           />
 
-          <PatientCard :patient="patient" :sjh="resultSjh" :loading="patientLoading" :read-state="images.length && !isExternalTicketMode ? patientReadState : undefined" />
+          <PatientCard :compact="showingHistory" :switching="switchingHistory" :patient="patient" :sjh="resultSjh" :loading="patientLoading" :read-state="images.length && !isExternalTicketMode ? patientReadState : undefined" />
 
           <ArchiveQueryFailure
             v-if="errorMsg && !isExternalTicketMode"
@@ -1459,12 +1519,14 @@ onUnmounted(() => {
             :title="errorMsg" :type="viewerEmptyKind === 'empty' ? 'info' : 'error'" show-icon
           />
 
-          <template v-if="images.length > 0">
+          <template v-if="images.length > 0 || switchingHistory">
             <TypeFilterBar
               v-model:selected-type="selectedType"
               v-model:display-mode="typeDisplayMode"
-              :type-stats="typeStats"
+              :type-stats="visibleTypeStats"
+              :switching="switchingHistory"
               :total-count="images.length"
+              :hide-selection="!showSelectionStatus"
               :selection-disabled="!canSelect"
               :all-selected="allImagesSelected"
               :all-indeterminate="allImagesIndeterminate"
@@ -1513,7 +1575,7 @@ onUnmounted(() => {
           </template>
 
           <ArchiveOutputActions
-            v-if="images.length && !isExternalTicketMode"
+            v-if="(images.length || switchingHistory) && showOutputActions"
             v-bind="outputControls"
             @restore="restoreLoaded"
             @review="selectionReviewOpen = true"
@@ -1530,6 +1592,7 @@ onUnmounted(() => {
             :empty-kind="viewerEmptyKind"
             :selected-index="selectedImageIndex"
             :is-selected="isSelected"
+            :hide-selection="!showSelectionStatus"
             :selection-disabled="!canSelect"
             :thumbnail-size="archiveDisplaySettings.archiveThumbnailSize"
             :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
@@ -1554,7 +1617,8 @@ onUnmounted(() => {
           :is-selected="currentImage ? isSelected(currentImage) : false"
           :show-selection-status="canSelect"
           :saving-type="savingType || pendingResult"
-          :loading="pendingResult && !images.length"
+          :loading="(pendingResult && !images.length) || switchingHistory"
+          :switching="switchingHistory"
           :fit-mode="archiveDisplaySettings.archiveFitMode"
           :show-type-code="archiveDisplaySettings.archiveShowTypeCode"
           :preview-scale="archiveDisplaySettings.archivePreviewScale"
@@ -1582,21 +1646,50 @@ onUnmounted(() => {
   background: var(--surface-muted);
 }
 
+.is-switching-history :deep(.empty-list) {
+  visibility: hidden;
+}
+
+.archive-workspace :deep(.archive-wall .history-loading) {
+  height: 100%;
+}
+
+.archive-workspace :deep(.history-loading) {
+  display: grid;
+  place-items: center;
+  font-size: var(--mrr-font-size-sm);
+  color: var(--mrr-muted-foreground);
+}
+
+.has-history :deep(.archive-image-position) {
+  min-width: 52px;
+  text-align: end;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .archive-workspace :deep(.history-loading > span),
+  .has-history :deep(.img-loading-tip) {
+    animation: mrr-fade-enter var(--mrr-motion-feedback) var(--mrr-ease-out) var(--mrr-motion-move) backwards;
+  }
+}
+
 .archive-workspace {
   min-width: 0;
   height: 100%;
 }
 
 .archive-workspace.has-viewer {
+  --archive-sidebar-width: clamp(328px, 26.4vw, 376px);
+
   display: grid;
-  grid-template-columns: minmax(280px, 320px) var(--archive-thumb-column-width, 218px) minmax(0, 1fr);
+  grid-template-columns: var(--archive-sidebar-width) var(--archive-thumb-column-width, 218px) minmax(0, 1fr);
   gap: var(--mrr-space-3);
   height: 100%;
   min-height: 0;
 }
 
 .archive-workspace.has-viewer.is-list-mode {
-  grid-template-columns: minmax(280px, 320px) minmax(160px, 200px) minmax(0, 1fr);
+  grid-template-columns: var(--archive-sidebar-width) minmax(160px, 200px) minmax(0, 1fr);
 }
 
 .archive-workspace.has-viewer.is-wall-layout {
@@ -1894,6 +1987,48 @@ onUnmounted(() => {
     flex: 0 1 auto;
     min-height: 116px;
     overflow-y: auto;
+  }
+
+  .has-viewer.is-external-reader .archive-sidebar > :deep(.type-bar) {
+    min-height: 64px;
+  }
+
+  /* 双列目录优先保留完整分类。仅住院列表收缩，极矮窗口再由整个侧栏接管滚动。 */
+  .has-history .archive-sidebar > :deep(.case-history) {
+    flex: 0 1 auto;
+    min-height: 112px;
+  }
+
+  .has-history.has-two-type-columns .archive-sidebar > :deep(.type-bar) {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
+}
+
+/* 矮屏优先省去重复的外边距，给患者资料、住院行和分类留出点击空间。 */
+@media (min-width: 1101px) and (max-height: 863px) {
+  .has-history.has-two-type-columns:not(.is-external-reader) .archive-sidebar {
+    --history-row-height: 36px;
+  }
+
+  .has-history.has-two-type-columns:not(.is-external-reader) .archive-sidebar > :deep(.archive-header),
+  .has-history.has-two-type-columns:not(.is-external-reader) .archive-sidebar :deep(.archive-heading),
+  .has-history.has-two-type-columns .archive-sidebar > :deep(.archive-bottom-actions) {
+    padding-block: 0;
+  }
+
+  .has-history.has-two-type-columns .archive-sidebar > :deep(.search-card),
+  .has-history.has-two-type-columns:not(.is-external-reader) .archive-sidebar > :deep(.type-bar) {
+    padding-block: var(--mrr-space-2);
+  }
+
+  .has-history.has-two-type-columns:not(.is-external-reader) .archive-sidebar :deep(.type-tabs) {
+    gap: 2px var(--mrr-space-3);
+  }
+
+  .has-history.has-two-type-columns:not(.is-external-reader) .archive-sidebar :deep(.type-tab) {
+    min-height: clamp(25px, 6.25vh - 22px, 32px);
   }
 }
 

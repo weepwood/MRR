@@ -17,7 +17,29 @@ function decode(value: unknown) {
   catch { return raw }
 }
 
+function lookup(body: { items?: { sjh: string, bah?: string }[] }) {
+  if (!Array.isArray(body?.items) || !body.items.length || body.items.length > 200) { return demoError(400, '请提供 1–200 行编号') }
+  const records = store.list()
+  return demoOk(body.items.map(({ sjh, bah }) => {
+    const rows = records.filter(row => row.sjh === sjh)
+    if (rows.length !== 1) { return { sjh, bah, status: rows.length ? 'AMBIGUOUS' : 'NOT_FOUND' } }
+    const row = rows[0]
+    if (bah && bah !== row.bah) { return { sjh, bah, status: 'MISMATCH' } }
+    return { sjh, bah: row.bah, boxNo: row.boxNo, status: row.status }
+  }))
+}
+
 export default defineFakeRoute([
+  {
+    url: '/api/v1/archive-box-records/batch-lookup',
+    method: 'post',
+    response: ({ body }) => lookup(body),
+  },
+  {
+    url: '/api/v1/archive-box-records/batch-lookup/export',
+    method: 'post',
+    response: ({ body }) => lookup(body),
+  },
   {
     url: '/api/v1/archive-box-records',
     response: ({ query }) => demoOk(demoPage(store.list(query), query.page, query.size)),

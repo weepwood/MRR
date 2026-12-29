@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.dto.req.ArchiveBoxLookupRequest;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
 import com.zjcxph.imgapi.entity.Scan;
@@ -49,6 +50,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @AutoConfigureTestDatabase(replace=AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties={"mybatis.mapper-locations=classpath*:mapper/*.xml","mybatis.configuration.map-underscore-to-camel-case=true"})
 class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired JdbcTemplate db;
     @Autowired ScanDataExchangeService scanIn;
     @Autowired ArchiveBoxDataExchangeService boxIn;
@@ -154,6 +156,136 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
         var a = csv("sjh,bah,brxh,folder,filename,btype,filesize\n"+"0".repeat(64)+"1,1,,SYN,wide.jpg,1,10\n");
         assertThat(scanIn.importScans(a, true).canImport()).isFalse();
         assertThat(scanIn.importScans(a, false).canImport()).isFalse();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "7351,7352",            // 低位病案号与上架号不一致
+            "10007351,7351",        // 已存在以带零上架号建档的主档
+            "10007352,7353",        // 占用其他病案的隐式上架号
+            "7354,",                // 单病案号在两种编号下指向不同主档
+            "10007355,7355"         // 主档的原始病案号与输入不同
+    })
+    void manualBoxRefusesContradictoryClaimsBeforeCreatingAMaster(String bah, String sjh) {
+        master("10007351", "00007351");
+        master("7353", null);
+        master("7354", null);
+        master("10007354", "7354");
+        master("10007356", "7355");
+        var form = new ArchiveBoxRecordRequest();
+        form.setBah(bah);
+        form.setSjh(sjh);
+        form.setBoxNo("SYN");
+        assertThatThrownBy(() -> boxes.create(form)).isInstanceOf(BusinessException.class);
+        assertThat(db.queryForObject("select count(*) from app.mr_archive where sjh in ('7351','7352','7353')", Long.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from app.mr_archive_box_record where box_no='SYN'", Long.class)).isZero();
+    }
+
+    @Test
+    void manualWriteRefusesConcurrentMasterChange() throws Exception {
+        var form = new ArchiveBoxRecordRequest();
+        form.setBah("10007385");
+        form.setSjh("7385");
+        form.setBoxNo("SYN");
+        try (var peer = db.getDataSource().getConnection(); var statement = peer.createStatement()) {
+            peer.setAutoCommit(false);
+            try {
+                statement.execute("select pg_advisory_xact_lock(hashtext('mrr.archive.identity.import'))");
+                assertThatThrownBy(() -> boxes.create(form)).isInstanceOf(BusinessException.class)
+                        .hasMessageContaining("复核");
+            } finally {
+                peer.rollback();
+            }
+        }
+        assertThat(db.queryForObject("select count(*) from app.mr_archive where sjh='7385'", Long.class)).isZero();
+        assertThat(boxes.create(form).getSjh()).isEqualTo("7385");
+    }
+
+    @Test
+    void batchLookupDoesNotPresentAnInconsistentLinkAsABoxLocation() {
+        long otherStay = master("10007386", "7387");
+        db.update("insert into app.mr_archive_box_record(bah,sjh,box_no,status) values ('10007386','7386','SYN','NORMAL')");
+        var request = new ArchiveBoxLookupRequest(java.util.List.of(new ArchiveBoxLookupRequest.Item(null,"7386")));
+        assertThat(boxes.lookupBatch(request).getFirst().boxNo()).isEqualTo("SYN");
+        db.update("update app.mr_archive_box_record set archive_id=? where sjh='7386'", otherStay);
+        session.clearCache();
+        var result = boxes.lookupBatch(request).getFirst();
+        assertThat(result.status()).isEqualTo("MISMATCH");
+        assertThat(result.bah()).isNull();
+        assertThat(result.boxNo()).isNull();
+        db.update("update app.mr_archive_box_record set archive_id=null where sjh='7386'");
+        session.clearCache();
+        assertThat(boxes.lookupBatch(request).getFirst().boxNo()).isEqualTo("SYN");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"scan", "box"})
+    void ordinaryEditCannotDetachOrReassignAnExistingLink(String source) {
+        long owner = master("10007389", "7389");
+        master("10007389", "7390");
+        boolean scan = source.equals("scan");
+        String table = scan ? "app.mr_scan" : "app.mr_archive_box_record";
+        long id = db.queryForObject(scan
+                ? "insert into app.mr_scan(bah,sjh,uploadflag) values ('10007389','7389',1) returning id"
+                : "insert into app.mr_archive_box_record(bah,sjh,box_no,status) values ('10007389','7389','SYN','NORMAL') returning id",
+                Long.class);
+        var nested = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NESTED);
+        // A different existing stay, an unclaimed shelf that creates a master, and removal of the link.
+        for (String shelf : java.util.List.of("7390", "7391", "")) {
+            assertThatThrownBy(() -> nested.executeWithoutResult(status -> {
+                String bah = shelf.isEmpty() ? "7392" : "10007389";
+                if (scan) {
+                    var patch = new Scan();
+                    patch.setId(Math.toIntExact(id));
+                    patch.setSjh(shelf);
+                    patch.setBah(bah);
+                    scans.update(patch);
+                } else {
+                    var form = new ArchiveBoxRecordRequest();
+                    form.setBah(bah);
+                    form.setSjh(shelf);
+                    form.setBoxNo("OTHER");
+                    boxes.update(id, form);
+                }
+            })).isInstanceOf(BusinessException.class).hasMessageContaining("原有归属");
+            session.clearCache();
+            assertThat(db.queryForMap("select bah,sjh,archive_id from " + table + " where id=?", id))
+                    .containsEntry("bah", "10007389").containsEntry("sjh", "7389").containsEntry("archive_id", owner);
+            assertThat(db.queryForObject("select count(*) from app.mr_archive where sjh='7391'", Long.class)).isZero();
+        }
+    }
+
+    @Test
+    void spellingChangeCanPreserveTheSameMaster() {
+        long owner = master("10007393", "7393");
+        int id = db.queryForObject("insert into app.mr_scan(bah,sjh,uploadflag) values ('10007393','7393',1) returning id", Integer.class);
+        var patch = new Scan();
+        patch.setBah("010007393");
+        patch.setId(id);
+        assertThat(scans.update(patch).getArchiveId()).isEqualTo(owner);
+        assertThat(db.queryForObject("select bah from app.mr_scan where id=?", String.class, id)).isEqualTo("010007393");
+    }
+
+    @Test
+    void manualScanRefusesAliasAndPartialChangeCannotMoveAnImage() {
+        long owner = master("10007361", "00007361");
+        var scan = new Scan();
+        scan.setBah("10007361");
+        scan.setSjh("7361");
+        scan.setFilename("synthetic.jpg");
+        scan.setUploadFlag(1);
+        assertThatThrownBy(() -> scans.create(scan)).isInstanceOf(BusinessException.class);
+        assertThat(db.queryForObject("select count(*) from app.mr_archive where sjh='7361'", Long.class)).isZero();
+        scan.setSjh("00007361");
+        var saved = scans.create(scan);
+        assertThat(saved.getArchiveId()).isEqualTo(owner);
+        var patch = new Scan();
+        patch.setId(saved.getId());
+        patch.setBah("10007362");
+        assertThatThrownBy(() -> scans.update(patch)).isInstanceOf(BusinessException.class);
+        assertThat(db.queryForMap("select bah,sjh,archive_id from app.mr_scan where id=?", saved.getId()))
+                .containsEntry("bah","10007361").containsEntry("sjh","00007361").containsEntry("archive_id",owner);
     }
 
     @Test

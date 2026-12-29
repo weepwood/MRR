@@ -14,10 +14,12 @@ import type { ReadingSettingsTab, ToolbarAppearance } from '../utils/reader-sett
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import type { ArchivePreviewMode, SettingsSource } from '@/utils/system-settings'
 import { Bell, ChevronLeft, ChevronRight, Image, LayoutPanelLeft, PanelTop, Printer } from 'lucide-vue-next'
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrIllustration from '@/components/MrrIllustration/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
+import { archiveAccessMode } from '@/utils/archive-access-mode'
+import { canUseReaderTool } from '../utils/reader-access'
 import { DEFAULT_TOOLBAR_APPEARANCE, normalizeToolbarAppearance, readingSettingsOpen, readReaderPreferences, useReaderBehavior, writeReaderPreferences } from '../utils/reader-settings'
 import { normalizeToolbarItems } from '../utils/toolbar-registry'
 import ReaderToolbarEditor from './ReaderToolbarEditor.vue'
@@ -164,7 +166,7 @@ function resetCategory(tab: ReadingSettingsTab) {
   if (tab === 'toolbar') {
     follow('autoHide')
     readerPrefs.value.toolbar = { position: null, direction: 'horizontal', collapsed: false }
-    readerPrefs.value.items = normalizeToolbarItems(null)
+    readerPrefs.value.items = normalizeToolbarItems(null).filter(canUseReaderTool)
     readerPrefs.value.appearance = { ...DEFAULT_TOOLBAR_APPEARANCE }
     writeReaderPreferences({ toolbar: { ...readerPrefs.value.toolbar }, inlineToolbar: { position: null, direction: 'horizontal', collapsed: false }, items: readerPrefs.value.items, appearance: readerPrefs.value.appearance })
   }
@@ -197,6 +199,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
   { keys: ['拖动'], label: '移动放大影像；当前缩略图定位或拖动视口' },
   { keys: ['双击'], label: '缩略图勾选 / 取消（二维导航区除外）' },
 ]
+
+const followLabel = computed(() => props.selectionEnabled ? '跟随全院' : '跟随默认')
+const shortcutGroups = computed(() => [
+  ...(props.selectionEnabled ? [{ name: '影像选择', items: shortcuts.slice(0, 3) }] : []),
+  { name: '阅读与导航', items: shortcuts.slice(3) },
+  { name: '鼠标手势', items: props.selectionEnabled ? mouseGestures : mouseGestures.slice(0, 3) },
+  ...(archiveAccessMode.value === 'external-ticket' ? [{ name: '外部访问', items: [{ keys: ['Alt', 'Shift', 'X'], label: '结束本次外部调阅' }] }] : []),
+])
 </script>
 
 <template>
@@ -233,7 +243,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <div class="settings-group">
               <div class="settings-row settings-row--stacked">
                 <span>工作区布局
-                  <el-button v-if="props.local.archiveLayoutMode" link type="primary" size="small" aria-label="布局跟随全院" @click="emit('localChange', { archiveLayoutMode: undefined })">跟随全院</el-button>
+                  <el-button v-if="props.local.archiveLayoutMode" link type="primary" size="small" :aria-label="`布局${followLabel}`" @click="emit('localChange', { archiveLayoutMode: undefined })">{{ followLabel }}</el-button>
                 </span>
                 <el-radio-group class="settings-layout-cards" :model-value="props.layoutMode" aria-label="工作区布局" @update:model-value="emit('update:layoutMode', $event as ArchiveLayoutMode)">
                   <el-radio v-for="option in [{ value: 'standard', label: '标准浏览', description: '分类、缩略图与单页阅读' }, { value: 'wall', label: '全景平铺', description: '集中浏览多张影像' }] as const" :key="option.value" :value="option.value" class="settings-layout-card">
@@ -430,7 +440,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
               </p>
               <div class="settings-row settings-row--wide-choice">
                 <span>默认全屏阅读方式
-                  <el-button v-if="longOverride !== undefined" link type="primary" size="small" aria-label="全屏阅读跟随全院" @click="follow('autoLong')">跟随全院</el-button>
+                  <el-button v-if="longOverride !== undefined" link type="primary" size="small" :aria-label="`全屏阅读${followLabel}`" @click="follow('autoLong')">{{ followLabel }}</el-button>
                 </span>
                 <el-radio-group class="reader-settings-radio" :model-value="autoLong ? 'long' : 'whole'" aria-label="默认全屏阅读方式" @update:model-value="updateAutoLong">
                   <el-radio value="whole">
@@ -457,7 +467,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
             <div class="settings-group settings-group--navigation">
               <div class="settings-row">
                 <span>自动隐藏工具栏
-                  <el-button v-if="hideOverride !== undefined" link type="primary" size="small" aria-label="工具栏自动隐藏跟随全院" @click="follow('autoHide')">跟随全院</el-button>
+                  <el-button v-if="hideOverride !== undefined" link type="primary" size="small" :aria-label="`工具栏自动隐藏${followLabel}`" @click="follow('autoHide')">{{ followLabel }}</el-button>
                 </span>
                 <el-switch :model-value="autoHide" aria-label="自动隐藏工具栏" @update:model-value="updateAutoHide($event === true)" />
               </div>
@@ -536,7 +546,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
               </div>
             </div>
           </section>
-          <section class="settings-category" aria-label="操作反馈">
+          <section v-if="props.selectionEnabled" class="settings-category" aria-label="操作反馈">
             <header class="settings-category-header">
               <Bell :size="17" aria-hidden="true" />
               <h3>操作反馈</h3>
@@ -545,19 +555,14 @@ const mouseGestures: { keys: string[], label: string }[] = [
               </el-button>
             </header>
             <div class="settings-group">
-              <template v-if="props.selectionEnabled">
-                <div class="settings-row">
-                  <span>选中时消息提示</span>
-                  <el-switch :model-value="props.notifySelected" aria-label="选中时消息提示" @update:model-value="emit('update:notifySelected', $event === true)" />
-                </div>
-                <div class="settings-row">
-                  <span>取消选中时消息提示</span>
-                  <el-switch :model-value="props.notifyDeselected" aria-label="取消选中时消息提示" @update:model-value="emit('update:notifyDeselected', $event === true)" />
-                </div>
-              </template>
-              <p v-else class="settings-note">
-                当前账号未启用影像选择操作。
-              </p>
+              <div class="settings-row">
+                <span>选中时消息提示</span>
+                <el-switch :model-value="props.notifySelected" aria-label="选中时消息提示" @update:model-value="emit('update:notifySelected', $event === true)" />
+              </div>
+              <div class="settings-row">
+                <span>取消选中时消息提示</span>
+                <el-switch :model-value="props.notifyDeselected" aria-label="取消选中时消息提示" @update:model-value="emit('update:notifyDeselected', $event === true)" />
+              </div>
             </div>
           </section>
           <button ref="shortcutEntry" type="button" class="settings-detail-entry settings-shortcuts-entry" @click="openDetail('shortcuts')">
@@ -569,7 +574,7 @@ const mouseGestures: { keys: string[], label: string }[] = [
           <ReaderToolbarEditor ref="toolbarEditor" :items="readerPrefs.items" hide-heading hide-footer @apply="applyItems" @cancel="backToOverview" />
         </section>
         <section v-else class="settings-category settings-detail" aria-label="快捷键与操作说明">
-          <div v-for="group in [{ name: '影像选择', items: shortcuts.slice(0, 3) }, { name: '阅读与导航', items: shortcuts.slice(3) }, { name: '鼠标手势', items: mouseGestures }]" :key="group.name" class="shortcut-section">
+          <div v-for="group in shortcutGroups" :key="group.name" class="shortcut-section">
             <h3 class="shortcut-group-title">
               {{ group.name }}
             </h3>

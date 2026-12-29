@@ -56,6 +56,10 @@ RUN set -eux; \
     jar tf "${JAR}" | grep -q '^BOOT-INF/classes/static/assets/'
 
 FROM eclipse-temurin:21-jre
+# Refresh the Ubuntu runtime packages even when the JRE base image predates a security update.
+RUN apt-get -o APT::Update::Error-Mode=any update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade && \
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 # 创建非 root 用户运行应用

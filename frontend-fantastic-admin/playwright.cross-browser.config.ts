@@ -1,3 +1,6 @@
+import { mkdirSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import process from 'node:process'
 import { defineConfig, devices } from '@playwright/test'
 import base from './playwright.config'
 
@@ -40,6 +43,28 @@ const workflowChecks = [
 ].map(name => `**/${name}.spec.ts`)
 const routeMatrix = /candidate-route-matrix\.qualification\.ts$/
 
+// macOS 的 Firefox 同时使用 HOME 和 Core Foundation 的用户目录。
+// 仅为显式启用本地缓存的 Firefox 进程隔离配置，避免写入日常浏览器目录。
+function firefoxOptions() {
+  const root = process.env.MRR_CACHE_ROOT
+  if (process.platform !== 'darwin' || !root || !isAbsolute(root)) {
+    return {}
+  }
+  const home = join(root, 'firefox-home')
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  return {
+    launchOptions: {
+      env: {
+        HOME: home,
+        CFFIXED_USER_HOME: home,
+        TMPDIR: join(root, 'tmp'),
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        LANG: process.env.LANG ?? 'en_US.UTF-8',
+      },
+    },
+  }
+}
+
 export default defineConfig({
   ...base,
   workers: 2,
@@ -63,7 +88,7 @@ export default defineConfig({
     {
       name: 'firefox',
       testMatch: [routeMatrix, ...workflowChecks],
-      use: { ...devices['Desktop Firefox'] },
+      use: { ...devices['Desktop Firefox'], ...firefoxOptions() },
       dependencies: ['warmup'],
     },
     {

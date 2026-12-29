@@ -1,10 +1,12 @@
 import type { EffectScope, Ref } from 'vue'
 import type { GalleryImage } from '../../types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { effectScope, reactive, ref } from 'vue'
 import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchivePrint } from '../useArchivePrint'
 
+const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true })
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 const api = vi.hoisted(() => ({
   getSelectedImagesPdfExportPlan: vi.fn(),
   downloadSelectedImagesPdf: vi.fn(),
@@ -45,6 +47,10 @@ describe('选页 PDF 异步生命周期', () => {
   }
 
   beforeEach(() => {
+    user.token = 'synthetic'
+    user.sessionEpoch = 1
+    user.permissions = ['record:read', 'record:download', 'record:pdf:export']
+    user.sharedSessionIsCurrent = () => true
     vi.resetAllMocks()
     vi.useFakeTimers()
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
@@ -259,5 +265,65 @@ describe('选页 PDF 异步生命周期', () => {
     await pending
     expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled()
+  })
+
+  it('撤销并恢复PDF权限不会复活旧合成请求', async () => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
+    const blob = deferred<Blob>()
+    clientPdf.createPdfFromImageUrls.mockReturnValue(blob.promise)
+    const { pdf } = setup()
+    const task = pdf.exportSelectedPdf(images)
+    await Promise.resolve()
+    const signal = clientPdf.createPdfFromImageUrls.mock.calls[0][2] as AbortSignal
+    user.permissions = ['record:read']
+    expect(signal.aborted).toBe(true)
+    user.permissions = ['record:read', 'record:pdf:export']
+    blob.resolve(new Blob(['synthetic']))
+    await task
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('相同ID的影像地址变化使旧PDF请求失效', async () => {
+    const plan = deferred<unknown>()
+    api.getSelectedImagesPdfExportPlan.mockReturnValue(plan.promise)
+    const { pdf } = setup()
+    const task = pdf.exportSelectedPdf(images)
+    selected.value = [{ ...images[0], imageUrl: '/replacement.jpg' }]
+    plan.resolve({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
+    await task
+    expect(clientPdf.createPdfFromImageUrls).not.toHaveBeenCalled()
+  })
+
+  it('共享会话被替换后不交付服务端PDF', async () => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_STREAM' } })
+    const blob = deferred<Blob>()
+    api.downloadSelectedImagesPdf.mockReturnValue(blob.promise)
+    const { pdf } = setup()
+    const task = pdf.exportSelectedPdf(images)
+    await Promise.resolve()
+    user.sharedSessionIsCurrent = () => false
+    blob.resolve(new Blob(['synthetic']))
+    await task
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(pdf.exportingPdf.value).toBe(false)
+  })
+
+  it('未知规划模式不能退回服务端下载', async () => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'UNKNOWN' } })
+    api.downloadSelectedImagesPdf.mockResolvedValue(new Blob(['synthetic']))
+    const { pdf } = setup()
+    await pdf.exportSelectedPdf(images)
+    expect(api.downloadSelectedImagesPdf).not.toHaveBeenCalled()
+    expect(message.error).toHaveBeenCalled()
+  })
+
+  it('会话代次变化清理已完成任务', async () => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'BACKEND_JOB' } })
+    api.createArchiveExportJob.mockResolvedValue({ data: { ...pendingJob, status: 'SUCCESS' } })
+    const { pdf } = setup()
+    await pdf.exportSelectedPdf(images)
+    expect(pdf.pdfJob.value?.id).toBe('old-pdf')
+    user.sessionEpoch++
+    expect(pdf.pdfJob.value).toBeNull()
   })
 })

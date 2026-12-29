@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { downloadExportJobWithResume } from '@/views/statistics/archive/utils/resumable-export-download'
 import { downloadArchiveExportJob, downloadArchivePdf, downloadArchiveZip, downloadSelectedImagesPdf } from '../archive-export'
 
+const origin = { authOriginToken: 'synthetic-session', authOriginEpoch: 1, authSessionToken: 'synthetic-session' }
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => ({ token: 'synthetic-session', sessionEpoch: 1 }) }))
+
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/index', () => ({ default: api, getRequest: vi.fn(), postRequest: vi.fn() }))
 
@@ -44,6 +47,7 @@ describe('archive export transport budget', () => {
       cancelRequested: false,
     })).rejects.toThrow('分批')
     expect(api.get).toHaveBeenCalledOnce()
+    expect(api.get.mock.calls[0][1]).toMatchObject(origin)
     expect(api.get.mock.calls[0][1].headers.Range).toBe('bytes=0-9')
     expect(truncate).toHaveBeenCalledWith(0)
     expect(close).toHaveBeenCalledOnce()
@@ -106,5 +110,23 @@ describe('archive export transport budget', () => {
     api.get.mockRejectedValue(error)
     await expect(downloadArchiveExportJob('synthetic-job')).rejects.toBe(error)
     expect(api.get).toHaveBeenCalledOnce()
+  })
+  it('refuses malformed digest before requesting bytes', async () => {
+    api.get.mockResolvedValue(new Blob(['zip']))
+    await expect(downloadArchiveExportJob('synthetic-job', undefined, { bytes: 3, sha256: 'bad' })).rejects.toThrow('摘要')
+    expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it('rejects partial response with correct metadata but wrong actual byte length', async () => {
+    api.get.mockImplementation(async (_url, config) => config.transformResponse[0](new Blob(['x']), new AxiosHeaders({
+      'content-range': 'bytes 0-2/10',
+      'etag': `"${'a'.repeat(64)}"`,
+    }), 206))
+    await expect(downloadArchiveExportJob('synthetic-job', 'bytes=0-2', { bytes: 10, sha256: 'a'.repeat(64) })).rejects.toThrow('长度')
+  })
+
+  it('rejects successful response without HTTP status evidence', async () => {
+    api.get.mockImplementation(async (_url, config) => config.transformResponse[0](new Blob(['zip']), new AxiosHeaders(), undefined))
+    await expect(downloadArchiveExportJob('synthetic-job', undefined, { bytes: 3 })).rejects.toThrow('导出')
   })
 })

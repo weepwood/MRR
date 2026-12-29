@@ -7,6 +7,7 @@ import {
   setExternalArchiveSession,
 } from '@/api/modules/external-archive'
 import { beginArchiveEntry, firstQueryValue, isExternalTicketArchiveRoute, setArchiveAccessMode } from '@/utils/archive-access-mode'
+import { chooseArchiveCase } from '@/utils/archive-case-selection'
 import { readDemoLoggedOut } from '@/utils/auth-storage'
 import { getRequestErrorStatus } from '@/utils/request-error-message'
 import setupProgress from './progress'
@@ -35,12 +36,17 @@ export function setupRoutes(router: Router) {
     }
 
     if (isExternalTicketArchiveRoute(to.name, to.query)) {
+      const bah = firstQueryValue(to.query.bah)
+      const sjh = firstQueryValue(to.query.sjh)
       try {
         const response = await getExternalArchiveContext({ timeout: EXTERNAL_CONTEXT_TIMEOUT, signal })
         if (signal.aborted) { return false }
         const session = response.data
-        if (!session?.cases?.length) {
+        if (!session?.cases?.length || !Number.isFinite(session.expiresIn) || session.expiresIn <= 0) {
           throw new Error('外部系统未授权任何可访问的影像病案')
+        }
+        if (!chooseArchiveCase(session.cases, bah, sjh, true)) {
+          throw new Error('未能确认指定的住院记录')
         }
         setExternalArchiveSession(session)
         setArchiveAccessMode(EXTERNAL_TICKET_ACCESS_MODE)
@@ -50,8 +56,6 @@ export function setupRoutes(router: Router) {
         if (signal.aborted) { return false }
         clearExternalArchiveSession()
         setArchiveAccessMode('internal')
-        const bah = firstQueryValue(to.query.bah)
-        const sjh = firstQueryValue(to.query.sjh)
         return {
           name: 'externalArchive',
           replace: true,

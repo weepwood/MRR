@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, ref } from 'vue'
+import { effectScope, reactive, ref } from 'vue'
 import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { ArchiveFileRecoveryError } from '../../utils/resumable-export-download'
 import { useArchiveExportJob } from '../useArchiveExportJob'
 import { useArchiveSelectedZip } from '../useArchiveSelectedZip'
 
+const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true })
+vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 const api = vi.hoisted(() => ({
   createArchiveExportJob: vi.fn(),
   getArchiveExportJob: vi.fn(),
@@ -54,6 +56,13 @@ function deferred<T>() {
   })
   return { promise, resolve }
 }
+
+beforeEach(() => {
+  user.token = 'synthetic'
+  user.sessionEpoch = 1
+  user.permissions = ['record:read', 'record:download', 'record:pdf:export']
+  user.sharedSessionIsCurrent = () => true
+})
 
 describe('useArchiveExportJob', () => {
   it('选择变化后取消迟到创建的选中ZIP，不恢复旧任务或启动下载', async () => {
@@ -623,6 +632,56 @@ describe('useArchiveExportJob', () => {
     scope.stop()
     await task.cancel()
     expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+  })
+
+  it('账号切换后迟到创建不使用新账号取消旧任务', async () => {
+    const pending = deferred<{ data: ReturnType<typeof job> }>()
+    api.createArchiveExportJob.mockReturnValueOnce(pending.promise)
+    const scope = effectScope()
+    try {
+      const task = scope.run(() => useArchiveExportJob('PDF'))!
+      const running = task.start({ format: 'PDF', ids: [1, 2] })
+      user.token = 'replacement'
+      user.sessionEpoch++
+      pending.resolve({ data: job('old-account', 'PENDING') })
+      await running
+      expect(task.job.value).toBeNull()
+      expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+      expect(message.info).not.toHaveBeenCalled()
+    }
+    finally { scope.stop() }
+  })
+
+  it('撤销后恢复导出权限不能恢复迟到任务或自动取消', async () => {
+    const pending = deferred<{ data: ReturnType<typeof job> }>()
+    api.createArchiveExportJob.mockReturnValueOnce(pending.promise)
+    const scope = effectScope()
+    try {
+      const task = scope.run(() => useArchiveExportJob('PDF'))!
+      const running = task.start({ format: 'PDF', ids: [1, 2] })
+      user.permissions = ['record:read']
+      user.permissions = ['record:read', 'record:pdf:export']
+      pending.resolve({ data: job('old-permission', 'PENDING') })
+      await running
+      expect(task.job.value).toBeNull()
+      expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+    }
+    finally { scope.stop() }
+  })
+
+  it('共享令牌替换后禁止使用新账号取消旧任务', async () => {
+    const scope = effectScope()
+    const task = scope.run(() => useArchiveExportJob('PDF'))!
+    try {
+      api.createArchiveExportJob.mockResolvedValue({ data: job('old', 'PENDING') })
+      await task.start({ format: 'PDF', ids: [1, 2] })
+      expect(task.job.value?.id).toBe('old')
+      user.sharedSessionIsCurrent = () => false
+      await task.cancel()
+      await task.discard()
+      expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+    }
+    finally { scope.stop() }
   })
 })
 

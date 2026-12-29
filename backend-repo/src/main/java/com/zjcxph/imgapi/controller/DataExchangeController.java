@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -163,6 +164,16 @@ public class DataExchangeController {
     @RequirePermissions({"record:read"})
     public void downloadScanTemplate(HttpServletResponse response) throws IOException {
         writeTemplate(response, "mr_scan_template.csv", ScanDataExchangeService.TEMPLATE_HEADERS);
+    }
+
+    public record PatientCsvQuery(String keyword, Long afterId) {}
+
+    // 旧客户端仍可用 GET。两种请求均走 exportPatients 的披露审计和同一分卷实现。
+    @Operation(summary = "通过请求体按条件导出患者 CSV")
+    @PostMapping(value = "/patients/export/csv", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @RequirePermissions({"record:read"})
+    public void exportPatients(@RequestBody PatientCsvQuery query, HttpServletResponse response) throws IOException {
+        exportPatients(query.keyword(), query.afterId(), response);
     }
 
     @Operation(summary = "按条件导出患者 CSV")

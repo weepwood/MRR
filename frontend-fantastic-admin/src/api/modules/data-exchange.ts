@@ -1,6 +1,7 @@
 import { demoCsvResponse, isDemoFileMode } from '../demo-file'
 import { getRequest, postRequest } from '../index'
-import { getRawRequest } from '../raw-response'
+import { getRawRequest, postRawRequest } from '../raw-response'
+import { sessionOrigin } from '../session-origin'
 
 export type DataExchangeDataset = 'patients' | 'statistics' | 'archive-boxes' | 'scan'
 export type DataExchangeExportDataset = DataExchangeDataset | 'archives'
@@ -91,11 +92,14 @@ export function downloadDataExchangeTemplate(dataset: DataExchangeDataset) {
 export function exportDataExchangeCsv(
   dataset: DataExchangeExportDataset,
   params: Record<string, string | number | undefined>,
+  signal?: AbortSignal,
 ) {
-  if (isDemoFileMode) { return getRequest<{ text: string, name: string }>(`/api/v1/data-exchange/${dataset}/export/csv`, { params }).then(r => demoCsvResponse(r.data)) }
-  return getRawRequest<Blob>(`/api/v1/data-exchange/${dataset}/export/csv`, {
-    params,
-    responseType: 'blob',
-    timeout: 5 * 60 * 1000,
-  })
+  const options = { ...sessionOrigin(), signal, skipGlobalError: true, timeout: 5 * 60 * 1000 }
+  if (dataset === 'patients') {
+    const patientCsv = '/api/v1/data-exchange/patients/export/csv'
+    if (isDemoFileMode) { return postRequest<{ text: string, name: string }>(patientCsv, params, options).then(r => demoCsvResponse(r.data)) }
+    return postRawRequest<Blob>(patientCsv, params, { ...options, responseType: 'blob' })
+  }
+  if (isDemoFileMode) { return getRequest<{ text: string, name: string }>(`/api/v1/data-exchange/${dataset}/export/csv`, { ...options, params }).then(r => demoCsvResponse(r.data)) }
+  return getRawRequest<Blob>(`/api/v1/data-exchange/${dataset}/export/csv`, { ...options, params, responseType: 'blob' })
 }

@@ -28,6 +28,7 @@ public class ReadOnlyDegradationInterceptor implements HandlerInterceptor {
             "/api/v1/patients/idcard",
             "/api/v1/patients/query",
             "/api/v1/patients/export/excel",
+            "/api/v1/data-exchange/patients/export/csv",
             "/api/v1/scan/page/condition",
             "/api/v1/scan/cursor/condition",
             "/api/v1/archive-exports/plan/**",

@@ -4,6 +4,7 @@ import type { ArchiveExportJob } from '@/api/modules/archive-export'
 export interface ArchiveExportControl {
   name: string
   requiresSelection: boolean
+  disabledReason?: string
   job: ArchiveExportJob | null
   issue: ArchivePollIssue | null
   busy: boolean

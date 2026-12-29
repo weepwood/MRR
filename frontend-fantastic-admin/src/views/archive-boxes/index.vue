@@ -10,7 +10,7 @@ import type {
 import type { MetricTone, MetricValueTone } from '@/components/MrrMetricCard/types'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
 import { ElMessage } from 'element-plus'
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, toRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, shallowRef, toRef, useTemplateRef, watch } from 'vue'
 import {
   createArchiveBoxRecord,
   deleteArchiveBoxRecord,
@@ -43,6 +43,8 @@ import useAuth from '@/utils/composables/useAuth'
 import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 
+import ArchiveBoxBatchLookup from './ArchiveBoxBatchLookup.vue'
+
 defineOptions({ name: 'ArchiveBoxesPage' })
 
 type ViewMode = 'records' | 'boxes'
@@ -50,12 +52,29 @@ type ViewMode = 'records' | 'boxes'
 const activeView = ref<ViewMode>('records')
 const defaultRecordFilters = { keyword: '', bah: '', sjh: '', boxNo: '', status: '' as ArchiveBoxStatus | '' }
 const sourceBox = ref('')
+const batchOpen = ref(false)
+type RecordQuery = typeof defaultRecordFilters & { page: number, size: number }
+let submittedRecords: RecordQuery | undefined
+// 仅保留明细进入箱号前的一层位置。返回重新查询，不缓存旧行或写入浏览器存储。
+const recordOrigin = shallowRef<{
+  submitted: RecordQuery
+  draft: typeof defaultRecordFilters
+  total: number
+  rowId?: number
+  boxNo: string
+}>()
 const resultsPanel = ref<InstanceType<typeof MrrDataTablePanel>>()
 const userStore = useUserStore()
 const { auth } = useAuth()
 const canRead = computed(() => userStore.isSessionVerified && auth('record:read'))
 const canEdit = computed(() => canRead.value && auth('record:edit'))
-const session = { key: () => String(userStore.sessionEpoch), allowed: () => canRead.value }
+// 按筛选栏可用宽度决定是否显示文字。箱号视图只有一个条件，只读用户也少一个新增按钮。
+const actionLabelWidth = computed(() => {
+  // 五个输入框的紧凑基准宽度，加上四个框间距和一处按钮间距。
+  const fields = activeView.value === 'records' ? 108 + 152 + 128 * 2 + 152 + 4 * 5 : 0
+  return fields + (canEdit.value ? 324 : 246)
+})
+const session = { key: () => String(userStore.sessionEpoch), allowed: () => canRead.value && userStore.sharedSessionIsCurrent() }
 const recordsError = ref('')
 const boxesError = ref('')
 const summaryError = ref('')
@@ -69,8 +88,8 @@ const {
   loading: recordsLoading,
   query: filters,
   loadData: loadRecords,
-  handleSearch,
-  resetFilters,
+  handleSearch: searchRecords,
+  resetFilters: resetRecords,
   handlePageChange: changeRecordPage,
   handleSizeChange: changeRecordSize,
   resultVersion: recordVersion,
@@ -80,7 +99,10 @@ const {
   immediate: false,
   session: { ...session, onReset: () => { recordsError.value = '' } },
   fetchApi: async (params, { isCurrent, signal }) => {
-    if (isCurrent()) { recordsError.value = '' }
+    if (isCurrent()) {
+      submittedRecords = { ...params }
+      recordsError.value = ''
+    }
     try {
       return await getArchiveBoxRecords({
         page: params.page,
@@ -283,22 +305,64 @@ async function refreshAll() {
   ])
 }
 
-async function openBox(boxNo: string) {
+function handleSearch() {
+  recordOrigin.value = undefined
+  return searchRecords()
+}
+
+function resetFilters() {
+  recordOrigin.value = undefined
+  return resetRecords()
+}
+
+async function openBox(boxNo: string, rowId?: number) {
   if (!canRead.value || loading.value) { return }
   const fromList = activeView.value === 'boxes'
   if (fromList) { sourceBox.value = boxNo }
+  else if (!sourceBox.value && !recordOrigin.value && submittedRecords) {
+    recordOrigin.value = { submitted: submittedRecords, draft: { ...filters }, total: total.value, rowId, boxNo }
+  }
   activeView.value = 'records'
   // 箱号是独立查询入口，不能把上一次明细的筛选草稿一起提交。
   Object.assign(filters, defaultRecordFilters, { boxNo })
-  const pending = handleSearch()
-  if (fromList) {
+  const pending = searchRecords()
+  if (fromList || recordOrigin.value) {
     await nextTick()
     const panel: HTMLElement | undefined = resultsPanel.value?.$el
-    if (panel?.isConnected && document.activeElement === document.body) {
+    // 同表切换时表格可能会复用原箱号按钮，让键盘操作也能直接返回。
+    const focused = document.activeElement
+    if (panel?.isConnected && (focused === document.body || (focused?.matches('.box-link') && panel.contains(focused)))) {
       panel.querySelector<HTMLButtonElement>('.archive-box-return')?.focus()
     }
   }
   await pending
+}
+
+async function returnToRecords() {
+  const origin = recordOrigin.value
+  if (!origin || !canRead.value || activeView.value !== 'records' || disposed) { return }
+  recordOrigin.value = undefined
+  const view = viewGeneration
+  const key = session.key()
+  const { page: previousPage, size: previousSize, ...query } = origin.submitted
+  // 同时还原总数，防止分页器按箱内条数把原页码截回第一页。
+  total.value = origin.total
+  page.value = previousPage
+  size.value = previousSize
+  Object.assign(filters, query)
+  // useCrudList 同步截取提交参数。未提交输入只回到输入框，失败重试仍使用提交快照。
+  const pending = loadRecords()
+  const submitted = submittedRecords
+  Object.assign(filters, origin.draft)
+  await pending
+  await nextTick()
+  const panel: HTMLElement | undefined = resultsPanel.value?.$el
+  if (!panel?.isConnected || view !== viewGeneration || key !== session.key() || !canRead.value
+    || submitted !== submittedRecords || document.activeElement !== document.body) { return }
+  const link = Array.from(panel.querySelectorAll<HTMLButtonElement>('.box-link')).find(button =>
+    origin.rowId != null ? button.dataset.rowId === String(origin.rowId) : button.title === origin.boxNo)
+  const target = link ?? panel.querySelector<HTMLElement>(recordsError.value ? '.app-error button' : '#archive-bah')
+  target?.focus()
 }
 
 async function returnToBoxes() {
@@ -330,15 +394,19 @@ function resetForm() {
   } satisfies ArchiveBoxRecordPayload)
 }
 
+function ownsEdit() {
+  return !disposed && canEdit.value && userStore.sharedSessionIsCurrent()
+}
+
 function openCreate() {
-  if (!canEdit.value || disposed || submitting.value || deleting.value) { return }
+  if (!ownsEdit() || submitting.value || deleting.value) { return }
   editRequest++
   resetForm()
   dialogVisible.value = true
 }
 
 async function openEdit(selected: ArchiveBoxRecord) {
-  if (!canEdit.value || disposed || submitting.value || deleting.value || !selected.id) { return }
+  if (!ownsEdit() || submitting.value || deleting.value || !selected.id) { return }
   const request = ++editRequest
   const view = viewGeneration
   const version = recordVersion.value
@@ -351,7 +419,7 @@ async function openEdit(selected: ArchiveBoxRecord) {
     // 详情读取失败时禁止使用列表的历史展示值。
     return
   }
-  if (disposed || !canEdit.value || request !== editRequest || view !== viewGeneration
+  if (!ownsEdit() || request !== editRequest || view !== viewGeneration
     || version !== recordVersion.value || row?.id !== selected.id) { return }
   editingId.value = row.id
   originalCodes = { bah: row.bah, sjh: row.sjh }
@@ -392,12 +460,12 @@ function buildPayload(): ArchiveBoxRecordPayload | null {
 }
 
 async function submitForm() {
-  if (!canEdit.value || disposed || !dialogVisible.value || submitting.value || deleting.value) { return }
+  if (!ownsEdit() || !dialogVisible.value || submitting.value || deleting.value) { return }
   const payload = buildPayload()
   if (!payload) { return }
   const id = editingId.value
   const token = operationGeneration
-  const current = () => !disposed && canEdit.value && operationGeneration === token
+  const current = () => ownsEdit() && operationGeneration === token
   submitting.value = true
   try {
     const response = id
@@ -416,13 +484,13 @@ async function submitForm() {
     // API layer reports current failures; leave the form available for retry.
   }
   finally {
-    if (current()) { submitting.value = false }
+    if (operationGeneration === token) { submitting.value = false }
   }
 }
 
 async function removeRecord(row: ArchiveBoxRecord) {
   const id = row.id
-  if (!id || !canEdit.value || disposed || deleting.value || submitting.value || loading.value || activeView.value !== 'records') { return }
+  if (!id || !ownsEdit() || deleting.value || submitting.value || loading.value || activeView.value !== 'records') { return }
   const expectedVersion = row.editVersion
   if (!expectedVersion) {
     ElMessage.warning('缺少装箱记录版本，请刷新页面后重新核对')
@@ -432,7 +500,7 @@ async function removeRecord(row: ArchiveBoxRecord) {
   const token = operationGeneration
   const view = viewGeneration
   const version = recordVersion.value
-  const current = () => !disposed && canEdit.value && operationGeneration === token
+  const current = () => ownsEdit() && operationGeneration === token
   editRequest++
   deleting.value = true
   try {
@@ -459,7 +527,7 @@ async function removeRecord(row: ArchiveBoxRecord) {
     }
   }
   finally {
-    if (current()) { deleting.value = false }
+    if (operationGeneration === token) { deleting.value = false }
   }
 }
 
@@ -502,7 +570,10 @@ function afterEditClosed() {
 }
 watch(activeView, (view) => {
   viewGeneration++
-  if (view === 'boxes') { sourceBox.value = '' }
+  if (view === 'boxes') {
+    sourceBox.value = ''
+    recordOrigin.value = undefined
+  }
 }, { flush: 'sync' })
 function invalidateWrites() {
   editRequest++
@@ -514,6 +585,9 @@ function invalidateWrites() {
 }
 watch([session.key, canRead], () => {
   summaryQuery.cancel()
+  batchOpen.value = false
+  submittedRecords = undefined
+  recordOrigin.value = undefined
   sourceBox.value = ''
   summary.value = undefined
   summaryError.value = ''
@@ -569,12 +643,16 @@ onMounted(refreshAll)
           <FaIcon name="i-lucide:arrow-left" aria-hidden="true" />
           返回箱号列表
         </el-button>
+        <el-button v-else-if="recordOrigin" class="archive-box-return" @click="returnToRecords">
+          <FaIcon name="i-lucide:arrow-left" aria-hidden="true" />
+          返回原查询
+        </el-button>
       </template>
       <template #filters>
-        <MrrFilterBar embedded :focus-ring="false" class="archive-filter-bar">
+        <MrrFilterBar embedded :focus-ring="false" :tight-below="activeView === 'records' ? 1224 : 0" class="archive-filter-bar">
           <template v-if="activeView === 'records'">
             <div class="mrr-filter-field archive-filter__keyword mrr-filter-field--keyword">
-              <el-input id="archive-keyword" v-model="filters.keyword" clearable aria-label="综合搜索" placeholder="编号/箱号/状态/备注" @keyup.enter="handleSearch">
+              <el-input id="archive-keyword" v-model="filters.keyword" clearable aria-label="综合搜索" @keyup.enter="handleSearch">
                 <template #prefix>
                   <FaIcon name="i-lucide:search" aria-hidden="true" />
                 </template>
@@ -604,9 +682,9 @@ onMounted(refreshAll)
               </el-input>
             </div>
             <div class="mrr-filter-field archive-filter__field archive-filter__box mrr-filter-field--code">
-              <el-input id="archive-box-number" v-model="filters.boxNo" :title="filters.boxNo" clearable aria-label="实际箱号" @keyup.enter="handleSearch">
+              <el-input id="archive-box-number" v-model="filters.boxNo" :title="filters.boxNo" clearable aria-label="箱号" @keyup.enter="handleSearch">
                 <template #prefix>
-                  <label for="archive-box-number" class="mrr-filter-prefix">实际箱号</label>
+                  <label for="archive-box-number" class="mrr-filter-prefix">箱号</label>
                 </template>
               </el-input>
             </div>
@@ -618,17 +696,20 @@ onMounted(refreshAll)
               </template>
             </el-input>
           </div>
-          <template #actions>
-            <MrrFilterActionButton action="search" :pending="loading" :busy="loading" @click="activeView === 'records' ? handleSearch() : searchBoxes()">
-              查询
+          <template #actions="{ width }">
+            <MrrFilterActionButton action="search" aria-label="查询" title="查询" :pending="loading" :busy="loading" @click="activeView === 'records' ? handleSearch() : searchBoxes()">
+              <span v-if="width >= actionLabelWidth">查询</span>
             </MrrFilterActionButton>
-            <MrrFilterActionButton action="reset" :pending="loading" :busy="loading" @click="activeView === 'records' ? resetFilters() : resetBoxSearch()">
-              重置
+            <MrrFilterActionButton action="reset" aria-label="重置" title="重置" :pending="loading" :busy="loading" @click="activeView === 'records' ? resetFilters() : resetBoxSearch()">
+              <span v-if="width >= actionLabelWidth">重置</span>
             </MrrFilterActionButton>
           </template>
-          <template v-if="canEdit" #business>
-            <el-button type="primary" plain :disabled="submitting || deleting" @click="openCreate">
-              <FaIcon name="i-lucide:plus" aria-hidden="true" />新增装箱记录
+          <template #business>
+            <el-button type="primary" plain :disabled="!canRead" @click="batchOpen = true">
+              <FaIcon name="i-lucide:file-search" aria-hidden="true" />批量查档
+            </el-button>
+            <el-button v-if="canEdit" type="primary" plain :disabled="submitting || deleting" @click="openCreate">
+              <FaIcon name="i-lucide:plus" aria-hidden="true" />新增
             </el-button>
           </template>
         </MrrFilterBar>
@@ -655,7 +736,7 @@ onMounted(refreshAll)
               <span class="record-code">{{ normalizeText(row.sjh) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="实际箱号" min-width="140">
+          <el-table-column label="实际箱号" min-width="156">
             <template #default="{ row }">
               <el-button
                 v-if="row.boxNo"
@@ -663,7 +744,8 @@ onMounted(refreshAll)
                 type="primary"
                 class="box-link mrr-table-text-link"
                 :title="row.boxNo"
-                @click="openBox(row.boxNo)"
+                :data-row-id="row.id"
+                @click="openBox(row.boxNo, row.id)"
               >
                 {{ row.boxNo }}
               </el-button>
@@ -775,6 +857,7 @@ onMounted(refreshAll)
       </template>
     </MrrDataTablePanel>
 
+    <ArchiveBoxBatchLookup v-if="batchOpen && canRead" v-model="batchOpen" />
     <MrrDialog
       v-model="dialogVisible"
       align-center
@@ -789,10 +872,10 @@ onMounted(refreshAll)
     >
       <el-form :disabled="submitting" label-position="top" class="mrr-edit-form mrr-edit-form--paired">
         <el-form-item label="病案号">
-          <el-input v-model="form.bah" clearable placeholder="可与上架号任选其一" />
+          <el-input v-model="form.bah" clearable placeholder="按原始病案号填写" />
         </el-form-item>
         <el-form-item label="上架号">
-          <el-input v-model="form.sjh" clearable placeholder="纯数字不足 8 位自动补零" />
+          <el-input v-model="form.sjh" clearable placeholder="按原值填写，保留前导零" />
         </el-form-item>
         <el-form-item label="实际箱号" :required="!isMissing">
           <el-input
@@ -840,30 +923,84 @@ onMounted(refreshAll)
 </template>
 
 <style scoped>
-/*
- * 装箱明细主行有综合搜索、状态、病案号、上架号、实际箱号五个条件，它们都是
- * 反查存放位置的主路径，因此不收进高级筛选，而是收紧宽度预算：
- * 综合搜索基准 180px（宽屏仍可伸展到 360px），病案号和上架号各 140px。
- * 实际箱号的前缀与编号都较长，窄屏时与状态各占一整行。
- */
+/* 五个常用条件始终保留。宽屏给完整状态、八位编号及清除按钮留出空间。 */
 .archive-filter-bar :deep(.archive-filter__keyword) {
-  flex: 1 1 180px;
-  max-width: 360px;
+  flex-basis: 180px;
 }
 
-.archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.mrr-filter-field--code) {
-  flex: 0 1 140px;
-  width: 140px;
+.archive-filter-bar.mrr-filter-bar--adaptive :deep(.archive-filter__keyword) {
+  flex-basis: 158px;
+}
+
+.archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.archive-filter__field) {
+  flex: 1 1 146px;
+  max-width: 160px;
+}
+
+.archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.archive-filter__status) {
+  flex-basis: 160px;
+  max-width: 176px;
 }
 
 .archive-filter-bar:not(.mrr-filter-bar--narrow) :deep(.archive-filter__box) {
-  flex-basis: 208px;
-  width: 208px;
+  flex-basis: 196px;
+  max-width: 208px;
+}
+
+/* 图标模式和图文模式保留相同的左右留白，不压缩按钮来容纳文字。 */
+.archive-filter-bar.mrr-filter-bar :deep(.mrr-filter-bar__commands) {
+  --mrr-button-padding-x: var(--mrr-button-padding-x-sm);
+  --mrr-button-icon-gap: var(--mrr-field-icon-gap);
+}
+
+.archive-filter-bar :deep(.mrr-filter-bar__actions .el-button) {
+  min-width: var(--mrr-control-height);
+}
+
+.archive-filter-bar.mrr-filter-bar :deep(.mrr-filter-bar__commands),
+.archive-filter-bar.mrr-filter-bar :deep(.mrr-filter-bar__actions),
+.archive-filter-bar.mrr-filter-bar :deep(.mrr-filter-bar__business) {
+  column-gap: var(--mrr-field-icon-gap);
+}
+
+/* 1280px 展开侧栏并保留滚动条后可用约 950px。留出框内标签、完整编号和清除按钮的空间。 */
+.archive-filter-bar.mrr-filter-bar--tight :deep(.el-input__prefix-inner > :last-child) {
+  margin-inline-end: var(--mrr-space-1);
+}
+
+.archive-filter-bar.mrr-filter-bar--tight :deep(.el-input__suffix-inner > .el-input__clear) {
+  margin-inline-start: 0;
+}
+
+.archive-filter-bar.mrr-filter-bar--tight :deep(.el-select__wrapper) {
+  gap: var(--mrr-space-1);
+}
+
+.archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__keyword) {
+  flex-basis: 108px;
+}
+
+.archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__field) {
+  flex-basis: 128px;
+}
+
+.archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__status) {
+  flex-basis: 152px;
+}
+
+.archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__box) {
+  flex-basis: 152px;
 }
 
 .archive-filter-bar.mrr-filter-bar--narrow :deep(.archive-filter__status),
 .archive-filter-bar.mrr-filter-bar--narrow :deep(.archive-filter__box) {
   grid-column: 1 / -1;
+}
+
+@media (max-width: 389px) {
+  .archive-filter-bar.mrr-filter-bar--narrow :deep(.mrr-filter-field--code) {
+    grid-column: 1 / -1;
+  }
 }
 
 .record-code,

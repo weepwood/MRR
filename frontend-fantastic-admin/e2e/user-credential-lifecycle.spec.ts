@@ -332,3 +332,35 @@ test.describe('用户凭据生命周期', () => {
     expect(submissions).toBe(1)
   })
 })
+
+test('取消密码重置立即清空输入，重新打开后不恢复旧密码', async ({ page }) => {
+  const user = { id: 20, username: 'doctor.test', displayName: '测试医生', roleCode: 'DOCTOR', status: 'active' }
+  await page.addInitScript((profile) => {
+    localStorage.clear()
+    localStorage.setItem('token', 'admin-token')
+    localStorage.setItem('profile', JSON.stringify(profile))
+    localStorage.setItem('permissions', JSON.stringify(profile.permissions))
+  }, adminProfile)
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { code: 200, data: adminProfile } }))
+  await page.route('**/api/v1/auth/users?*', route => route.fulfill({ json: { code: 200, data: { list: [user], total: 1 } } }))
+  let requests = 0
+  await page.route('**/api/v1/auth/users/20/password/reset', async (route) => {
+    requests++
+    await route.fulfill({ status: 403, json: { code: 403 } })
+  })
+  await page.goto('/users', { waitUntil: 'domcontentloaded' })
+  const row = page.getByRole('row').filter({ hasText: '测试医生' })
+  const dialog = page.getByRole('dialog', { name: '重置用户密码' })
+  async function openReset() {
+    await row.getByRole('button', { name: '更多操作' }).click()
+    await page.getByRole('menuitem', { name: '重置密码' }).click()
+    await expect(dialog).toBeVisible()
+  }
+  await openReset()
+  await dialog.getByLabel('当前管理员密码').fill('synthetic-admin-only')
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await openReset()
+  await expect(dialog.getByLabel('当前管理员密码')).toHaveValue('')
+  expect(requests).toBe(0)
+})

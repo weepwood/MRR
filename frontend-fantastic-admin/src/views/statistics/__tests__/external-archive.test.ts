@@ -99,6 +99,39 @@ describe('external archive timeout recovery', () => {
     expect(sessionStorage.getItem('MRR-EXTERNAL-ARCHIVE:session')).toBeNull()
   })
 
+  it.each(['ticket', 'cookie'])('指定住院记录与 %s 返回的授权不匹配时不能回退到首项', async (entry) => {
+    route.query = { bah: '000123', sjh: '02', ...(entry === 'ticket' ? { ticket: 'synthetic' } : {}) }
+    const grant = { ...session, cases: [{ bah: '000123', sjh: '01' }, { bah: '123', sjh: '02' }] }
+    const request = entry === 'ticket' ? api.exchangeExternalArchiveTicket : api.getExternalArchiveContext
+    request.mockResolvedValueOnce({ data: grant })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('重新发起访问')
+    wrapper.unmount()
+  })
+
+  it('明确传入匹配的病案号和上架号时只打开对应的住院记录', async () => {
+    route.query = { ticket: 'synthetic', bah: '000123', sjh: '02' }
+    const grant = { ...session, cases: [{ bah: '000123', sjh: '01' }, { bah: '000123', sjh: '02' }] }
+    api.exchangeExternalArchiveTicket.mockResolvedValueOnce({ data: grant })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(api.setExternalArchiveSession).toHaveBeenCalledWith(grant)
+    expect(router.replace).toHaveBeenCalledWith({ path: '/archive', query: { external: 'ticket', bah: '000123', sjh: '02' } })
+    wrapper.unmount()
+  })
+
+  it('时间无效的外部授权不能跳转到档案页', async () => {
+    api.exchangeExternalArchiveTicket.mockResolvedValue({ data: { ...session, expiresIn: 0 } })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
+    expect(router.replace).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('clears unverified memory state and offers recovery actions after a timeout', async () => {
     api.exchangeExternalArchiveTicket.mockRejectedValue({
       code: 'ECONNABORTED',
@@ -116,12 +149,13 @@ describe('external archive timeout recovery', () => {
     expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
   })
 
-  it('continues with a longer timeout and reuses a verified server session when available', async () => {
+  it('continues with a longer timeout using the same ticket, never an unrelated cookie', async () => {
     api.exchangeExternalArchiveTicket.mockRejectedValueOnce({
       code: 'ETIMEDOUT',
       message: 'request timed out',
     })
-    api.getExternalArchiveContext.mockResolvedValueOnce({ data: session })
+    api.getExternalArchiveContext.mockResolvedValueOnce({ data: { ...session, externalUserId: 'old-cookie' } })
+    api.exchangeExternalArchiveTicket.mockResolvedValueOnce({ data: session })
 
     const wrapper = mountPage()
     await flushPromises()
@@ -132,7 +166,8 @@ describe('external archive timeout recovery', () => {
     await flushPromises()
     await wrapper.vm.$nextTick()
 
-    expect(api.getExternalArchiveContext).toHaveBeenCalledExactlyOnceWith({ timeout: 180_000, signal: expect.any(AbortSignal) })
+    expect(api.getExternalArchiveContext).not.toHaveBeenCalled()
+    expect(api.exchangeExternalArchiveTicket).toHaveBeenLastCalledWith('ticket-123', { timeout: 180_000, signal: expect.any(AbortSignal) })
     expect(api.setExternalArchiveSession).toHaveBeenCalledWith(session)
     expect(router.replace).toHaveBeenCalledWith({
       path: '/archive',
@@ -153,5 +188,48 @@ describe('external archive timeout recovery', () => {
     expect(wrapper.text()).not.toContain('继续等待')
     expect(api.clearExternalArchiveSession).toHaveBeenCalled()
     expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
+  })
+  it('离开票据交换页后迟到成功不能恢复会话或导航', async () => {
+    let resolve!: (value: unknown) => void
+    api.exchangeExternalArchiveTicket.mockReturnValueOnce(new Promise((r) => { resolve = r }))
+    const wrapper = mountPage()
+    wrapper.unmount()
+    resolve({ data: session })
+    await flushPromises()
+    expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+  it('离开旧交换页后迟到错误不能清除新会话', async () => {
+    let reject!: (reason: unknown) => void
+    api.exchangeExternalArchiveTicket.mockReturnValueOnce(new Promise((_r, j) => { reject = j }))
+    const wrapper = mountPage()
+    wrapper.unmount()
+    api.clearExternalArchiveSession.mockClear()
+    reject({ response: { status: 401 } })
+    await flushPromises()
+    expect(api.clearExternalArchiveSession).not.toHaveBeenCalled()
+  })
+  it('已消费票据的重试不读取旧Cookie并提示重新发起', async () => {
+    api.exchangeExternalArchiveTicket.mockRejectedValueOnce({ code: 'ETIMEDOUT' })
+      .mockRejectedValueOnce({ response: { status: 401 } })
+    api.getExternalArchiveContext.mockResolvedValue({ data: session })
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text() === '重新尝试')!.trigger('click')
+    await flushPromises()
+    expect(api.getExternalArchiveContext).not.toHaveBeenCalled()
+    expect(api.setExternalArchiveSession).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('请从外部系统重新发起访问')
+    wrapper.unmount()
+  })
+  it('无票据入口仍允许恢复已授权Cookie上下文', async () => {
+    route.query = {}
+    api.getExternalArchiveContext.mockResolvedValueOnce({ data: session })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(api.getExternalArchiveContext).toHaveBeenCalledOnce()
+    expect(api.setExternalArchiveSession).toHaveBeenCalledWith(session)
+    expect(router.replace).toHaveBeenCalledOnce()
+    wrapper.unmount()
   })
 })

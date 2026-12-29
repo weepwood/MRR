@@ -178,6 +178,14 @@ search:read
 
 令牌有效期及会话绑定见[身份证令牌](./security.md#aes-与身份证令牌)。禁止记录完整号码、令牌或完整查询地址。
 
+## 统计明细批量查询
+
+`POST /api/v1/statistics/batch-query` 返回与普通统计明细相同的分页结构。请求体中的 `batch` 接受 1 至 200 项。每项含 `sjh`、`bah` 或同时含两者，整批列结构须一致。单个编号为 1 至 64 个字符的字符串，保留前导零。两列按同一行匹配。病案号只用于筛选登记，可能命中多条记录。
+
+可同时提供 `keyword`、`bah`、`sjh`、`type`、`startDate`、`endDate`、`page`、`size`、`sortBy` 和 `sortOrder`。批量编号精确匹配，顶层筛选沿用原有语义。页码从 1 开始，默认每页 100 条，最多 1,000 条。
+
+`POST /api/v1/statistics/batch-query/export/csv` 使用相同筛选，忽略分页与排序参数，按原统计 CSV 规则导出，最多 100,000 条。两条接口均要求 `statistics:read` 并执行医疗披露审计。批量编号只放在 JSON 请求体。原有单项查询和导出接口不变。
+
 ## 统计导入回执
 
 `POST /api/v1/data-exchange/statistics/import` 需要 `record:edit`。在成功回执中，`insertedRows` 为新增数，`matchedRows` 为匹配已有行数，兼容字段 `updatedRows` 也表示匹配数。`changedRows` 在预检时代表预计变化，正式提交后代表实际变化。原样重放一条已有上架号的记录会匹配 1 行、变化 0 行。旧回执缺少变化数时，客户端应显示「匹配已有（含未变化）」，不能据此推断写入量。
@@ -237,6 +245,15 @@ Nginx `auth_request` 与后端直连校验应保持相同权限判断。
 - 修改数据库结构时新增 Flyway 增量迁移，不修改已执行的迁移。
 - OpenAPI 说明以 Controller 与 DTO 注解为主。
 - PR 写明影响范围和兼容性。
+
+### 批量查档与清单输出
+
+- `POST /api/v1/archive-box-records/batch-lookup` 读取清单，操作审计为 `BOX_QUERY`。
+- `POST /api/v1/archive-box-records/batch-lookup/export` 在打印或 CSV 输出前重新读取同一组原始编号，操作审计为 `BOX_EXPORT`。返回 JSON，客户端逐项比对，通过后才输出。请求成功不代表实际出纸或文件交付。
+
+两个入口均需 `record:read` 和医疗审计准入。请求体示例为 `{"items":[{"sjh":"00000001"},{"bah":"00000002","sjh":"00000003"}]}`。每次 1–200 行，每个编号最多 64 个字符。只精确匹配装箱记录原值，不套用明细筛选的包含匹配和统计提示。
+
+结果按请求顺序返回 `bah`、`sjh`、`boxNo`、`status`。除装箱状态外，`NOT_FOUND` 表示没有该上架号，`MISMATCH` 表示病案号不符，`AMBIGUOUS` 表示多条匹配。这三种情况不返回其他候选的病案号和箱号。
 
 ### 装箱记录删除版本
 

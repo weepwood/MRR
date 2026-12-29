@@ -20,6 +20,10 @@ RUN set -eux; \
     ! jar tf "${JAR}" | grep -q '^BOOT-INF/classes/application-local.properties$'
 
 FROM eclipse-temurin:21-jre
+# Refresh the Ubuntu runtime packages even when the JRE base image predates a security update.
+RUN apt-get -o APT::Update::Error-Mode=any update && \
+    DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade && \
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN groupadd -r app && useradd -r -g app appuser \
     && mkdir -p /app/logs /app/exports && chown -R appuser:app /app

@@ -152,6 +152,36 @@
         <include refid="RecordFilters" />
     </select>
 
+    <!-- 取档只按唯一上架号精确查实物记录，不套用列表的包含匹配或统计提示。 -->
+    <!-- A missing link leaves a physical observation. A contradictory link cannot confirm a location. -->
+    <sql id="ArchiveLinkConflict">
+        b.archive_id IS NOT NULL AND (
+            a.id IS NULL
+            OR (b.bah IS NOT NULL AND a.bah IS NOT NULL AND
+                app.numeric_code_key(b.bah) IS DISTINCT FROM app.numeric_code_key(a.bah))
+            OR (b.sjh IS NOT NULL AND a.sjh IS NOT NULL AND
+                app.numeric_code_key(b.sjh) IS DISTINCT FROM app.numeric_code_key(a.sjh))
+            OR (app.numeric_code_key(a.bah) ~ '^[1-9][0-9]{0,6}$'
+                AND app.numeric_code_key(b.sjh) ~ '^[0-9]+$'
+                AND app.numeric_code_key(a.bah) != app.numeric_code_key(b.sjh))
+        )
+    </sql>
+
+    <select id="conflictsWithArchive" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM app.mr_archive_box_record b LEFT JOIN app.mr_archive a ON a.id = b.archive_id
+            WHERE b.id = #{id} AND <include refid="ArchiveLinkConflict" />
+        )
+    </select>
+
+    <select id="findByShelfCodes" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+        SELECT b.bah, b.sjh, b.box_no AS boxNo,
+               CASE WHEN <include refid="ArchiveLinkConflict" /> THEN 'MISMATCH' ELSE b.status END AS status
+        FROM app.mr_archive_box_record b LEFT JOIN app.mr_archive a ON a.id = b.archive_id
+        WHERE b.sjh IN
+        <foreach collection="shelves" item="sjh" open="(" separator="," close=")">#{sjh}</foreach>
+    </select>
+
     <select id="findByRecordCode" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
         SELECT <include refid="RecordColumns" />
         FROM mr_archive_box_record abr

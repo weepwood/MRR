@@ -13,6 +13,7 @@ import {
   normalizeIdCardInput,
 } from '@/utils/identifier-input'
 import { MEDICAL_RECORD_CODE_LENGTH, requiresSjhForBah } from '@/utils/medical-record-code'
+import { hasPermission } from '@/utils/session'
 import { ARCHIVE_SEARCH_RULES } from './archive-search-rules'
 
 defineOptions({ name: 'ArchiveSearchBar' })
@@ -41,6 +42,7 @@ const searchBah = defineModel<string>('searchBah', { default: '' })
 const searchSjh = defineModel<string>('searchSjh', { default: '' })
 const searchIdCard = defineModel<string>('searchIdCard', { default: '' })
 
+const canSearchIdCard = computed(() => hasPermission('record:read') && hasPermission('search:read'))
 const recordInput = ref<InputInstance>()
 function focusRecordNumber() {
   if (!recordInput.value || props.disabled) { return }
@@ -50,7 +52,7 @@ function focusRecordNumber() {
 const shelfInput = ref<InputInstance>()
 const idCardInput = ref<InputInstance>()
 function focusField(field: 'bah' | 'sjh' | 'idCard') {
-  const target = { bah: recordInput, sjh: shelfInput, idCard: idCardInput }[field]
+  const target = { bah: recordInput, sjh: shelfInput, idCard: canSearchIdCard.value ? idCardInput : recordInput }[field]
   if (!props.disabled) { target.value?.focus() }
 }
 defineExpose({ focusRecordNumber, focusField })
@@ -71,7 +73,7 @@ const idCardHint = computed(() => describeIdCardInput(searchIdCard.value))
 const focusedField = ref<'bah' | 'sjh' | 'idCard' | null>(null)
 
 /** 身份证号优先于病案号/上架号生效，此时上架号不再强制。 */
-const idCardTakesOver = computed(() => Boolean(normalizeIdCardInput(searchIdCard.value)))
+const idCardTakesOver = computed(() => canSearchIdCard.value && Boolean(normalizeIdCardInput(searchIdCard.value)))
 const sjhRequired = computed(() => !idCardTakesOver.value && requiresSjhForBah(searchBah.value))
 
 /**
@@ -83,7 +85,10 @@ const sjhPlaceholder = computed(() => {
   if (props.labelled) { return '输入上架号' }
   return sjhRequired.value ? '上架号 *' : '上架号'
 })
-const idCardPlaceholder = computed(() => props.labelled ? '输入身份证号' : '身份证号')
+const idCardPlaceholder = computed(() => {
+  if (!canSearchIdCard.value) { return props.labelled ? '无权限查询' : '身份证号（无权限）' }
+  return props.labelled ? '输入身份证号' : '身份证号'
+})
 
 watch(searchIdCard, (value) => {
   const normalized = normalizeIdCardInput(value)
@@ -169,8 +174,9 @@ function onFieldBlur() {
               class="archive-identifier-input"
               autocomplete="off"
               aria-label="身份证号"
-              :aria-describedby="describedBy"
-              :disabled="props.disabled"
+              :title="canSearchIdCard ? undefined : '无身份证查询权限'"
+              :aria-describedby="canSearchIdCard ? describedBy : undefined"
+              :disabled="props.disabled || !canSearchIdCard"
               clearable
               maxlength="18"
               :placeholder="idCardPlaceholder"

@@ -1,9 +1,11 @@
 """Disposable PG16. Source on a private socket, isolated replay on loopback only."""
 from pathlib import Path
-import os, subprocess, tempfile, time, secrets
+import os, re, subprocess, tempfile, time, secrets
 pg=Path(os.environ['PG16']).resolve(strict=True)
 here=Path(os.environ['MRR_WORK']).resolve()
-with tempfile.TemporaryDirectory(prefix="pitr15-",dir=here) as tmp, tempfile.TemporaryDirectory(prefix='mrr-socket-',dir='/tmp') as sock:
+# pg_ctl parses the socket path as an option. Keep long or quoted work paths out of it.
+socket_parent = here if os.environ.get("MRR_CACHE_ROOT") and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,58}', str(here)) else Path('/tmp')
+with tempfile.TemporaryDirectory(prefix="pitr15-",dir=here) as tmp, tempfile.TemporaryDirectory(prefix='mrr-socket-',dir=socket_parent) as sock:
  d=Path(tmp)
  pw=secrets.token_hex(24)
  env={'PATH':'/usr/bin:/bin','PGHOST':sock,'PGPORT':'56472','PGDATABASE':'postgres','PGUSER':'mrr_test','PGPASSWORD':pw,'LC_ALL':'C','PGCONNECT_TIMEOUT':'3','PGTZ':'Asia/Shanghai'}

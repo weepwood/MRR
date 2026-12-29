@@ -22,6 +22,8 @@ public class IntegrationProperties {
         private String clientId;
         private String secret;
         private boolean enabled = true;
+        /** Only for callers authorized to attest full-patient history access for the signed operator. */
+        private boolean historyEnabled = false;
         private List<String> allowedIps = new ArrayList<>();
     }
 }

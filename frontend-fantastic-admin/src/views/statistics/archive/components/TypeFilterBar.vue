@@ -9,6 +9,8 @@ const props = defineProps<{
   typeStats: TypeStatItem[]
   totalCount: number
   selectionDisabled?: boolean
+  hideSelection?: boolean
+  switching?: boolean
   allSelected: boolean
   allIndeterminate: boolean
   isTypeSelected: (type: number) => boolean
@@ -20,6 +22,13 @@ const emit = defineEmits<{
   toggleAllSelection: []
   toggleTypeSelection: [type: number]
 }>()
+
+const panel = ref<HTMLElement>()
+const reservedHeight = ref<string>()
+// 外调只呈现有影像的分类，重验时保留原面板高度，不缓存上一份病案的类型或张数。
+watch(() => props.switching, (pending) => {
+  reservedHeight.value = pending && props.hideSelection && panel.value ? `${panel.value.offsetHeight}px` : undefined
+})
 
 const selectedType = defineModel<number | 'all'>('selectedType', { default: 'all' })
 const displayMode = defineModel<ArchiveTypeDisplayMode>('displayMode', { default: 'double-column' })
@@ -41,19 +50,20 @@ function onSelection(value: number | 'all') {
 </script>
 
 <template>
-  <div class="type-bar">
+  <div ref="panel" class="type-bar" :aria-busy="props.switching" :style="{ minHeight: reservedHeight }">
     <div class="type-tabs" :class="{ 'type-tabs--single-column': displayMode === 'single-column' }">
       <div class="type-tab-entry" :class="{ active: selectedType === 'all' }">
         <el-checkbox
+          v-if="!props.hideSelection"
           :model-value="props.allSelected"
           :indeterminate="props.allIndeterminate"
           :disabled="props.selectionDisabled || props.totalCount === 0"
           aria-label="选择全部病案"
           @change="onSelection('all')"
         />
-        <button type="button" class="type-tab" :aria-pressed="selectedType === 'all'" @click="onSelect('all', $event)">
+        <button type="button" class="type-tab" :disabled="props.switching" :aria-pressed="selectedType === 'all'" @click="onSelect('all', $event)">
           <span class="type-tab-label">全部</span>
-          <span class="type-count">{{ props.totalCount }}</span>
+          <span class="type-count">{{ props.switching ? '—' : props.totalCount }}</span>
         </button>
       </div>
       <div
@@ -63,6 +73,7 @@ function onSelection(value: number | 'all') {
         :class="{ active: selectedType === item.value, disabled: item.count === 0 }"
       >
         <el-checkbox
+          v-if="!props.hideSelection"
           :model-value="props.isTypeSelected(item.value)"
           :indeterminate="props.isTypeIndeterminate(item.value)"
           :disabled="props.selectionDisabled || item.count === 0"

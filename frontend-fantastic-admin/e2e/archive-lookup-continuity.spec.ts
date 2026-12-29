@@ -23,7 +23,11 @@ test('超长姓名和科室限制两行，可核对全文，切档后旧资料�
     await page.setViewportSize({ width, height: 768 })
     expect(await card.locator('.field-value').evaluateAll(values => values.every(el =>
       el.scrollWidth <= el.clientWidth + 1 && el.clientHeight <= 2 * Number.parseFloat(getComputedStyle(el).lineHeight) + 1))).toBe(true)
-    await expect(card.locator('.patient-field--admission-time .field-value')).toHaveText(admissionTime)
+    const date = card.locator('.patient-field--admission-time .admission-date')
+    await expect(date).toHaveText('2026-12-28')
+    await date.hover()
+    await expect(page.locator('.mrr-tooltip:visible')).toHaveText(admissionTime)
+    await page.keyboard.press('Escape')
     await expect(card.locator('.patient-field--record-number .field-value')).toHaveText(longBah)
   }
   const full = page.locator('.mrr-info-tip-content:visible')

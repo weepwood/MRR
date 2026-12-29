@@ -12,6 +12,9 @@ const api = vi.hoisted(() => ({
   getArchiveExportJob: vi.fn(),
   downloadSelectedImagesPdf: vi.fn(),
 }))
+vi.mock('@/store/modules/user', () => ({
+  useUserStore: () => ({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'ADMIN' }, sharedSessionIsCurrent: () => true }),
+}))
 vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
 vi.mock('element-plus', () => ({ ElMessage: { warning: vi.fn(), error: vi.fn(), info: vi.fn(), success: vi.fn() } }))

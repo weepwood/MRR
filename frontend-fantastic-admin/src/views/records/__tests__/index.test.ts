@@ -10,7 +10,7 @@ const { getScanCursor, tableClearSelection, tableToggleSelection } = vi.hoisted(
 const feedback = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }))
 vi.mock('@/utils/notification', () => ({ notify: feedback }))
 vi.mock('@/store/modules/menu', () => ({ useMenuStore: () => ({ hasWorkspaceSwitch: () => false }) }))
-let user: { sessionEpoch: number, isSessionVerified: boolean, profile: { roleCode: string }, permissions: string[] }
+let user: { sharedSessionIsCurrent: () => boolean, sessionEpoch: number, isSessionVerified: boolean, profile: { roleCode: string }, permissions: string[] }
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 vi.mock('@/store/modules/settings', () => ({ useSettingsStore: () => ({ settings: { app: { enablePermission: true } } }) }))
 
@@ -77,7 +77,7 @@ function button(wrapper: ReturnType<typeof mountPage>, text: string) {
 
 describe('扫描记录查询', () => {
   beforeEach(() => {
-    user = reactive({ sessionEpoch: 0, isSessionVerified: true, profile: { roleCode: 'DOCTOR' }, permissions: ['record:read'] })
+    user = reactive({ sharedSessionIsCurrent: () => true, sessionEpoch: 0, isSessionVerified: true, profile: { roleCode: 'DOCTOR' }, permissions: ['record:read'] })
     // 筛选缓存是模块级状态，逐个用例清掉，避免上一个用例保存的筛选被下一个挂载恢复。
     vi.mocked(batchDownloadRecords).mockReset()
     feedback.success.mockClear()

@@ -7,6 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [Windows 单文件管理器](deploy/windows-manager/README.md) · [决策草案](docs/adr/0013-windows-manager.md) | Go 原生本机工具 0.1.0 独立候选。已完成 macOS 合成测试、模板核对及 Windows x64 交叉构建。未接入正式打包。待隔离 Windows 验证 UAC、WinSW、目录联接、升级失败及恢复，现场验收归 #350。 |
 | P1 | [登记一致性与大档案阅片](docs/engineering/consistency-viewer-followup.md) | 已用隔离库、Chromium 和嵌入式应用核对登记、2,000 张阅片、打印与设置。千张全景已验证卡片虚拟化、逐屏、快速往返和连续换档，另抽查一万张。逐屏模拟 P95 下降，键盘和滚轮慢页、返回首页重取及内存仍需在低配实机复核。现场另查并发锁等待、无 Web Locks 的终端及实际出纸。出现错档、重复送印或旧设置覆盖时暂停相关操作。 |
 | P1 | [设置、阅片和数据交换复核](docs/engineering/workflow-review-after-settings.md) | 本地静态审查与修复，尚未运行测试。优先补验缺列整批退回、跨档选页、预设冲突和导出失效。 |
 | P1 | [系统设置第二阶段](docs/engineering/settings-phase-two.md) | 核对全院阅片与打印模板、已有个人覆盖、真实打印机方向和边距。 |

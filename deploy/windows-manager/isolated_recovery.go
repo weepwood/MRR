@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
@@ -266,4 +267,49 @@ func (v vaultEngine) replay(p restorePlan, binding localBinding, work string, re
 		time.Sleep(1500 * time.Millisecond)
 	}
 	return errTrial
+}
+
+// A successful historical job is not sufficient to accept a copy. Re-read
+// both receipts and the stopped PG16 cluster before and after the prompt.
+func (v vaultEngine) checkTrialForAcceptance(parent string, expected RecoveryResult) error {
+	if recordTime(expected.ID) == "" || !validDrive(expected.Drive) || !expected.Stopped || !expected.Verified || expected.Accepted || !vaultDir(parent) {
+		return errProof
+	}
+	var latest, receipt RecoveryResult
+	if loadVault(v.chain(), "latest-recovery.json", &latest) != nil || latest != expected ||
+		loadVault(v.chain(), "recovery-"+expected.ID+".json", &receipt) != nil || receipt != expected {
+		return errProof
+	}
+	return checkStoppedCopy(filepath.Join(parent, "trial-"+expected.ID, "data"), v.cfg.System)
+}
+
+var errCopyChanged = errors.New("无法确认隔离副本仍处于已核实的停止状态，请核对恢复目录、实例身份和进程。未登记验收")
+
+func checkStoppedCopy(data, system string) error {
+	control := filepath.Join(data, "global", "pg_control")
+	if !normalTree(filepath.Dir(control)) || !absentLocal(filepath.Join(data, "postmaster.pid")) || !absentLocal(filepath.Join(data, "standby.signal")) {
+		return errCopyChanged
+	}
+	version, err := readRegular(filepath.Join(data, "PG_VERSION"), 32)
+	if err != nil || strings.TrimSpace(version) != "16" {
+		return errCopyChanged
+	}
+	signal, err := os.Lstat(filepath.Join(data, "recovery.signal"))
+	if err != nil || !signal.Mode().IsRegular() {
+		return errCopyChanged
+	}
+	info, err := os.Lstat(control)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != 8192 {
+		return errCopyChanged
+	}
+	f, err := os.Open(control)
+	if err != nil {
+		return errCopyChanged
+	}
+	defer f.Close()
+	var identifier uint64
+	if binary.Read(f, binary.LittleEndian, &identifier) != nil || identifier == 0 || strconv.FormatUint(identifier, 10) != system {
+		return errCopyChanged
+	}
+	return nil
 }

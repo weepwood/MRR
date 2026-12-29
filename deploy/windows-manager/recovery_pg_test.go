@@ -97,6 +97,12 @@ func TestRecoveryFixture(t *testing.T) {
 		t.Fatal(r)
 	}
 	t.Log("verified read-only pause and shutdown", r.Last)
+	if e = checkStoppedCopy(filepath.Join(dir, "data"), bnd.System); e != nil {
+		t.Fatal("actual stopped copy", e)
+	}
+	if checkStoppedCopy(filepath.Join(dir, "data"), "0") == nil {
+		t.Fatal("wrong cluster accepted")
+	}
 	bnd.OID = "0"
 	other := RecoveryResult{}
 	if err := v.replay(p, bnd, filepath.Join(d, "wrong-identity"), &other, func(s string) error { return nil }); err == nil || other.Verified || !other.Stopped {

@@ -386,8 +386,22 @@ func (l *Live) AcceptRecovery(root, id string, confirmed []bool) (err error) {
 	if loadVault(v.chain(), "latest-recovery.json", &last) != nil || last.ID != id || !last.Verified || !last.Stopped || last.Accepted {
 		return errProof
 	}
+	if !validDrive(last.Drive) || !canUseDisk(last.Drive) {
+		return errProof
+	}
+	parent := restoreParent(last.Drive)
+	if e = v.checkTrialForAcceptance(parent, last); e != nil {
+		return e
+	}
 	if !l.job.confirm("已人工核对该隔离副本、业务关联和后续写入？仅登记验收，不更改数据或恢复访问。") {
 		return errors.New("已取消验收")
+	}
+	current, e := l.recoverySource(root)
+	if e != nil || current.cfg != v.cfg || !canUseDisk(last.Drive) {
+		return errProof
+	}
+	if e = current.checkTrialForAcceptance(parent, last); e != nil {
+		return e
 	}
 	audit, e := beginEvent(root, "隔离副本验收", "", nil)
 	if e != nil {

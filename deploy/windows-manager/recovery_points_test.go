@@ -117,3 +117,51 @@ func TestRecoveryUnpack(t *testing.T) {
 		t.Fatal("escape")
 	}
 }
+
+func TestAcceptRequiresStoppedTrial(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "vault")
+	if newPrivateDir(root) != nil {
+		t.Fatal("root")
+	}
+	v := vaultEngine{root: root, cfg: vaultConfig{ID: newID(), System: "7"}}
+	if v.initChain() != nil {
+		t.Fatal("chain")
+	}
+	last := RecoveryResult{ID: newID(), Drive: "D", Verified: true, Stopped: true}
+	data := filepath.Join(root, "trial-"+last.ID, "data")
+	if os.MkdirAll(filepath.Join(data, "global"), 0700) != nil {
+		t.Fatal("data")
+	}
+	control := filepath.Join(data, "global", "pg_control")
+	if os.WriteFile(control, append([]byte{7}, make([]byte, 8191)...), 0600) != nil || os.WriteFile(filepath.Join(data, "PG_VERSION"), []byte("16\n"), 0600) != nil || os.WriteFile(filepath.Join(data, "recovery.signal"), nil, 0600) != nil {
+		t.Fatal("cluster")
+	}
+	save := func(record RecoveryResult) {
+		if saveVault(v.chain(), "latest-recovery.json", record) != nil || saveVault(v.chain(), "recovery-"+record.ID+".json", record) != nil {
+			t.Fatal("save")
+		}
+	}
+	save(last)
+	if err := v.checkTrialForAcceptance(root, last); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"postmaster.pid", "standby.signal"} {
+		file := filepath.Join(data, name)
+		if os.WriteFile(file, []byte("1"), 0600) != nil || v.checkTrialForAcceptance(root, last) == nil || os.Remove(file) != nil {
+			t.Fatal(name)
+		}
+	}
+	changed := last
+	changed.Accepted = true
+	save(changed)
+	if v.checkTrialForAcceptance(root, last) == nil || v.checkTrialForAcceptance(root, changed) == nil {
+		t.Fatal("stale or repeated acceptance")
+	}
+	save(last)
+	if os.Truncate(control, 8) != nil || v.checkTrialForAcceptance(root, last) == nil {
+		t.Fatal("truncated control")
+	}
+	if os.Rename(data, data+"-moved") != nil || v.checkTrialForAcceptance(root, last) == nil {
+		t.Fatal("missing copy")
+	}
+}

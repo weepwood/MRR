@@ -302,6 +302,40 @@ describe('print readiness and cleanup', () => {
     expect(p.win.print).not.toHaveBeenCalled()
     expect(document.querySelector('iframe')).toBeNull()
   })
+  it.each(['permission', 'order', 'source'] as const)('打印窗口聚焦时发生 %s 变化，禁止送印并释放窗口', async (change) => {
+    const p = printer([true, true])
+    let allowed = true
+    p.win.focus.mockImplementationOnce(() => {
+      if (change === 'permission') { allowed = false }
+      else if (change === 'order') { p.pages.reverse() }
+      else { p.pages[0].setAttribute('src', '/synthetic-replaced.jpg') }
+    })
+    await p.task.printSelected(p.images, undefined, () => allowed)
+    expect(p.win.focus).toHaveBeenCalledOnce()
+    expect(p.win.print).not.toHaveBeenCalled()
+    expect(p.task.printing.value).toBe(false)
+    expect(document.querySelector('iframe')).toBeNull()
+    if (allowed) { expect(p.task.printPreparation.value?.state).toBe('mismatch') }
+    else { expect(message.error).not.toHaveBeenCalled() }
+  })
+
+  it('聚焦时取消并启动新任务，旧窗口不得送印或清理新窗口', async () => {
+    const p = printer([true])
+    let next: Promise<void> | undefined
+    p.win.focus.mockImplementationOnce(() => {
+      p.task.cancelPrint()
+      next = p.task.printSelected(p.images)
+    })
+    await p.task.printSelected(p.images)
+    await next
+    expect(p.win.focus).toHaveBeenCalledTimes(2)
+    expect(p.win.print).toHaveBeenCalledOnce()
+    expect(document.querySelectorAll('iframe')).toHaveLength(1)
+    expect(p.task.printing.value).toBe(true)
+    p.task.cancelPrint()
+    expect(document.querySelector('iframe')).toBeNull()
+  })
+
   it('cancels preparation without invoking native print or raising an error', async () => {
     const p = printer(['pending'])
     const pending = p.task.printSelected(p.images)

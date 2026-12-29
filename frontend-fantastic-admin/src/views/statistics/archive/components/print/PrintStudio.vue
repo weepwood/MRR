@@ -156,6 +156,12 @@ useEventListener(window, 'storage', (event) => {
   }
 })
 
+function onPresetEnter(event: Event) {
+  if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat) { return }
+  event.preventDefault()
+  void commitPreset('create')
+}
+
 async function commitPreset(action: 'create' | 'update' | 'delete') {
   if (presetDisabled.value || !open.value) { return }
   presetWriting.value = true
@@ -677,7 +683,7 @@ function confirm() {
             </MrrCommandMenu>
           </div>
           <div v-if="presetEditing" class="print-preset-edit">
-            <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" :disabled="presetDisabled" @keydown.enter.prevent="!$event.isComposing && commitPreset('create')" />
+            <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" :disabled="presetDisabled" @keydown.enter="onPresetEnter" />
             <el-button size="small" type="primary" :disabled="presetDisabled" @click="commitPreset('create')">
               保存
             </el-button>

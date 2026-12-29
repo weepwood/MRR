@@ -17,6 +17,9 @@ import (
 )
 
 func main() {
+	if dutyCLI() {
+		return
+	}
 	d := &Desktop{smoke: len(os.Args) >= 2 && os.Args[1] == "--self-test"}
 	if !beforeWindow(d.smoke) {
 		return

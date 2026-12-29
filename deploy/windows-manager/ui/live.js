@@ -62,6 +62,7 @@ export function useSession(){
  async function init(){
   unlisten=window.runtime.EventsOn('progress',s=>{progress.value=s;if(/^第 \d\/7 步/.test(s))stage.value=s})
   await refresh()
+  if(status.value.admin&&state.installed&&!fault.value)go('duty')
   timer=setInterval(async()=>{
    if(page.value!=='home'||busy.value||checking||dirty.value||document.hidden)return
    checking=true
@@ -150,6 +151,11 @@ export function useSession(){
   history:(day,kind,result,page)=>backend().History(status.value.root,day,kind,result,page),
   report:x=>window.go.main.Desktop.OperationReport(status.value.root,x.id)
  }
- return {center,field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
+ const duty={
+  read:root=>backend().Watch(root),
+  act:(root,op,id,options)=>backend().WatchAction(root,op,id,options),
+  preview:root=>window.go.main.Desktop.DutyReport(root)
+ }
+ return {duty,center,field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
   status,base,rootInput,progress,init,load,elevate,begin,denied,hint}
 }

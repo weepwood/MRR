@@ -57,10 +57,24 @@ async function check(engine,name,live=false) {
      {level:'fail',code:'NET-01',name:'入口端口',detail:'端口被占用',advice:'排查冲突',page:'deploy'}
     ]}),
     SetDraft:v=>{window.dirty=v},
+    DemoDutyReport:async()=>({id:'duty',text:'脱敏交接演练'}),
+    DutyReport:async()=>({id:'duty',text:'脱敏值守摘要'}),
     DemoOperationReport:async()=>({id:'demo',text:'演练摘要'}),
     OperationReport:async()=>({id:'op',text:'交接摘要'}),
     SaveReport:async id=>{window.saved=id;return true}
    })
+   if(window.go.main.Live){
+    const watch={enabled:false,proof:{},rules:{minutes:5,images:false,database:false,limits:false},last:'',heart:'',signal:'未启用关窗值守'}
+    Object.assign(window.go.main.Live,{
+     Watch:async()=>({...watch}),
+     WatchAction:async(root,op,id,rules)=>{
+      window.watchArgs=[root,op,id,rules]
+      if(op==='enable')Object.assign(watch,{enabled:true,rules})
+      if(op==='test')watch.test='等待接收'
+      return {...watch}
+     }
+    })
+   }
    if(window.go.main.Live)window.go.main.Live.ValidateDatabase=async(root,hash,input)=>{
     window.probed=[root,hash,Object.keys(input).sort()]
     return {level:'ok',code:'DB-01',detail:'只读验证已完成'}
@@ -100,7 +114,7 @@ async function check(engine,name,live=false) {
  await click('预览脱敏报告');await click('另存为 TXT')
  await seen('脱敏报告已保存')
  assert.equal(await p.evaluate(()=>window.saved),'safe')
- await click('运维概览')
+ await click('服务控制')
  if(live){
   await seen('LOCAL-TEST')
   assert.equal(await p.locator('#scene').count(),0)
@@ -112,12 +126,19 @@ async function check(engine,name,live=false) {
   await p.getByLabel('搜索配置').fill('')
   assert.equal(await p.locator('.cfg .edit').count(),0)
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('后台值守');await click('启用后台值守')
+  assert.equal(await form.locator('input:checked').count(),0)
+  await form.locator('input').last().check()
+  await click('确认启用');await seen('等待后台任务首次巡检')
+  assert.deepEqual(await p.evaluate(()=>window.watchArgs),['C:/Existing','enable','',{minutes:5,images:false,database:false,limits:true}])
+  await click('测试本机提醒');await click('发送测试提醒');await seen('等待接收')
+  await click('运维概览');await click('交接预览');await seen('脱敏值守摘要');await p.keyboard.press('Escape')
   await click('业务任务');await click('检查任务');await seen('已核对的任务均空闲')
   await click('故障恢复');await click('仅启动网关');await seen('单项恢复完成')
   assert.deepEqual(await p.evaluate(()=>window.recovered),['C:/Existing','MRR-Gateway'])
   await click('数据库备份');await click('立即备份');await seen('整库备份成功')
   assert.deepEqual(await p.evaluate(()=>window.archive),['C:/Existing','create','',''])
-  await click('运维概览');await click('停止 MRR');await seen('操作已确认')
+  await click('服务控制');await click('停止 MRR');await seen('操作已确认')
   await click('配置管理')
   assert.equal(await p.locator('.cfg .edit').count(),19)
   await click('复核已保存数据库');await seen('已复核主库')
@@ -157,15 +178,42 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
+ await click('运维概览');await click('定位异常');await click('节点维护 30 分钟')
+ await seen('结束维护');await form.getByText('结束维护',{exact:false}).click()
+ await click('已收到');await click('认领告警');await click('模拟处置完成');await click('重新检查')
+ await seen('复查通过')
+ assert(await form.getByRole('button',{name:'确认恢复'}).isDisabled())
+ await form.locator('input').check();await click('确认恢复');await seen('已记录人工验收')
+ await click('告警中心');await seen('2 条未结告警')
+ await click('值班交接');await click('交接预览');await seen('脱敏交接演练')
+ await click('另存为 TXT');await seen('已另存为 TXT')
+ assert.equal(await p.evaluate(()=>window.saved),'duty');await p.keyboard.press('Escape')
+ await scene('setup');await click('启用后台值守')
+ assert.equal(await form.locator('input:checked').count(),0);await click('确认启用')
+ await click('关窗演练');await click('无人登录');await click('模拟产生提醒');await seen('等待接收')
+ await click('模拟管理员登录并解锁');await click('展示本机提醒');await click('确认收到');await seen('管理员已确认')
+ await p.keyboard.press('Escape');await click('停用值守');await click('确认停用');await seen('启用后台值守')
+ await scene('offline');await seen('心跳过期')
+ await click('业务巡检');await click('立即巡检');await seen('本轮复查完成');await seen('请先核实后台心跳')
+ await scene('noRules');await seen('没有获批的院方阈值')
+ await scene('overdue');await seen('已超期')
+ await click('告警中心');await click('查看告警');await click('接手告警')
+ assert(await form.getByRole('button',{name:'确认接手'}).isDisabled())
+ await form.locator('input').check();await click('确认接手');await seen('接手前的证据已失效')
+ await click('模拟处置完成');await click('重新检查');await form.getByRole('button',{name:'确认恢复'}).waitFor();await p.keyboard.press('Escape')
+ await click('值班交接');await seen('上班管理员 → 演练管理员')
+ await scene('duty');await click('业务巡检');await click('定位异常');await click('查看关联配置')
+ await row('image.server-url-ba01').waitFor({state:'visible'})
+ await scene('duty')
  for (const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:width<1000?634:792})
-  for (const [index,tab] of ['运维概览','业务任务','配置管理','数据库备份','故障恢复','安装与部署','检查与诊断','操作记录'].entries()) {
+  for (const [index,tab] of ['运维概览','业务巡检','告警中心','后台值守','容量与备份','值班交接','服务控制','业务任务','配置管理','数据库备份','故障恢复','安装与部署','检查与诊断','操作记录'].entries()) {
    await click(tab)
    const overflow=await p.evaluate(()=>[...document.querySelectorAll('main,article,.summary,table,.controls')].filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>el.tagName))
    assert.deepEqual(overflow,[],name+' '+tab+' '+width)
   }
  }
- await click('运维概览')
+ await click('服务控制')
  await action('停止 MRR','停止'); await seen('启动 MRR')
  await action('启动 MRR','启动');await seen('服务运行正常')
  await action('暂停访问','暂停访问');await seen('恢复访问')
@@ -234,9 +282,9 @@ async function check(engine,name,live=false) {
  await scene('interrupted');await seen('首装中断 · 网关注册未完成')
  assert.equal(await p.locator('.decision .primary').count(),0)
  await scene('single');await action('仅启动后端','确认继续');await seen('维护中，等待验收')
- await click('运维概览');await seen('恢复访问')
+ await click('服务控制');await seen('恢复访问')
  await scene('unknownTasks');await click('检查任务');await seen('任务状态未知')
- await click('运维概览');await click('停止 MRR');await click('停止');await click('取消并保留维护')
+ await click('服务控制');await click('停止 MRR');await click('停止');await click('取消并保留维护')
  await seen('恢复访问');await click('停止 MRR');await click('停止');await click('已人工核实排空');await click('确认并记录例外')
  await p.locator('.overlay').waitFor({state:'detached'})
  await click('业务任务');await seen('管理员已人工确认')
@@ -251,7 +299,7 @@ async function check(engine,name,live=false) {
  assert.equal(await p.getByText('演练通过',{exact:true}).count(),2)
  await scene('busy');await click('业务任务');await click('检查任务');await seen('仍有任务，暂缓停机')
  assert.equal(await p.locator('.jobs tbody tr').count(),8)
- await click('运维概览')
+ await click('服务控制')
  await scene('busy');assert(await p.getByRole('button',{name:'重启 MRR'}).isDisabled())
  await scene('running');await click('部署新版本');await click('使用演练包')
  for(const width of [908,1152]){
@@ -272,7 +320,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed acceptance, handover, undo, 54 settings, 4 sizes, 8 routes, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed acceptance, handover, undo, 54 settings, 4 sizes, 14 routes, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})

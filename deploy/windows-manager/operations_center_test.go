@@ -155,6 +155,14 @@ func TestIsolatedOperations(t *testing.T) {
 	if _, e := l.ProbeConfiguredDB(q.root); e != nil {
 		t.Fatal(e)
 	}
+	d, _ := readDuty("")
+	d.Rules.Database = true
+	pair, _ := readPair(q.root)
+	d.Grants, _ = watchTargets(pair, d.Rules)
+	d.dependencies(q, true)
+	if d.Probes[0].State != "通过" || d.Probes[4].ID != "ocr" || !strings.Contains(d.Probes[4].Note, "暂停 1") {
+		t.Fatal("scheduled read-only evidence", d.Probes)
+	}
 	w, err := l.Workload(q.root)
 	if err != nil || w.State != "busy" || len(w.Items) != 8 || w.Items[1].Queued != 1 || w.Items[7].InFlight != 1 {
 		t.Fatal(w, err)
@@ -193,6 +201,16 @@ func TestIsolatedOperations(t *testing.T) {
 	}
 	l.pickArchive = func() (string, error) { return a.file(dir), nil }
 	action("register", "", a.Hash)
+	evidence := backupProof(q.root, time.Now())
+	if evidence.External != 1 || !evidence.Same || evidence.Generated != a.Time || evidence.Drill == "" || evidence.Checked == "" {
+		t.Fatal("inconsistent backup timestamps", evidence)
+	}
+	d.Rules.Limits = true
+	d.Probes = nil
+	d.storage(q.root, time.Now().Add(25*time.Hour))
+	if d.Probes[len(d.Probes)-2].State != "异常" || d.Probes[len(d.Probes)-1].State != "通过" {
+		t.Fatal("independent limits", d.Probes)
+	}
 	rows, err := l.Archives(q.root)
 	if err != nil || len(rows) != 2 {
 		t.Fatal("registration", err)

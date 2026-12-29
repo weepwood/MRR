@@ -182,3 +182,15 @@ aside .sandbox{margin-top:12px}
  aside .sandbox{padding:9px 10px;margin:8px 0}
  aside .help{min-height:38px;height:42px}
 }
+
+/* The complete navigation stays scrollable on a 908 × 634 console. */
+aside{overflow-y:auto;padding-inline:12px}
+aside .brand{padding:18px 10px 12px}
+aside nav{display:flex;flex-direction:column;gap:3px;flex-shrink:0}
+aside nav button{height:clamp(31px,4.48vh,41px);font-size:13.5px;gap:11px}
+aside nav .alertCount{margin-left:auto;background:#ffebe6;color:#bf362a;padding:1px 6px;border-radius:10px;font-size:12px}
+aside nav .nav-group{padding:10px 15px 3px}
+aside .sandbox{margin:12px 0 6px;padding:10px 12px;flex-shrink:0}
+aside .sandbox p{font-size:12px;margin-top:3px}
+aside .help{height:42px;min-height:42px}
+@media(max-height:765px){aside .brand{padding:12px 10px 6px}aside nav button{height:30px}aside nav{gap:1px}aside .sandbox p{display:none}aside .sandbox{margin:7px 0 3px;padding:6px 12px}aside nav .nav-group{padding:6px 14px 2px}aside .help{min-height:35px}}

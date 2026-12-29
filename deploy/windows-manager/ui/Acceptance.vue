@@ -20,7 +20,7 @@ async function accept(){
   <span v-if="mode==='review'"><strong>待验收 · {{keys.length}} 项</strong>重启检查已通过，逐项确认后才能升级。</span>
   <span v-else-if="mode==='accepted'"><strong>已人工验收 · {{keys.length}} 项</strong>{{review.time||'本次演练'}} · 运行值未直接读取</span>
   <span v-else-if="mode==='restart'"><strong>待重启 · {{keys.length}} 项</strong>重启后核实健康和版本，再确认实际效果。</span>
-  <span v-else-if="mode==='drift'">文件与验收记录不一致。请核实外部修改，再从运维概览重启并重新验收。</span>
+  <span v-else-if="mode==='drift'">文件与验收记录不一致。请核实外部修改，再从服务控制重启并重新验收。</span>
   <span v-else>验收记录异常，升级已锁定。请核对受限文件与备份。</span>
   <button v-if="keys.length" class="text" @click="show">{{mode==='review'?'逐项验收':'查看清单'}}</button>
  </div>

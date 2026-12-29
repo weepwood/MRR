@@ -2,6 +2,8 @@
 import {ref,computed,onMounted,nextTick} from 'vue'
 import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,ChevronDown,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
 import {useSession,scenarios,actions} from '@session'
+import {RadioTower,BellRing,ClipboardList,ServerCog,ChartNoAxesCombined} from 'lucide-vue-next'
+import Duty from './duty/Duty.vue'
 import FieldOps from './FieldOps.vue'
 import Upgrade from './Upgrade.vue'
 import ConfigCenter from './ConfigCenter.vue'
@@ -10,11 +12,18 @@ import Backups from './Backups.vue'
 import Editor from './Editor.vue'
 import Diagnostics from './Diagnostics.vue'
 const live=!!__LIVE__
-const {center,field,stage,backups,upgrades,record,verifyDatabase,status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
+const {duty,center,field,stage,backups,upgrades,record,verifyDatabase,status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
+const pendingAlerts=ref(0)
 const menu=[
- ['home','运维概览',LayoutDashboard,'运行管理'],
+ ['duty','运维概览',LayoutDashboard,'运行值守'],
+ ['scan','业务巡检',Activity],
+ ['alerts','告警中心',BellRing],
+ ['watch','后台值守',RadioTower],
+ ['storage','容量与备份',ChartNoAxesCombined],
+ ['shift','值班交接',ClipboardList],
+ ['home','服务控制',ServerCog,'部署维护'],
  ['tasks','业务任务',ListChecks],
- ['deploy','安装与部署',Package,'部署维护'],
+ ['deploy','安装与部署',Package],
  ['config','配置管理',SlidersHorizontal],
  ['archives','数据库备份',DatabaseBackup],
  ['incident','故障恢复',HeartPulse,'故障排查'],
@@ -135,7 +144,7 @@ onMounted(async()=>{
   <nav aria-label="主导航">
    <template v-for="[id,label,icon,section] of menu" :key="id">
     <small class="nav-group" v-if="section">{{section}}</small>
-    <button :data-page="id" :class="{active:id===page}" :aria-current="id===page?'page':undefined" @click="switchTo(id)"><component :is="icon"/>{{label}}</button>
+    <button :data-page="id" :class="{active:id===page}" :aria-current="id===page?'page':undefined" @click="switchTo(id)"><component :is="icon"/>{{label}}<b aria-hidden="true" class="alertCount" v-if="id==='alerts'&&pendingAlerts">{{pendingAlerts}}</b></button>
    </template>
   </nav>
   <div class="spacer"></div>
@@ -155,7 +164,8 @@ onMounted(async()=>{
   </header>
   <main>
    <div v-if="live&&notice" role="status" class="hint result">{{notice}}<span class="spacer"></span><button class="text" aria-label="关闭提示" @click="notice=''"><X/></button></div>
-   <Diagnostics v-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||rootInput!==status.root)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
+   <Duty v-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
+   <Diagnostics v-else-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||rootInput!==status.root)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
    <Backups v-else-if="page==='config'&&recovery" :api="backups" :focus-id="focusId" :disabled="blocked" @back="showBackups(false)" @done="showBackups(false)"/>
    <Editor v-else-if="editing"  :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
    <template v-else>
@@ -277,7 +287,7 @@ onMounted(async()=>{
   </template>
   <template v-else-if="op==='detail'"><p>{{detail.time}} · {{detail.ok?'成功':'失败'}}</p><p>{{detail.note}}</p></template>
   <template v-else-if="live"><p>仅控制本机 MRR 后端和网关，不启停 PostgreSQL。载入目录后检查状态，管理员操作将再次确认。</p><p>在安装与部署中选择完整离线包。操作前核对摘要、任务排空、独占与可恢复备份。请勿同时执行脚本。配置保存后需安排重启。</p></template>
-  <template v-else><p>选「配置管理」试用表格和弹窗，选「配置验收」逐项核查效果，选「运维交接」预览脱敏摘要。选「单项恢复」试着只启动后端，选「任务未知」练习停机例外，选「数据库备份」练习还原。选「全新服务器」模拟安装，在「配置恢复」比较备份。选「升级核对」或「升级失败」后核对摘要和三项条件，再模拟部署。切换场景会清空本次演练数据。</p><p>仅真实校验所选本地 ZIP 和手动另存 TXT。不接触 Windows 服务、数据库或现场配置。请使用虚构数据。</p></template>
+  <template v-else><p>选「值守启用」配置巡检，选「影像调阅异常」体验告警处置，在「后台值守」模拟关窗和登录补看。选「配置管理」试用表格和弹窗，选「配置验收」逐项核查效果，选「运维交接」预览脱敏摘要。选「单项恢复」试着只启动后端，选「任务未知」练习停机例外，选「数据库备份」练习还原。选「全新服务器」模拟安装，在「配置恢复」比较备份。选「升级核对」或「升级失败」后核对摘要和三项条件，再模拟部署。切换场景会清空本次演练数据。</p><p>仅真实校验所选本地 ZIP 和手动另存 TXT。不接触 Windows 服务、数据库或现场配置。请使用虚构数据。</p></template>
  </dialog>
  <div v-if="busy" class="overlay" role="status"><div><RefreshCw/><section class="busyStep"><strong>{{live&&stage?stage:busy}}…</strong>
     <progress v-if="stepNumber" :value="stepNumber" max="7" aria-label="升级进度"></progress>

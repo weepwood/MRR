@@ -1,8 +1,9 @@
+import {demoDuty} from './duty/demo'
 import { demoField } from './demoField'
 import { ref, reactive, computed } from 'vue'
 
 export const now = () => new Date().toTimeString().slice(0, 8)
-export const scenarios = {configuration:'配置管理',verifyConfig:'配置验收',handover:'运维交接',running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
+export const scenarios = {duty:'影像调阅异常',setup:'值守启用',offline:'巡检中断',overdue:'备份超期',watching:'后台值守',noRules:'未设规则',dutyOK:'巡检通过',configuration:'配置管理',verifyConfig:'配置验收',handover:'运维交接',running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
 export const actions = {
  start:["启动 MRR","依次模拟后端启动、版本核对和网关启动。","启动"],
  stop:["停止 MRR","先阻断入口并等待任务排空，再模拟关闭后端和网关。PostgreSQL 保持运行。","停止"],
@@ -14,8 +15,9 @@ export const actions = {
  save:["保存演练配置","变更仅保留在当前演练中。重置场景或退出 App 会清除变更。","确认保存"]
 }
 export function useSession(){
- const page=ref('home'),scenario=ref('running'),history=ref([]),stamp=ref(now())
+ const page=ref('home'),scenario=ref('duty'),history=ref([]),stamp=ref(now())
  const state=reactive({installed:true,running:true,paused:false,version:'1.2.17',commit:'e7f041bc',pending:false})
+ const duty=demoDuty(state,scenario)
  const field=demoField(state,scenario)
  const events=ref([])
  const copies=ref([]), releases=ref([])
@@ -57,6 +59,7 @@ export function useSession(){
    track('备份配置','备份与写入',[],copies.value[0].id,'',85)
    track('部署版本','核实入口',[],'','',130)
   }
+  duty.reset()
   if(['verifyConfig','handover'].includes(scene)){
    const keys=['spring.datasource.hikari.maximum-pool-size','image.server-url-ba01','logging.level.root']
    track('保存配置','备份与写入',keys,copies.value[0].id,'计划维护',24)
@@ -64,6 +67,9 @@ export function useSession(){
    state.review={state:'review',id:'demo',keys}
    return go(scene==='handover'?'logs':'config')
   }
+  if(['setup','watching','offline'].includes(scene))return go('watch')
+  if(['overdue','noRules'].includes(scene))return go('storage')
+  if(['duty','dutyOK'].includes(scene))return go('duty')
   if(scene==='configuration')return go('config')
   if(scene==='upgrade'||scene==='upgradeFail'){sample();go('deploy');return}
   if(['single','interrupted'].includes(scene))return go('incident')
@@ -202,5 +208,5 @@ export function useSession(){
   },
   report:x=>window.go.main.Desktop.DemoOperationReport(x.task,x.phase,x.result,x.time)
  }
- return {center,field,backups,upgrades,record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
+ return {duty,center,field,backups,upgrades,record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
 }

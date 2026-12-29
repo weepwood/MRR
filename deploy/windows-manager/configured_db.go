@@ -83,13 +83,7 @@ func (l *Live) ProbeConfiguredDB(root string) (msg string, err error) {
 	if p, e := readPair(root); e != nil || p != before || !privatePath(db.passfile, false) || !exactPass(db) {
 		return "", errors.New("确认后目标已变化，未发起连接")
 	}
-	data, e := t.pg.query(db, `SELECT CASE
- WHEN current_user <> 'mrr_ops_read' OR current_setting('transaction_read_only') <> 'on'
- OR (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user) THEN 'role'
- WHEN current_setting('server_version_num')::int/10000 <> 16 THEN 'version'
- WHEN pg_is_in_recovery() THEN 'replica'
- WHEN to_regclass('app.mr_patient') IS NULL OR to_regclass('app.flyway_schema_history') IS NULL THEN 'schema'
- ELSE 'ok' END`)
+	data, e := t.pg.query(db, configuredProbeSQL)
 	if e != nil {
 		return "", e
 	}
@@ -101,3 +95,11 @@ func (l *Live) ProbeConfiguredDB(root string) (msg string, err error) {
 	}
 	return time.Now().Format(time.DateTime) + " · 已保存目标为 PostgreSQL 16 主库，关键表存在。未验证业务账号或运行中的连接。", nil
 }
+
+const configuredProbeSQL = `SELECT CASE
+ WHEN current_user <> 'mrr_ops_read' OR current_setting('transaction_read_only') <> 'on'
+ OR (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user) THEN 'role'
+ WHEN current_setting('server_version_num')::int/10000 <> 16 THEN 'version'
+ WHEN pg_is_in_recovery() THEN 'replica'
+ WHEN to_regclass('app.mr_patient') IS NULL OR to_regclass('app.flyway_schema_history') IS NULL THEN 'schema'
+ ELSE 'ok' END`

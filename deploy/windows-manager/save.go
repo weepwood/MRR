@@ -98,6 +98,11 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 			return e
 		}
 	}
+	releaseWatch, err := suspendWatchTargets(root, before, after)
+	if err != nil {
+		return err
+	}
+	defer releaseWatch()
 	dir := filepath.Dir(backup)
 	marker := filepath.Join(dir, pendingName)
 	prior, err := readRegular(marker, 128)

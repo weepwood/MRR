@@ -7,7 +7,7 @@ import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession, ViewportNavigation } from '../utils/reader-viewport'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useContinuousPageTracking } from '../composables/useContinuousPageTracking'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
@@ -65,8 +65,10 @@ const { autoLong } = useReaderBehavior()
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
 const panelRoot = ref<HTMLElement | null>(null)
 const isImageViewerOpen = ref(false)
-const { previewScroller, pageStack, pageRefs, setPageRef, scheduleVisiblePage } = useContinuousPageTracking(
+const pageStack = useTemplateRef<HTMLElement>('pageStack')
+const { previewScroller, pageRefs, setPageRef, scheduleVisiblePage } = useContinuousPageTracking(
   props,
+  pageStack,
   () => displayMode.value === 'scroll',
   isImageViewerOpen,
   index => emit('select', index),

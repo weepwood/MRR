@@ -4,12 +4,12 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 export function useContinuousPageTracking(
   props: { index: number, previewList: string[] },
+  pageStack: Readonly<Ref<HTMLElement | null>>,
   isScrolling: () => boolean,
   isImageViewerOpen: Ref<boolean>,
   select: (index: number) => void,
 ) {
   const previewScroller = ref<HTMLElement | null>(null)
-  const pageStack = ref<HTMLElement | null>(null)
   const pageRefs = ref<(HTMLElement | null)[]>([])
   function setPageRef(index: number, element: Element | ComponentPublicInstance | null) {
     pageRefs.value[index] = element instanceof HTMLElement ? element : null
@@ -133,5 +133,5 @@ export function useContinuousPageTracking(
     scrollGeneration++
     cancelScrollFrame()
   })
-  return { previewScroller, pageStack, pageRefs, setPageRef, scheduleVisiblePage }
+  return { previewScroller, pageRefs, setPageRef, scheduleVisiblePage }
 }

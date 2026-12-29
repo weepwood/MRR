@@ -13,13 +13,13 @@ static WKWebView *web(NSView *v) {
  return nil;
 }
 static void saveView(WKWebView *w, NSString *path,int index) {
- NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session",@"inspect",@"blank",@"failure",@"todos",@"fresh",@"preflight"][index];
+ NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session",@"inspect",@"blank",@"failure",@"todos",@"fresh",@"preflight",@"daily",@"dailyOK",@"client",@"peer",@"alarmPeer",@"recoverPeer"][index];
  [w takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *img, NSError *error){
   if(!img){fprintf(stderr,"snapshot failed\n");exit(31);}
   NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
   NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   if(![png writeToFile:[path stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES])exit(32);
-  if(index==36)exit(0);
+  if(index==42)exit(0);
   NSString *cmd=@[
     @"document.querySelector('nav [data-page=config]').click()",
     @"document.querySelector('.changePortBtn').click()",
@@ -56,7 +56,13 @@ static void saveView(WKWebView *w, NSString *path,int index) {
     @"document.querySelector('nav [data-page=run]').click()",
     @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=duty]').click(),50)})()",
     @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=fresh]').click(),50)})()",
-    @"document.querySelector('.picker .row button:last-child').click()"
+    @"document.querySelector('.picker .row button:last-child').click()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=dbdemo]').click(),50);setTimeout(()=>document.querySelector('.dailyLink').click(),240)})()",
+    @"(()=>{document.querySelector('.planPanel .primary').click();setTimeout(()=>document.querySelector('.planPanel dialog .primary').click(),120);setTimeout(()=>document.querySelector('.planPanel .split button').click(),400)})()",
+    @"(()=>{document.querySelector('.clientLink').click();setTimeout(()=>document.querySelector('.planPanel .inputs button').click(),150)})()",
+    @"(()=>{document.querySelector('.reminders .primary').click();setTimeout(()=>document.querySelector('.planPanel dialog .primary').click(),100)})()",
+    @"document.querySelector('.planPanel article:nth-last-of-type(2) button').click()",
+    @"document.querySelector('.planPanel article:nth-last-of-type(2) button:last-child').click()"
   ][index];
   [w evaluateJavaScript:cmd completionHandler:^(id res,NSError *err){
    if(err){fprintf(stderr,"snapshot action %d failed\n",index);exit(35);}

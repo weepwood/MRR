@@ -28,6 +28,14 @@ async function check(engine,name,live=false) {
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
     picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
   }},Live:{
+    ReadPlan:async mode=>window.planStore?.[mode]||{},
+    ClientAccess:async address=>({ok:true,address,time:'10:00',millis:45,steps:[{name:'院内地址',detail:'入口通过',level:'ok'}]}),
+    ChangePlan:async(mode,op,root,revision,value)=>{
+     window.planStore??={}
+     window.planCalls??=[]
+     window.planCalls.push([mode,op,root,revision,value])
+     return window.planStore[mode]={enabled:op==='enable',clock:value,address:value,revision:'test'}
+    },
     History:async()=>({rows:[{id:'test',operator:'S-1-5-18',keys:['logging.level.root'],task:'保存配置',phase:'备份与写入',result:'ok'}],count:1,bad:0}),
     ProbeConfiguredDB:async(...a)=>{window.checked=a;return '已复核主库'},
     AcceptConfig:async(...a)=>{window.accepted=a;current.review={state:'accepted',keys:a[2]};return '验收通过'},
@@ -232,7 +240,20 @@ async function check(engine,name,live=false) {
   assert.equal(await p.locator('.cfg tbody tr').count(),1)
   await p.getByLabel('搜索配置').fill('')
   assert.equal(await p.locator('.cfg .edit').count(),0)
+  await click('客户端检测');await seen('以管理员身份打开')
+  assert.equal(await p.locator('#entryURL').count(),0)
+  await click('运行')
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('备份');await click('定时备份');await click('启用定时备份');await seen('下次计划')
+  await click('停用计划');await seen('计划已停用')
+  await click('客户端检测');await p.fill('#entryURL','http://192.168.20.15:8080');await click('立即检测')
+  await click('启用异机提醒');await seen('最近自动检查')
+  assert.deepEqual(await p.evaluate(()=>window.planCalls),[
+   ['--backup-daily','enable','C:/Existing','','02:00'],
+   ['--backup-daily','disable','C:/Existing','test','02:00'],
+   ['--client-watch','enable','','','http://192.168.20.15:8080']
+  ])
+  await click('运行')
   await p.fill('#root','C:/Other');await seen('状态待核实')
   assert.ok(await button('一键体检').isDisabled())
   await p.fill('#root','C:/Existing');await click('载入')
@@ -303,6 +324,29 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
+ await click('备份');await click('定时备份');await seen('每天自动备份数据库')
+ await p.fill('#backupTime','24:30');assert.ok(await button('启用定时备份').isDisabled())
+ await p.fill('#backupTime','03:15');await click('启用定时备份');await click('取消')
+ assert.equal(await button('模拟执行一次').count(),0)
+ await click('启用定时备份');await click('确认演练');await click('模拟执行一次');await seen('模拟备份已完成')
+ await click('运行');await click('备份');await click('定时备份');await seen('每天 03:15')
+ await click('停用计划');await click('确认演练');await seen('计划已停用')
+ await scene('fresh');await click('客户端检测')
+ await p.fill('#entryURL','http://127.0.0.1');await click('立即检测');await seen('另一台电脑')
+ await p.fill('#entryURL','http://192.168.2.2');await click('立即检测');await seen('网页访问检查通过')
+ await p.fill('#entryURL','http://192.168.2.3')
+ assert.ok(await button('启用异机提醒').isDisabled())
+ await click('立即检测');await click('启用异机提醒');await click('确认演练')
+ await click('测试提醒');await click('确认演练');await seen('测试提醒已收到')
+ await click('模拟连续故障');await seen('连续三次失败')
+ await click('确认收到');await click('确认演练');await seen('已停止重复弹窗')
+ await click('模拟恢复');await seen('连续两次恢复')
+ for(const width of [908,1152]){
+  await p.setViewportSize({width,height:700})
+  assert.ok(await p.locator('.planPanel').evaluate(el=>[el,...el.querySelectorAll('article,.check,.split')].every(x=>x.scrollWidth<=x.clientWidth+1)))
+ }
+ await click('确认恢复');await click('确认演练');await seen('恢复已验收')
+ await click('停用计划');await click('确认演练');await seen('计划已停用')
  await scene('blank');await click('一键体检');await seen('网页可能白屏')
  assert.equal(await p.locator('.manual').count(),0)
  await click('返回运行');await seen('启动脚本异常');await seen('暂缓交付')
@@ -495,7 +539,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 main entries, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed daily plans, remote access and alert lifecycle, preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 main entries, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await Promise.all([check(webkit,'WebKit',live),check(chromium,'Chromium',live)])}})().catch(e=>{console.error(e);process.exitCode=1})

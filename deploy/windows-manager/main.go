@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	if dutyCLI() {
+	if dutyCLI() || planCLI() {
 		return
 	}
 	d := &Desktop{smoke: len(os.Args) >= 2 && os.Args[1] == "--self-test"}

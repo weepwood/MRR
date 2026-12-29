@@ -68,6 +68,10 @@ func pagePart(port, path string, module bool) []byte {
 		return nil
 	}
 	defer res.Body.Close()
+	return webContent(res, module)
+}
+
+func webContent(res *http.Response, module bool) []byte {
 	if res.StatusCode != http.StatusOK {
 		return nil
 	}

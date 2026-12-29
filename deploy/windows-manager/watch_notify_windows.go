@@ -73,7 +73,7 @@ func promptAdmin(id uint32) (string, bool) {
 		return "", false
 	}
 	title, _ := w.UTF16FromString("MRR 本机提醒")
-	body, _ := w.UTF16FromString("有新的运维提醒或接收测试。请在本机 MRR 管理器查看。确认收到本次汇总中的全部提醒吗？确认不会关闭告警。")
+	body, _ := w.UTF16FromString("有运维提醒或接收测试。请打开本机 MRR 管理器，查看告警、定时备份或客户端检测。确认收到本次提醒吗？确认不会自动关闭故障。")
 	var answer uint32
 	ok, _, _ := sendDialog.Call(0, uintptr(id), uintptr(unsafe.Pointer(&title[0])), uintptr((len(title)-1)*2), uintptr(unsafe.Pointer(&body[0])), uintptr((len(body)-1)*2), 0x124, 35, uintptr(unsafe.Pointer(&answer)), 1)
 	if ok == 0 || sessionAdmin(id) != sid {

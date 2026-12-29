@@ -2,12 +2,14 @@
 import {computed,ref,watch,onBeforeUnmount} from 'vue'
 import {ArrowUpRight,CheckCircle2,CircleAlert,RefreshCw,RotateCw,ChevronRight,Play,History,Settings2,Monitor,Server,DatabaseBackup,Images,Database,ClipboardCheck,ClipboardList,ChevronDown} from 'lucide-vue-next'
 import {address} from './installPorts'
+import {dailyMode} from './plans'
 import {runTasks} from './runTasks'
 const live=!!__LIVE__
-const props=defineProps(['installedNow','exam','state','status','stamp','ports','duty','blocked','limited','changed','progress','history','denied'])
+const props=defineProps(['plans','installedNow','exam','state','status','stamp','ports','duty','blocked','limited','changed','progress','history','denied'])
 const emit=defineEmits(['go','confirm','refresh','tools','info','ports'])
 const data=ref(null),warning=ref(''),loading=ref(false)
-const showAll=ref(false)
+const showAll=ref(false),daily=ref(null)
+let lastPlan=0
 let seq=0
 async function load(){
  const id=++seq
@@ -16,18 +18,24 @@ async function load(){
  if(!props.state.installed||props.changed||props.limited)return
  loading.value=true
  try{
+  if(Date.now()-lastPlan>55000){
+   lastPlan=Date.now()
+   const schedule=await props.plans.read(dailyMode,props.status?.root||'').catch(()=>({warning:'定时备份状态未核实'}))
+   if(id!==seq)return
+   daily.value=schedule
+  }
   const d=await props.duty.read(props.status?.root||'')
   if(id===seq)data.value=d
  }catch{if(id===seq){data.value=null;warning.value='上次巡检结果无法读取'}}
  finally{if(id===seq)loading.value=false}
 }
-watch(()=>JSON.stringify([props.changed,props.limited,props.state.installed,props.state.session,props.status?.root]),()=>{data.value=null;showAll.value=false})
+watch(()=>JSON.stringify([props.changed,props.limited,props.state.installed,props.state.session,props.status?.root]),()=>{data.value=null;daily.value=null;lastPlan=0;showAll.value=false})
 watch(()=>[props.stamp,props.changed,props.limited,props.state.installed,props.state.session,props.status?.root],load,{immediate:true})
 onBeforeUnmount(()=>{seq++})
 const web=computed(()=>live?props.status.web:props.ports['@webPort'])
 const app=computed(()=>live?props.status.business:props.ports['@appPort'])
 const ready=computed(()=>props.state.running&&!props.state.fault&&!props.changed&&(!live||props.status.health==='UP'&&props.status.identity==='一致'&&props.status.entry===(props.state.paused?'维护响应 503':'首页及探针可达')&&!props.status.issues?.length))
-const tasks=computed(()=>runTasks(props,data.value,warning.value))
+const tasks=computed(()=>runTasks(props,data.value,warning.value,daily.value))
 const issue=computed(()=>data.value?.alarms?.find(x=>!x.closed&&x.priority==='紧急')||data.value?.alarms?.find(x=>!x.closed))
 const resourceFailed=computed(()=>props.exam?.level==='fail')
 const probe=id=>data.value?.probes?.find(p=>p.id===id)

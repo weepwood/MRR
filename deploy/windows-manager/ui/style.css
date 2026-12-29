@@ -216,7 +216,8 @@ aside nav{gap:6px;padding:0;overflow:visible}
 aside nav button,aside .moreTools{height:45px;font-size:15px;font-weight:550}
 aside .brand{margin-bottom:17px}
 aside .moreTools{margin-top:12px;border-top:1px solid var(--line);border-radius:0;font-size:14px}
-.toolGrid{width:560px}
+.toolGrid{width:590px;max-height:88vh;overflow:auto}
+.clientLink[aria-current=page]{background:#ebf2ff;color:var(--blue);border-radius:8px}
 .toolList{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
 .toolList button{justify-content:flex-start;padding:13px;background:#f5f8fc;color:#314866}
 .toolList button:hover{background:#eaf1ff;color:var(--blue)}

@@ -61,6 +61,8 @@ func (d *Desktop) PickZIP() Result {
 // Only the Windows application registers this binding. All mutable state is
 // protected by the same lock, including during confirmation and revalidation.
 type Live struct {
+	clientProof clientTarget
+	clientAt    time.Time
 	pickArchive func() (string, error)
 	busy        *sync.Mutex
 	job         task

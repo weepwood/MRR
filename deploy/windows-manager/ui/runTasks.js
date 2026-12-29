@@ -1,10 +1,11 @@
 // Merge alerts without losing simultaneous work. A historical record can
 // route an operator to its source, but never authorizes an operation.
-export function runTasks({state,changed,limited,exam,installedNow},data,warning) {
+export function runTasks({state,changed,limited,exam,installedNow},data,warning,daily) {
  if(!state.installed||changed)return []
  const tasks=[]
  const add=(page,name,action)=>tasks.push({page,name,action})
  if(exam?.failed||exam?.level==='warn')add('diagnostics',exam.level==='fail'?'网页启动脚本异常，暂缓交付':'上次体检有待核实项','重新体检')
+ if(daily?.warning||daily?.enabled&&daily.status==='failed')add('daily',daily.warning||'自动备份失败，请核对原因并手动补备份','查看计划')
  if(warning||data?.stale||data?.signal?.includes('过期'))add('watch',warning||(data.stale?'巡检已中断，请检查后台任务':'提醒任务心跳过期'),'检查值守')
  const open=data?.alarms?.filter(a=>!a.closed)||[]
  if(open.length)add('alerts',open.length+' 条告警尚未关闭 · '+(open.find(a=>a.priority==='紧急')||open[0]).name,'查看告警')

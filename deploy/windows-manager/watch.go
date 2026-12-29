@@ -275,6 +275,11 @@ func suspendWatchTargets(root string, before, after configPair) (func(), error) 
 	all := WatchRules{Images: true, Database: true}
 	prior, _ := watchTargets(before, all)
 	next, _ := watchTargets(after, all)
+	if prior["db"] != next["db"] {
+		if e := revokeDaily(root); e != nil {
+			return nil, e
+		}
+	}
 	if maps.Equal(prior, next) {
 		return func() {}, nil
 	}

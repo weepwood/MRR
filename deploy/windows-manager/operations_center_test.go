@@ -228,6 +228,35 @@ func TestIsolatedOperations(t *testing.T) {
 	if _, err = l.ArchiveAction(q.root, "drill", a.ID, ""); err == nil {
 		t.Fatal("tampering")
 	}
+	plan := planState{Mode: dailyMode, Root: q.root, Grant: strings.Repeat("b", 64)}
+	if plan.scheduledDump(q) == nil || !plan.Revoked {
+		t.Fatal("changed backup target accepted")
+	}
+	if rows, e := l.Archives(q.root); e != nil || len(rows) != 2 {
+		t.Fatal("wrote unauthorized backup")
+	}
+	target, e := backupTarget(q)
+	if e != nil {
+		t.Fatal(e)
+	}
+	plan.Grant = dbGrant(target)
+	plan.Revoked = false
+	if e = plan.scheduledDump(q); e != nil {
+		t.Fatal("scheduled backup", e)
+	}
+	rows, e = l.Archives(q.root)
+	if e != nil || len(rows) != 3 {
+		t.Fatal("scheduled archive missing", e)
+	}
+	found := false
+	for _, r := range rows {
+		if !r.External && r.ID != a.ID && validHash(r.Hash) && r.Checked != "" && r.Problem == "" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("scheduled dump was not verified")
+	}
 }
 
 func TestPendingWorkloadTarget(t *testing.T) {

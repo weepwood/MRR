@@ -9,6 +9,7 @@ import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useArchiveWallPages } from '../composables/useArchiveWallPages'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
+import { hasLimitedImageCapacity, useWallImageLoader } from '../composables/useWallImageLoader'
 import { getTypeLabel, LARGE_ARCHIVE_THRESHOLD } from '../constants'
 import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
@@ -57,7 +58,10 @@ const cardRefs = ref<(HTMLElement | null)[]>([])
 function setCardRef(index: number, element: Element | ComponentPublicInstance | null) {
   cardRefs.value[index] = element instanceof HTMLElement ? element : null
 }
-const shouldMountImage = useImageResourceWindow(wallScroller, () => props.images.length >= LARGE_ARCHIVE_THRESHOLD, '.archive-wall-card')
+const limited = hasLimitedImageCapacity()
+const largeArchive = () => props.images.length >= LARGE_ARCHIVE_THRESHOLD
+const shouldMountImage = useImageResourceWindow(wallScroller, largeArchive, '.archive-wall-card', limited ? '0px' : '160px 0px')
+const vWallImage = useWallImageLoader(wallScroller, () => limited && largeArchive())
 const failedImageKeys = ref<Set<string>>(new Set())
 const columnCount = ref(1)
 const imageShapes = ref<Record<string, ImageShape>>({})
@@ -172,7 +176,14 @@ function retryImage(image: GalleryImage, index: number) {
   failedImageKeys.value = next
 }
 
-function markImageFailed(image: GalleryImage, index: number) {
+function currentImage(event: Event, image: GalleryImage, index: number) {
+  const target = event.target
+  return target instanceof HTMLImageElement && props.images[index] === image
+    && cardRefs.value[index]?.contains(target) && target.getAttribute('src') === image.imageUrl
+}
+
+function markImageFailed(event: Event, image: GalleryImage, index: number) {
+  if (!currentImage(event, image, index)) { return }
   const next = new Set(failedImageKeys.value)
   next.add(imageKey(image, index))
   failedImageKeys.value = next
@@ -181,7 +192,7 @@ function markImageFailed(image: GalleryImage, index: number) {
 /* 常规影像直接打标；仅特殊比例更新响应式布局。 */
 function onImgLoad(event: Event, image: GalleryImage, index: number) {
   const target = event.target as HTMLImageElement
-  if (target.naturalWidth > 0) {
+  if (target.naturalWidth > 0 && currentImage(event, image, index)) {
     target.classList.add('is-loaded')
     const shape = classifyImage(target.naturalWidth, target.naturalHeight)
     const key = imageKey(image, index)
@@ -525,13 +536,13 @@ onUnmounted(() => {
           <img
             v-else-if="state === 'mounted'"
             :key="card.src"
-            :src="card.src"
+            v-wall-image="card.src"
             :alt="`第 ${index + 1} 张影像`"
             draggable="false"
-            loading="lazy"
+            :loading="limited && largeArchive() ? 'eager' : 'lazy'"
             decoding="async"
             @load="onImgLoad($event, card.image, index)"
-            @error="markImageFailed(card.image, index)"
+            @error="markImageFailed($event, card.image, index)"
           >
         </div>
 
@@ -554,11 +565,11 @@ onUnmounted(() => {
             @keydown="handleSelectionControlKey($event, intent => toggleImage(card.image, index, intent))"
             @click.stop="toggleImage(card.image, index)"
           >
-            <svg v-if="checked" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
+            <svg v-if="checked && (active || state !== 'pending')" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
               <path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" />
             </svg>
           </button>
-          <template v-if="props.showMeta">
+          <template v-if="props.showMeta && (active || state !== 'pending')">
             <strong>P{{ card.page }}</strong>
             <span>{{ card.type }}</span>
           </template>
@@ -802,7 +813,11 @@ onUnmounted(() => {
 }
 
 /* 未加载完成时显示低频微光占位，加载后由图像内容覆盖（关动效时为静态占位底色） */
-.archive-wall-image-stage img:not(.is-loaded) {
+.archive-wall-image-stage img:not([src]) {
+  visibility: hidden;
+}
+
+.archive-wall-image-stage img[loading="lazy"][src]:not(.is-loaded) {
   background-color: var(--surface-alt);
   background-image: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 45%) 50%, transparent 70%);
   background-size: 220% 100%;

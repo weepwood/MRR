@@ -171,3 +171,69 @@ for (const layout of ['standard', 'wall']) {
     await info.attach('resource-window', { body: JSON.stringify(samples), contentType: 'application/json' })
   })
 }
+
+test('低配全景限制积压，末页优先，换档后旧图不能出队或标记新图失败', async ({ page }) => {
+  await isolateLocalVisualSettings(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 2 })
+    Object.defineProperty(navigator, 'deviceMemory', { value: 2 })
+    localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall', archiveWallArrangement: 'uniform', archiveWallCardWidth: 160 }))
+  })
+  const first = '20000001'
+  const second = '20000002'
+  await page.route('**/api/v1/img/search?**', (route) => {
+    const sjh = new URL(route.request().url()).searchParams.get('sjh')
+    const data = Array.from({ length: 1200 }, (_, i) => ({
+      id: i + 1,
+      pages: i + 1,
+      bah: '10000201',
+      sjh,
+      btype: 1,
+      uploadFlag: 1,
+      filename: `test-${i}.svg`,
+      img_url: `/synthetic-wall/${sjh}/${i}`,
+    }))
+    return route.fulfill({ json: { code: 200, data } })
+  })
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => { resume = resolve })
+  const started: string[] = []
+  await page.route('**/synthetic-wall/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path.includes(first)) {
+      started.push(path)
+      await gate
+      await route.fulfill({ status: 503 })
+      return
+    }
+    await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"/>' })
+  })
+  const cards = page.locator('.archive-wall-card')
+  try {
+    await page.goto(`/archive?bah=10000201&sjh=${first}`)
+    await expect.poll(() => started.length).toBeGreaterThan(1)
+    const assigned = page.locator('.archive-wall-card img[src]')
+    expect(await assigned.count()).toBeLessThanOrEqual(24)
+    const queued = cards.nth(25)
+    await expect(queued.locator('img')).toHaveCount(1)
+    expect(await queued.locator('img').getAttribute('src')).toBeNull()
+    await queued.focus()
+    await expect(queued.locator('img')).toHaveAttribute('src', `/synthetic-wall/${first}/25`)
+    await page.keyboard.press('End')
+    await expect.poll(() => started).toContain(`/synthetic-wall/${first}/1199`)
+    await page.evaluate((sjh) => {
+      history.pushState(history.state, '', `/archive?bah=10000201&sjh=${sjh}`)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+    }, second)
+    await expect(cards.first().locator('img')).toHaveAttribute('src', `/synthetic-wall/${second}/0`)
+    const prior = started.length
+    resume()
+    await expect(cards.nth(25).locator('img')).toHaveClass(/is-loaded/)
+    await expect(cards.first().locator('img')).toHaveClass(/is-loaded/)
+    await expect(page.locator('.archive-wall-placeholder')).toHaveCount(0)
+    expect(started).toHaveLength(prior)
+    expect(await assigned.evaluateAll((images, sjh) => images.every(el => el.getAttribute('src')?.includes(sjh)), second)).toBe(true)
+  }
+  finally { resume() }
+})

@@ -53,11 +53,15 @@ func main() {
 		DragAndDrop:      &options.DragAndDrop{DisableWebViewDrop: true},
 		Windows:          &win.Options{Messages: messages, DLLSearchPaths: win.DLLSearchSystem32},
 		OnStartup:        func(c context.Context) { ctx = c },
-		OnBeforeClose: func(context.Context) bool {
+		OnBeforeClose: func(c context.Context) bool {
 			if !d.busy.TryLock() {
 				return true
 			}
-			d.busy.Unlock()
+			defer d.busy.Unlock()
+			if d.draft.Load() {
+				answer, e := runtime.MessageDialog(c, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: "未保存的配置", Message: "退出将丢弃当前草稿，确认退出吗？", DefaultButton: "No", CancelButton: "No"})
+				return e != nil || answer != "Yes"
+			}
 			return false
 		},
 		Bind: []interface{}{d},

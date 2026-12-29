@@ -35,6 +35,11 @@ func (j *journal) write() error {
 	return storeRecord(j.dir, releasePrefix+j.ID+".json", string(data))
 }
 func (t task) phase(step int) error {
+	if t.event != nil && t.event.Task != firstInstall && (t.upgrade != nil || step >= 3) {
+		if e := t.event.step(stepNames[step-1]); e != nil {
+			return e
+		}
+	}
 	if t.upgrade == nil {
 		return nil
 	}
@@ -130,7 +135,7 @@ func (t task) verifyContext(m manifest) error {
 	}
 	j := t.upgrade
 	p, e := readPair(t.root)
-	if e != nil || p != j.original || pendingState(t.root) != "" || !m.valid() || m.Version != j.initial.Version || m.Commit != j.initial.Commit || m.Config.Schema != j.initial.Config.Schema || m.Database.Min != j.initial.Database.Min || m.Database.Max != j.initial.Database.Max {
+	if e != nil || p != j.original || pendingState(t.root) != "" || reviewBlocked(t.root) || !m.valid() || m.Version != j.initial.Version || m.Commit != j.initial.Commit || m.Config.Schema != j.initial.Config.Schema || m.Database.Min != j.initial.Database.Min || m.Database.Max != j.initial.Database.Max {
 		return errors.New("确认后配置或版本清单已变化，请重新核实")
 	}
 	return nil

@@ -15,6 +15,9 @@ func (d *Desktop) SaveReport(id string) (bool, error) {
 		return false, errBusy
 	}
 	defer d.busy.Unlock()
+	if d.reportRoot != "" && (d.live == nil || !d.live.job.mayReadHistory(d.reportRoot)) {
+		return false, errors.New("权限或实例已变化，请重新预览")
+	}
 	if id == "" || id != d.report.ID || d.report.Text == "" || d.saveAs == nil {
 		return false, errors.New("报告已失效，请重新检查")
 	}
@@ -25,6 +28,9 @@ func (d *Desktop) SaveReport(id string) (bool, error) {
 	}
 	if path == "" {
 		return false, nil
+	}
+	if d.reportRoot != "" && (d.live == nil || !d.live.job.mayReadHistory(d.reportRoot)) {
+		return false, errors.New("权限或实例已变化，请重新预览")
 	}
 	if filepath.Ext(path) == "" {
 		path += ".txt"

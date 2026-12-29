@@ -153,9 +153,22 @@ func (t task) save(s editSession, input values) error {
 	defer unlock()
 	return t.saveLocked(s, input)
 }
-func (t task) saveLocked(s editSession, input values) error {
+func (t task) saveLocked(s editSession, input values) (err error) {
 	if !t.editAllowed() || !same(t.root, s.root) {
 		return errors.New("实例或权限已变化")
+	}
+	label := saveConfig
+	if t.restoreSource != "" {
+		label = "恢复配置"
+	}
+	a, err := beginEvent(t.root, label, t.category, nil)
+	if err != nil {
+		return err
+	}
+	defer a.finish(&err)
+	a.Reference = t.restoreSource
+	if err = a.step("复核配置"); err != nil {
+		return err
 	}
 	raw, e := readPair(t.root)
 	if e != nil || raw.digest() != s.hashes {
@@ -182,7 +195,8 @@ func (t task) saveLocked(s editSession, input values) error {
 	if !t.editAllowed() {
 		return errors.New("服务状态已变化")
 	}
-	if e = commitChanges(t.root, raw, changed, os.Rename); e != nil {
+	a.Keys = keysOf(delta)
+	if e = commitChanges(t.root, raw, changed, os.Rename, a); e != nil {
 		return e
 	}
 	t.log("已备份并复核配置。需按维护流程重启后端使变更生效")

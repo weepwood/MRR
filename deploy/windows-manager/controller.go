@@ -7,14 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Desktop only receives trusted OS callbacks at startup. No client-supplied
 // mode, filesystem command, executable or output path is accepted.
 type Desktop struct {
+	draft       atomic.Bool
 	live        *Live
 	report      Scan
+	reportRoot  string
 	saveAs      func(string) (string, error)
 	localChecks func(string, string) localFacts
 	simulate    func(*Scan, ScanRequest)
@@ -69,6 +72,8 @@ type Live struct {
 	token       string
 }
 type StatusView struct {
+	Sources     map[string]string `json:"sources"`
+	Review      ReviewView        `json:"review"`
 	Pending     string            `json:"pending"`
 	Schema      int               `json:"schema"`
 	Database    string            `json:"database"`
@@ -128,6 +133,8 @@ func (l *Live) status() StatusView {
 	}
 	if t.editAllowed() {
 		v.Pending = pendingState(t.root)
+		v.Review = reviewStatus(t.root)
+		v.Sources = sources(t.root)
 	}
 	if s.disk != 0 {
 		v.Free = fmt.Sprintf("%.1f GiB", float64(s.disk)/(1<<30))
@@ -226,6 +233,13 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 	}
 	msg := action + "\n目标目录    " + t.root + "\n\n请确认已经获得授权、目录可信、有可用备份，且其他工具和计划任务不会同时操作。"
 	if id == "save" || id == "install" {
+		if id == "save" {
+			why, e := changeReason(input)
+			if e != nil {
+				return "", e
+			}
+			t.category = why
+		}
 		if id == "save" && (token == "" || token != l.token) {
 			return "", errors.New("编辑会话已过期，请重新打开编辑页")
 		}
@@ -239,6 +253,10 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 				if delta.prod[f.key] != "" || delta.secret[f.key] != "" {
 					labels = append(labels, strings.Split(f.title, " · ")[0])
 				}
+			}
+			msg += "\n变更原因    " + t.category
+			if days := delta.prod["app.status.retention-days"]; days != "" {
+				msg += "\n缩短运行记录保留期可能清理历史，改回天数无法恢复已清理记录。"
 			}
 			msg += "\n\n将备份后保存 " + strings.Join(labels, "、") + "。不会自动重启。"
 		} else {

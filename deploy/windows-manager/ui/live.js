@@ -16,6 +16,7 @@ export function useSession(){
  const blocked=computed(()=>!!denied('save'))
  const badge=computed(()=>fault.value?'状态未更新':status.value.summary)
  const state=reactive({
+  review:computed(()=>status.value.review||{}),
   pending:computed(()=>status.value.pending),
   schema:computed(()=>status.value.schema),
   database:computed(()=>status.value.database),
@@ -44,6 +45,7 @@ export function useSession(){
   try{
    const s=root===undefined?await backend().Status():await backend().LoadRoot(root)
    if(root!==undefined||!status.value.root)rootInput.value=s.root
+   if(status.value.root!==s.root||!s.admin){history.value=[];base.value={};token=''}
    status.value=s;stamp.value=now();fault.value=''
    return true
   }catch(e){fault.value=message(e);return false}
@@ -140,6 +142,14 @@ export function useSession(){
   tasks:r=>backend().Workload(r), exceptions:r=>backend().Exceptions(r),
   archives:r=>backend().Archives(r), action:(r,op,id,sha)=>backend().ArchiveAction(r,op,id,sha)
  }
- return {field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
+ const center={
+  begin:async()=>await begin('save')?{...base.value}:null,
+  submit:(input,reason)=>perform('save',{...input,'@reason':reason}),
+  accept:keys=>manage('配置验收',()=>backend().AcceptConfig(status.value.root,state.review.id,keys)),
+  probe:()=>manage('复核数据库',()=>backend().ProbeConfiguredDB(status.value.root)),
+  history:(day,kind,result,page)=>backend().History(status.value.root,day,kind,result,page),
+  report:x=>window.go.main.Desktop.OperationReport(status.value.root,x.id)
+ }
+ return {center,field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
   status,base,rootInput,progress,init,load,elevate,begin,denied,hint}
 }

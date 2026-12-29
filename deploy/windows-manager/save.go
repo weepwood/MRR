@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 func randomText(n int) string {
@@ -42,8 +43,16 @@ func exactFile(path, text string) bool {
 	return e == nil && string(b) == text
 }
 
-func commitChanges(root string, before configPair, changed map[string]string, replace func(string, string) error) error {
+func commitChanges(root string, before configPair, changed map[string]string, replace func(string, string) error, events ...*eventWriter) error {
 	id := newID()
+	var review evidence
+	if len(events) > 0 {
+		a := events[0]
+		a.Backup = id
+		if e := a.step("备份与写入"); e != nil {
+			return e
+		}
+	}
 	backup := filepath.Join(root, "secrets", backupPrefix+id)
 	if newPrivateDir(backup) != nil {
 		return errors.New("无法创建受限备份目录，未写入配置")
@@ -81,6 +90,13 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 	}
 	if v, ok := changed[secretFile]; ok {
 		after.secret = v
+	}
+	if len(events) > 0 {
+		var e error
+		review, e = nextEvidence(root, before, after, id, slices.Clone(events[0].Keys))
+		if e != nil {
+			return e
+		}
 	}
 	dir := filepath.Dir(backup)
 	marker := filepath.Join(dir, pendingName)
@@ -128,6 +144,9 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 	}
 	if pair, e := readPair(root); e != nil || pair != after {
 		return errors.New("落盘后配置与预期不符，请人工核对文件与备份")
+	}
+	if review.ID != "" {
+		return review.save(root)
 	}
 	return nil
 }

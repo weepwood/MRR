@@ -211,7 +211,7 @@ func (l *Live) Archives(root string) ([]Archive, error) {
 	}
 	return rows, nil
 }
-func (l *Live) ArchiveAction(root, op, id, expected string) (string, error) {
+func (l *Live) ArchiveAction(root, op, id, expected string) (msg string, err error) {
 	if !l.busy.TryLock() {
 		return "", errBusy
 	}
@@ -284,6 +284,15 @@ func (l *Live) ArchiveAction(root, op, id, expected string) (string, error) {
 	if !t.editAllowed() {
 		return "", errors.New("权限或服务已变化")
 	}
+	event, e := beginEvent(root, title, "", nil)
+	if e != nil {
+		return "", e
+	}
+	defer event.finish(&err)
+	event.Reference = a.ID
+	if e = event.step(map[bool]string{true: "手动备份", false: "归档核验"}[op == "create"]); e != nil {
+		return "", e
+	}
 	d, e = archiveDir(root, true)
 	if e != nil {
 		return "", e
@@ -294,6 +303,7 @@ func (l *Live) ArchiveAction(root, op, id, expected string) (string, error) {
 			return "", errors.New("数据库目标发生变化")
 		}
 		a, e = t.dumpArchive(d, db)
+		event.Reference = a.ID
 	} else {
 		if op != "register" {
 			cur, err := readArchive(d, id)
@@ -314,6 +324,9 @@ func (l *Live) ArchiveAction(root, op, id, expected string) (string, error) {
 	}
 	if op == "drill" {
 		a.Drill = ""
+		if e = event.step("临时还原"); e != nil {
+			return "", e
+		}
 		a.DrillState = "running"
 		a.Attempted = time.Now().Format(time.DateTime)
 		if e = a.store(d); e != nil {

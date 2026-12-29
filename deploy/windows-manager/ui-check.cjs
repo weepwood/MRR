@@ -28,6 +28,9 @@ async function check(engine,name,live=false) {
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
     picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
   }},Live:{
+    History:async()=>({rows:[{id:'test',operator:'S-1-5-18',keys:['logging.level.root'],task:'保存配置',phase:'备份与写入',result:'ok'}],count:1,bad:0}),
+    ProbeConfiguredDB:async(...a)=>{window.checked=a;return '已复核主库'},
+    AcceptConfig:async(...a)=>{window.accepted=a;current.review={state:'accepted',keys:a[2]};return '验收通过'},
     Workload:async()=>({state:'clear',time:'11:18',items:[]}),Exceptions:async()=>[],
     Incident:async()=>({title:'网关已停止',action:'MRR-Gateway',items:[]}),
     RecoverService:async(r,id)=>{window.recovered=[r,id];return '单项恢复完成'},
@@ -38,6 +41,7 @@ async function check(engine,name,live=false) {
   },Edit:async()=>({token:'session',base:{'spring.datasource.username':'fixture'}}),
   Run:async(id,root,hash,token,inputs)=>{
    window.calls.push([id,root,hash,token,inputs['spring.datasource.password']==='secret-fixture'])
+   if(id==='save')current.review={state:'review',id:'review',keys:['spring.datasource.password']}
    return '操作已确认'
   }}}}
  },schema)
@@ -52,6 +56,9 @@ async function check(engine,name,live=false) {
      {level:'ok',code:'ENV-01',name:'运行权限',detail:'核实成功'},
      {level:'fail',code:'NET-01',name:'入口端口',detail:'端口被占用',advice:'排查冲突',page:'deploy'}
     ]}),
+    SetDraft:v=>{window.dirty=v},
+    DemoOperationReport:async()=>({id:'demo',text:'演练摘要'}),
+    OperationReport:async()=>({id:'op',text:'交接摘要'}),
     SaveReport:async id=>{window.saved=id;return true}
    })
    if(window.go.main.Live)window.go.main.Live.ValidateDatabase=async(root,hash,input)=>{
@@ -65,6 +72,23 @@ async function check(engine,name,live=false) {
  const click=(s)=>p.getByRole('button',{name:s,exact:true}).first().click()
  const scene=s=>p.selectOption('#scene',s)
  const action=async(s,q)=>{await click(s);await p.locator('dialog[open]').getByRole('button',{name:q,exact:true}).click();await p.locator('.overlay').waitFor({state:'detached'})}
+ const row=k=>p.locator('tr[data-key="'+k+'"]')
+ const form=p.locator('dialog[open]')
+ async function edit(k,v){
+  await row(k).locator('.edit').click()
+  const input=form.locator('.entry').first()
+  if(k.endsWith('password'))assert.equal(await input.inputValue(),'')
+  await input.fill(v);await click('暂存修改')
+  await form.waitFor({state:'hidden'})
+ }
+ async function save(){
+  await p.locator('.heading .primary').click();await seen('核对配置变更')
+  const risk=form.locator('input[type="checkbox"]')
+  if(await risk.count()){
+   assert.ok(await form.locator('.primary').isDisabled());await risk.check()
+  }
+  await click('确认保存');await p.locator('.overlay').waitFor({state:'detached'})
+ }
  await click('检查与诊断')
  await seen('排查冲突')
  await click('异常 1')
@@ -86,7 +110,7 @@ async function check(engine,name,live=false) {
   await p.getByLabel('搜索配置').fill('spring.datasource.password')
   assert.equal(await p.locator('.cfg tbody tr').count(),1)
   await p.getByLabel('搜索配置').fill('')
-  assert.ok(await p.getByRole('button',{name:'编辑配置'}).isDisabled())
+  assert.equal(await p.locator('.cfg .edit').count(),0)
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
   await click('业务任务');await click('检查任务');await seen('已核对的任务均空闲')
   await click('故障恢复');await click('仅启动网关');await seen('单项恢复完成')
@@ -95,11 +119,19 @@ async function check(engine,name,live=false) {
   assert.deepEqual(await p.evaluate(()=>window.archive),['C:/Existing','create','',''])
   await click('运维概览');await click('停止 MRR');await seen('操作已确认')
   await click('配置管理')
-  assert.equal(await p.locator('td:last-child').getByText('可编辑',{exact:true}).count(),19)
-  await click('编辑配置')
-  await p.locator('input[id="field-spring.datasource.password"]').fill('secret-fixture')
-  await click('保存配置');await seen('核对配置变更');await click('确认保存');await seen('编辑配置')
+  assert.equal(await p.locator('.cfg .edit').count(),19)
+  await click('复核已保存数据库');await seen('已复核主库')
+  assert.deepEqual(await p.evaluate(()=>window.checked),['C:/Existing'])
+  await edit('spring.datasource.password','secret-fixture')
+  assert.ok(await p.locator('#root').isDisabled())
+  await save();await seen('逐项验收')
   assert.ok(!(await p.locator('body').innerText()).includes('secret-fixture'))
+  await click('逐项验收');await form.locator('input').check();await click('确认验收');await seen('验收通过')
+  assert.deepEqual(await p.evaluate(()=>window.accepted),['C:/Existing','review',['spring.datasource.password']])
+  await click('操作记录');await click('详情');await click('预览脱敏摘要');await seen('交接摘要')
+  await click('另存为 TXT');await seen('已另存脱敏 TXT')
+  assert.equal(await p.evaluate(()=>window.saved),'op')
+  await form.locator('.close').click();await click('配置管理')
   await click('备份与恢复');await p.locator('.backup-list button').first().click();await click('恢复 1 项');await seen('恢复完成')
   assert.deepEqual(await p.evaluate(()=>window.restore),['C:/Existing','checked'])
   await click('安装与部署');await click('选择 ZIP 并校验')
@@ -138,12 +170,25 @@ async function check(engine,name,live=false) {
  await action('启动 MRR','启动');await seen('服务运行正常')
  await action('暂停访问','暂停访问');await seen('恢复访问')
  await action('恢复访问','恢复访问')
- await click('配置管理');assert.equal(await p.locator('td:last-child').getByText('可编辑',{exact:true}).count(),19)
- await click('编辑配置');assert.equal(await p.locator('input[type=password]').first().inputValue(),'')
- await p.locator('input[id="field-spring.datasource.username"]').fill('test_account')
- await p.locator('input[id="field-spring.datasource.password"]').fill('dummy-secret-test')
- await action('保存演练配置','确认保存'); await seen('test_account')
+ await click('配置管理')
+ assert.equal(await p.locator('.cfg .edit').count(),19)
+ assert.equal(await p.locator('.cfg tbody tr').count(),54)
+ assert.equal(await p.locator('.cfg .quickedit').count(),5)
+ const pool=row('spring.datasource.hikari.maximum-pool-size')
+ await pool.locator('.view').click();await seen('取值与限制');await form.locator('.close').click()
+ await pool.locator('.quickedit').click()
+ await pool.locator('.entry').fill('2');await pool.locator('.entry').press('Enter')
+ await seen('最少空闲连接不得超过上限')
+ await pool.locator('.entry').fill('30');await pool.locator('.entry').press('Enter')
+ await seen('草稿 · 原值')
+ await click('操作记录');await click('继续编辑')
+ assert.ok(await p.evaluate(()=>window.dirty))
+ await click('撤销全部草稿')
+ await edit('spring.datasource.username','test_account')
+ await edit('spring.datasource.password','dummy-secret-test')
+ await save()
  assert.ok(!(await p.locator('body').innerText()).includes('dummy-secret-test'))
+ assert.ok(!await p.evaluate(()=>window.dirty))
  await seen('配置待重启')
  await click('备份与恢复')
  await p.locator('.backup-list button').first().click()
@@ -163,6 +208,21 @@ async function check(engine,name,live=false) {
  await click('安装与部署');await click('使用演练包')
  assert.ok(await p.getByRole('button',{name:'模拟部署'}).isDisabled())
  await action('重启 MRR','重启')
+ await seen('配置待验收')
+ await click('安装与部署');await click('填入演练摘要')
+ for(const box of await p.locator('.prechecks input').all())await box.check()
+ assert.ok(await p.getByRole('button',{name:'模拟部署'}).isDisabled())
+ await click('配置管理');await click('逐项验收')
+ const boxes=await form.locator('input[type=checkbox]').all()
+ assert.equal(boxes.length,4);await boxes[0].check();assert.ok(await form.locator('.primary').isDisabled())
+ for(const box of boxes.slice(1))await box.check()
+ await click('确认验收');await seen('已人工验收')
+ await click('安装与部署');await click('填入演练摘要')
+ for(const box of await p.locator('.prechecks input').all())await box.check()
+ assert.ok(await p.getByRole('button',{name:'模拟部署'}).isEnabled())
+ await scene('handover');await p.getByLabel('操作类型').selectOption('保存配置')
+ await click('详情');await click('预览脱敏摘要');await seen('演练摘要');await click('返回详情')
+ await form.locator('dd button').click();await seen('保留当前凭据')
  await scene('fresh');await click('选择 ZIP 并校验');await seen('摘要不匹配')
  await click('使用演练包');await click('填写首装配置');await click('一键安装演练');await seen('缺少演练口令')
  await click('填入演练凭据')
@@ -212,7 +272,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed 4 sizes, 8 routes, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed acceptance, handover, undo, 54 settings, 4 sizes, 8 routes, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})

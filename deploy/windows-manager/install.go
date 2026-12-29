@@ -29,7 +29,7 @@ func freshTarget(path string) bool {
 	return errors.Is(e, os.ErrNotExist) && normalTree(filepath.Dir(path))
 }
 
-func (t task) install(v values) error {
+func (t task) install(v values) (err error) {
 	inst, ok := t.pc.(installer)
 	if !ok || !t.pc.admin() {
 		return errors.New("全新安装需要管理员权限")
@@ -83,14 +83,26 @@ func (t task) install(v values) error {
 	if e = prepareInstance(prepared, t.root, stage, v[javaKey], change); e != nil {
 		return e
 	}
+	a, e := beginEvent(prepared, firstInstall, "", keysOf(change))
+	if e != nil {
+		return e
+	}
+	if e = a.step(setupSteps[0]); e != nil {
+		return e
+	}
 	if e = markSetup(prepared, setupSteps[0]); e != nil {
 		return e
 	}
 	if !noServices(t.pc) || !freshTarget(t.root) || os.Rename(prepared, t.root) != nil {
 		return errors.New("目标目录或服务发生变化，未注册服务")
 	}
+	a.dir = filepath.Join(t.root, "secrets", "manager-history")
+	defer a.finish(&err)
 	t.log("已创建安装目录，后续若中断请保留现场，勿重复执行首装")
 	for n, id := range []string{backend, gateway} {
+		if e = a.step(setupSteps[n+1]); e != nil {
+			return e
+		}
 		if e = markSetup(t.root, setupSteps[n+1]); e != nil {
 			return e
 		}
@@ -106,6 +118,9 @@ func (t task) install(v values) error {
 			return errors.New("新服务状态或归属未核实，未启动")
 		}
 	}
+	if e = a.step(setupSteps[3]); e != nil {
+		return e
+	}
 	if e = markSetup(t.root, setupSteps[3]); e != nil {
 		return e
 	}
@@ -115,6 +130,9 @@ func (t task) install(v values) error {
 	t.log("已注册入口日志轮转任务，正在执行首次部署")
 	// The verified tree is already on the destination volume.
 	t.chosen.Size = 0
+	if e = a.step(setupSteps[4]); e != nil {
+		return e
+	}
 	if e = markSetup(t.root, setupSteps[4]); e != nil {
 		return e
 	}

@@ -103,10 +103,10 @@ func acknowledgeRestart(root string, before configPair) error {
 	path := filepath.Join(dir, pendingName)
 	_, e = readRegular(path, 128)
 	if os.IsNotExist(e) {
-		return nil
+		return observeRestart(root, before, false)
 	}
 	now, err := readPair(root)
-	if e != nil || err != nil || now != before || os.Remove(path) != nil {
+	if e != nil || err != nil || now != before || observeRestart(root, before, true) != nil || os.Remove(path) != nil {
 		return errors.New("服务已通过检查，待重启记录未清除，请复核配置是否变化")
 	}
 	return nil
@@ -197,7 +197,7 @@ func (l *Live) Backups(root string) ([]Backup, error) {
 	return out, nil
 }
 
-func (l *Live) BackupNow(root string) (string, error) {
+func (l *Live) BackupNow(root string) (msg string, err error) {
 	if !l.busy.TryLock() {
 		return "", errBusy
 	}
@@ -221,7 +221,12 @@ func (l *Live) BackupNow(root string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	if e = commitChanges(t.root, p, nil, os.Rename); e != nil {
+	a, e := beginEvent(root, "备份配置", "", nil)
+	if e != nil {
+		return "", e
+	}
+	defer a.finish(&err)
+	if e = commitChanges(t.root, p, nil, os.Rename, a); e != nil {
 		return "", e
 	}
 	return "已备份两份配置并核验完整性。", nil

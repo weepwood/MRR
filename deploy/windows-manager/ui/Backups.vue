@@ -3,7 +3,7 @@ import {ref,onMounted} from 'vue'
 import {ArrowLeft,Archive,ShieldCheck,RefreshCw,History,RotateCcw} from 'lucide-vue-next'
 import Changes from './Changes.vue'
 const live=!!__LIVE__
-const props=defineProps({api:Object,disabled:Boolean})
+const props=defineProps({api:Object,disabled:Boolean,focusId:String})
 const emit=defineEmits(['back','done'])
 const rows=ref([]),selected=ref(null),include=ref(false),view=ref(null),error=ref(''),loading=ref(false),modal=ref(),questions=ref(0)
 async function run(fn){
@@ -41,7 +41,13 @@ async function execute(create){
   rows.value=await props.api.list()
  })
 }
-onMounted(reload)
+onMounted(async()=>{
+ await reload()
+ if(!props.focusId||error.value)return
+ const item=rows.value.find(x=>x.id===props.focusId)
+ if(item?.valid)await preview(item)
+ else error.value='关联备份不在可用列表中，请核对校验记录。'
+})
 </script>
 <template>
  <div class="heading">

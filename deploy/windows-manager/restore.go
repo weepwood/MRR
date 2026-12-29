@@ -145,6 +145,8 @@ func (l *Live) Restore(root, token string) (string, error) {
 	if !info.Valid || checked.digest() != r.backup {
 		return "", errors.New("备份已变化，未恢复")
 	}
+	t.restoreSource = r.id
+	t.category = "恢复配置"
 	if e = t.saveLocked(s, in); e != nil {
 		return "", e
 	}

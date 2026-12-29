@@ -152,6 +152,9 @@ func TestIsolatedOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := bridge(q)
+	if _, e := l.ProbeConfiguredDB(q.root); e != nil {
+		t.Fatal(e)
+	}
 	w, err := l.Workload(q.root)
 	if err != nil || w.State != "busy" || len(w.Items) != 8 || w.Items[1].Queued != 1 || w.Items[7].InFlight != 1 {
 		t.Fatal(w, err)

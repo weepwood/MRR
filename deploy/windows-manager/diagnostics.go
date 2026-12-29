@@ -174,6 +174,7 @@ func (d *Desktop) Diagnose(in ScanRequest) (Scan, error) {
 	}
 	defer d.busy.Unlock()
 	d.report = Scan{}
+	d.reportRoot = ""
 	r := Scan{ID: randomText(12), Time: time.Now().Format("2006-01-02 15:04:05"), Demo: d.live == nil}
 	if d.live == nil {
 		if d.simulate == nil {

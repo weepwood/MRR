@@ -218,7 +218,7 @@ func safeLayout(root string) bool {
 
 // Only one stopped, correctly registered service may be started. Never
 // register, stop, replace a link or open the public gateway from this path.
-func (l *Live) RecoverService(root, id string) (string, error) {
+func (l *Live) RecoverService(root, id string) (msg string, err error) {
 	if !l.busy.TryLock() {
 		return "", errBusy
 	}
@@ -240,6 +240,14 @@ func (l *Live) RecoverService(root, id string) (string, error) {
 		return "", e
 	}
 	defer unlock()
+	a, e := beginEvent(root, "单项恢复", "", nil)
+	if e != nil {
+		return "", e
+	}
+	defer a.finish(&err)
+	if e = a.step("开启维护"); e != nil {
+		return "", e
+	}
 	now := inspect(t.pc, root)
 	pair, e := readPair(root)
 	if e != nil || pair != before || !unchanged(s, now) || t.incident(now).Action != id {
@@ -260,6 +268,9 @@ func (l *Live) RecoverService(root, id string) (string, error) {
 	target := s.back
 	if id == gateway {
 		target = s.gate
+	}
+	if e = a.step(map[bool]string{true: "启动后端", false: "启动网关"}[online]); e != nil {
+		return "", e
 	}
 	t.log("仅启动 " + id + "，保留维护")
 	if e = t.pc.control(root, id, target, true); e != nil {

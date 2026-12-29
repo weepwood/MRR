@@ -12,8 +12,9 @@ const names={ok:'升级完成',failed:'升级失败',running:'未确认结束',c
 const latest=computed(()=>rows.value[0])
 const match=computed(()=>!!props.pkg&&/^[0-9a-f]{64}$/i.test(expected.value.trim())&&expected.value.trim().toLowerCase()===props.pkg.hash)
 const source=computed(()=>match.value||!expected.value.trim()&&manual.value&&!refused.value)
-const eligible=computed(()=>props.allow&&!props.state.pending&&source.value&&checked.value.length===checks.length)
-const blockedBy=computed(()=>props.state.pending?'请先重启并核实配置。':!props.allow?props.reason||'需使用兼容的更高版本。':!source.value?'请先核实离线包来源。':checked.value.length!==checks.length?'请完成升级前核对。':'升级后保持维护，验收后手动恢复访问。')
+const awaitingReview=computed(()=>!!props.state.review?.state&&props.state.review.state!=='accepted')
+const eligible=computed(()=>props.allow&&!props.state.pending&&!awaitingReview.value&&source.value&&checked.value.length===checks.length)
+const blockedBy=computed(()=>props.state.pending?'请先重启并核实配置。':awaitingReview.value?'请先完成配置验收。':!props.allow?props.reason||'需使用兼容的更高版本。':!source.value?'请先核实离线包来源。':checked.value.length!==checks.length?'请完成升级前核对。':'升级后保持维护，验收后手动恢复访问。')
 function reset(){expected.value='';manual.value=false;checked.value=[];refused.value=false}
 watch(()=>props.pkg,reset)
 async function reload(){

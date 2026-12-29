@@ -36,6 +36,9 @@ func (t task) target(role string) (pgTarget, error) {
 		}
 		p = original
 	}
+	return t.databaseTarget(p, role)
+}
+func (t task) databaseTarget(p configPair, role string) (pgTarget, error) {
 	url := parseProps(p.prod).values[jdbcKey]
 	parts := jdbcPattern.FindStringSubmatch(url)
 	if parts == nil || dbAddress(url) == "" || strings.HasPrefix(parts[1], "-") || strings.HasPrefix(parts[3], "-") || parseProps(p.secret).values[jdbcKey] != "" {
@@ -93,7 +96,8 @@ func (p pgTools) run(name string, db pgTarget, budget time.Duration, stdout io.W
 	return p.input(name, db, budget, stdout, nil, args...)
 }
 func (p pgTools) input(name string, db pgTarget, budget time.Duration, stdout io.Writer, stdin io.Reader, args ...string) error {
-	path, e := p.tool(name)
+	if (db.user=="mrr_ops_read"||db.user=="mrr_ops_backup")&&(!privatePath(db.passfile,false)||!exactPass(db)){return errors.New("请 DBA 为目标和专用账号配置精确的受限口令记录")}
+ path, e := p.tool(name)
 	if e != nil {
 		return e
 	}

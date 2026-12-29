@@ -19,15 +19,17 @@ const (
 )
 
 type task struct {
-	pg       pgTools
-	workload func(task) TaskCheck
-	upgrade  *journal
-	pc       machine
-	root     string
-	chosen   candidate
-	log      emit
-	confirm  func(string) bool
-	wait     time.Duration
+	event                   *eventWriter
+	category, restoreSource string
+	pg                      pgTools
+	workload                func(task) TaskCheck
+	upgrade                 *journal
+	pc                      machine
+	root                    string
+	chosen                  candidate
+	log                     emit
+	confirm                 func(string) bool
+	wait                    time.Duration
 }
 
 func (t task) ready(s snapshot, action string) error {
@@ -61,6 +63,9 @@ func (t task) ready(s snapshot, action string) error {
 	case deploy:
 		if s.current.Version != "" && pendingState(t.root) != "" {
 			return errors.New("请先单独重启或启动并核实配置，再升级版本")
+		}
+		if s.current.Version != "" && reviewBlocked(t.root) {
+			return errors.New("配置尚未验收或文件发生变化，请先核实配置")
 		}
 		if !s.stopped() && !s.running() {
 			return errors.New("服务处于部分运行状态，不能切换版本")
@@ -163,7 +168,7 @@ func (t task) maintenance(c configuration, on, online bool) error {
 	}
 	return errors.New("维护切换失败，已请求加载原配置，请核实实际入口")
 }
-func (t task) apply(action string) error {
+func (t task) apply(action string) (err error) {
 	if !t.pc.admin() {
 		return errors.New("需以管理员身份运行")
 	}
@@ -172,7 +177,27 @@ func (t task) apply(action string) error {
 		return e
 	}
 	defer unlock()
+	if !t.editAllowed() {
+		return errors.New("请核实服务归属及管理员权限")
+	}
+	a, e := beginEvent(t.root, action, "", nil)
+	if e != nil {
+		return e
+	}
+	t.event = a
+	defer a.finish(&err)
+	if action == pause {
+		if e = a.step("开启维护"); e != nil {
+			return e
+		}
+	}
+	if action == resume {
+		if e = a.step("恢复入口"); e != nil {
+			return e
+		}
+	}
 	if t.upgrade != nil {
+		a.Reference = t.upgrade.ID
 		return t.runUpgrade()
 	}
 	return t.applyLocked(action, "")

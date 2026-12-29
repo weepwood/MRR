@@ -134,6 +134,24 @@ it('低配滚动中一闪而过的图片不请求，留在视口的图片正常�
     await kept.get('img').trigger('load')
 
     Object.defineProperty(wall.element, 'clientHeight', { value: 600 })
+    // 键盘翻页的连续小步不能反复延长已排队图片的 50ms 等待。
+    await vi.advanceTimersByTimeAsync(120)
+    wall.element.scrollTop = 20
+    await wall.trigger('scroll')
+    wall.element.scrollTop = 40
+    await wall.trigger('scroll')
+    enter.get(cards[8].element)!(true)
+    await nextTick()
+    const animated = cards[8].get('img')
+    expect(animated.attributes('src')).toBeUndefined()
+    for (let frame = 0; frame < 4; frame++) {
+      wall.element.scrollTop += 20
+      await wall.trigger('scroll')
+      vi.advanceTimersToNextFrame()
+    }
+    expect(animated.attributes('src')).toBe('/sample/8')
+    await animated.trigger('load')
+
     async function movePage(top: number, index: number) {
       await vi.advanceTimersByTimeAsync(120)
       wall.element.scrollTop = top
@@ -163,9 +181,9 @@ it('低配滚动中一闪而过的图片不请求，留在视口的图片正常�
     await busy.trigger('load')
     const abandoned = (await movePage(960, 3)).element
     expect(abandoned.hasAttribute('src')).toBe(false)
-    // 持续滚动超过原来的 50ms 到期点，队列中的图片仍需等待停滚。
+    // 大步往返超过原来的 50ms 到期点，队列中的图片仍需等待停滚。
     for (let frame = 0; frame < 4; frame++) {
-      wall.element.scrollTop -= 40
+      wall.element.scrollTop = frame % 2 === 0 ? 540 : 960
       await wall.trigger('scroll')
       vi.advanceTimersToNextFrame()
     }

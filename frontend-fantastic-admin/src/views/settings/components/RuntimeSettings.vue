@@ -372,7 +372,13 @@ onBeforeUnmount(() => { alive = false; active.value = false; generation++ })
               <div class="runtime-input-line">
                 <el-switch v-if="item.type === 'boolean'" v-model="booleanValues[item.key]" :aria-label="item.label" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" />
                 <div v-else-if="isNumeric(item)" class="number-control">
-                  <el-input-number v-model="numberValues[item.key]" :aria-label="item.label" :min="item.min ?? undefined" :max="item.max ?? undefined" :step="item.type === 'decimal' ? 0.01 : 1" :precision="item.type === 'decimal' ? 2 : 0" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" controls-position="right" />
+                  <!-- ElInputNumber 只在挂载时写入 aria-disabled。临时锁定用只读，生效方式变化时重建控件。 -->
+                  <el-input-number
+                    :key="item.effect" v-model="numberValues[item.key]" :aria-label="item.label"
+                    :min="item.min ?? undefined" :max="item.max ?? undefined"
+                    :step="item.type === 'decimal' ? 0.01 : 1" :precision="item.type === 'decimal' ? 2 : 0"
+                    :readonly="controlsDisabled" :disabled="item.effect === 'RESTART_REQUIRED'" controls-position="right"
+                  />
                   <span v-if="item.unit" class="runtime-unit">{{ item.unit }}</span>
                 </div>
                 <el-select v-else-if="item.type === 'enum'" v-model="textValues[item.key]" :aria-label="item.label" :disabled="controlsDisabled || item.effect === 'RESTART_REQUIRED'" class="runtime-text-control">

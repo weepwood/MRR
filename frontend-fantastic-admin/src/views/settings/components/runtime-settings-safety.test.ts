@@ -202,7 +202,17 @@ describe('运行参数提交安全', () => {
     expect(await vm.saveSettings()).toBe(true)
     expect(api.saveSystemSettings).toHaveBeenCalledExactlyOnceWith({ loginMaxAttempts: '10' }, { loginMaxAttempts: '7' })
   })
-  it('恢复确认固定key与说明，并明确其他草稿会被丢弃', async () => {
+  it('其他参数有草稿时禁止恢复单项，保留原值及未保存修改', async () => {
+    const { vm } = await setup()
+    vm.numberValues.accessLogCleanupBatchSize = 200
+    await vm.clearOverride(vm.schema.items[0])
+    expect(confirm).not.toHaveBeenCalled()
+    expect(api.deleteSetting).not.toHaveBeenCalled()
+    expect(api.getSettingsSchema).toHaveBeenCalledOnce()
+    expect(vm.numberValues.accessLogCleanupBatchSize).toBe(200)
+    expect(vm.isDirty).toBe(true)
+  })
+  it('恢复确认固定原来的键与说明，并核对没有其他未保存修改', async () => {
     const { vm } = await setup()
     const item = vm.schema.items[0]
     const decision = deferred<void>()

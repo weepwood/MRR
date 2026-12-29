@@ -18,6 +18,17 @@ class ContainerSecurityTest(unittest.TestCase):
         self.assertIn('RUN apk upgrade --no-cache', (ROOT / 'backend-repo/Dockerfile.postgres').read_text())
         self.assertIn('RUN apk upgrade --no-cache', (ROOT / 'frontend-fantastic-admin/Dockerfile').read_text().split('FROM nginx:')[1])
 
+    def test_both_backend_runtime_stages_upgrade_before_dropping_privileges(self):
+        for name in ('Dockerfile', 'Dockerfile.dev'):
+            with self.subTest(name=name):
+                source = (ROOT / 'backend-repo' / name).read_text()
+                runtime = source.rsplit('FROM eclipse-temurin:21-jre', 1)[1]
+                before_user, sep, _ = runtime.partition('USER appuser')
+                self.assertTrue(sep)
+                self.assertIn('apt-get -o APT::Update::Error-Mode=any update', before_user)
+                self.assertIn('apt-get -y --no-install-recommends upgrade', before_user)
+                self.assertIn('rm -rf /var/lib/apt/lists/*', before_user)
+
     def test_security_inputs_select_development_gate(self):
         for path in ('backend-repo/Dockerfile.postgres', 'docker-compose.backend-dev.yml', 'scripts/tests/test_container_security.py'):
             with self.subTest(path=path):

@@ -7,7 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [登记一致性与大档案阅片](docs/engineering/consistency-viewer-followup.md) | 已用隔离库、Chromium 和嵌入式应用核对登记、2,000 张阅片、打印与设置。后续现场核对并发锁等待、扫描件解码内存、无 Web Locks 的终端及实际出纸。出现错档、重复送印或旧设置覆盖时暂停相关操作。 |
+| P1 | [登记一致性与大档案阅片](docs/engineering/consistency-viewer-followup.md) | 已用隔离库、Chromium 和嵌入式应用核对登记、2,000 张阅片、打印与设置。全景已补测逐屏、快速往返和连续换档。现场核对低配机扫描件内存、停滚与返回首页等待、并发锁等待、无 Web Locks 的终端及实际出纸。出现错档、重复送印或旧设置覆盖时暂停相关操作。 |
 | P1 | [设置、阅片和数据交换复核](docs/engineering/workflow-review-after-settings.md) | 本地静态审查与修复，尚未运行测试。优先补验缺列整批退回、跨档选页、预设冲突和导出失效。 |
 | P1 | [系统设置第二阶段](docs/engineering/settings-phase-two.md) | 核对全院阅片与打印模板、已有个人覆盖、真实打印机方向和边距。 |
 | P1 | [系统设置第一阶段](docs/engineering/settings-phase-one.md) | 核对旧客户端、第三方设置写入方和院内代理的 DELETE 请求体。前后端一起升级，确认后刷新旧页面。 |

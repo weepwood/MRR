@@ -2,8 +2,8 @@
 :root{font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#18283f;--muted:#586c86;--line:#dde5ef;--blue:#255fe4;--bg:#f4f7fb;--p:clamp(20px,2.4vw,40px);font-synthesis:none}
 body,h1,h2,h3,p,dl,dd{margin:0}
 body{background:var(--bg);-webkit-user-select:none;user-select:none}
-button,select,input{color:inherit;font:inherit;background:white;border:0;padding:0;border-radius:8px}
-button,select{cursor:pointer}
+button,input{color:inherit;font:inherit;background:white;border:0;padding:0;border-radius:8px}
+button{cursor:pointer}
 button{display:inline-flex;justify-content:center;align-items:center;gap:7px;font-weight:500;white-space:nowrap}
 button:disabled{cursor:default;opacity:.46}
 :focus-visible{outline:3px solid #79acfa;outline-offset:2px}
@@ -34,16 +34,25 @@ nav svg{width:19px;height:19px}
 .help{font-size:13px;border-top:1px solid var(--line);height:58px;border-radius:0;padding:0 10px}
 .help small{margin-left:auto;color:#76869e}
 .right{flex:1;display:flex;flex-direction:column;min-width:0}
-header,.row,.heading,.filters,.bottom,.tabs,.secure,.hint{display:flex;align-items:center;gap:10px}
+header,.row,.heading,.filters,.bottom,.formTabs,.secure,.hint{display:flex;align-items:center;gap:10px}
 header{min-height:62px;flex-shrink:0;background:white;border-bottom:1px solid var(--line);padding:0 var(--p);font-size:13px;color:var(--muted)}
 header>svg{width:19px;height:19px;color:#3f546e}
 header strong{color:#23354f;font-weight:620;font-size:14px}
 .vline{width:1px;height:14px;background:var(--line);margin:0 3px}
-input,select,.search{height:36px;padding:0 11px;border:1px solid #ccd7e6;border-radius:7px;font-size:13px;min-width:0}
+input,.search{height:36px;padding:0 11px;border:1px solid #ccd7e6;border-radius:7px;font-size:13px;min-width:0}
 input:disabled{background:#f3f6fa;color:#8492a6}
-.select{position:relative;display:inline-flex;align-items:center}
-.select select{appearance:none;-webkit-appearance:none;height:33px;padding-right:36px;color:#273b57}
-.select svg{position:absolute;right:10px;width:14px;pointer-events:none}
+.menuTrigger,.duty button.menuTrigger{display:inline-flex;justify-content:space-between;align-items:center;gap:12px;padding:0 11px;height:36px;min-width:0;background:white;color:#273b57;border:1px solid #ccd7e6;border-radius:7px;font-size:13px;font-weight:450;cursor:pointer}
+.menuTrigger span{flex:1;min-width:0;overflow:hidden;text-align:left;text-overflow:ellipsis}
+.menuTrigger>svg,.duty .menuTrigger>svg{width:15px;height:15px;color:#627995;margin:0}
+.menuTrigger:not(:disabled):hover{border-color:#91aace;background:#f9fbff}
+.menuTrigger[aria-expanded=true]{border-color:#477fe9;box-shadow:0 0 0 3px #2665df16}
+.menuTrigger[aria-expanded=true]>svg:last-child{transform:rotate(180deg);color:var(--blue)}
+.menuTrigger:focus-visible{outline:2px solid #96baf8;outline-offset:1px}
+.menuTrigger[aria-expanded=true]:focus-visible{outline:none}
+.menuTrigger:disabled{cursor:default}
+.menuPopup{position:fixed;z-index:1100;border:1px solid #dbe3ee;background:#fff;border-radius:10px;color:#20334d;box-shadow:0 8px 25px #1226451c,0 2px 6px #1428480b;font-size:13px;font-weight:450;line-height:1.5}
+.duty button.drivePicker{height:29px;font-size:12px;padding:0 9px;gap:8px}
+#scene{width:145px}
 .icon{width:34px;height:34px;color:var(--muted)}
 main{overflow:auto;padding:23px var(--p) 30px;flex:1}
 main>*{max-width:1320px;margin-left:auto;margin-right:auto}
@@ -125,13 +134,13 @@ tr:hover td{background:#f8faff}
 .hint,.secure,.problem,.footnote{padding:12px 16px;border-radius:8px;font-size:13px;margin-bottom:18px}
 .deploy .hint{margin:22px}
 .footnote{color:var(--muted);margin-top:10px;padding-left:2px}
-.tabs{padding:0 22px;border-bottom:1px solid var(--line);gap:26px}
-.tabs button{height:54px;color:var(--muted);border-radius:0;border-bottom:2px solid transparent}
-.tabs .chosen{color:var(--blue);border-color:var(--blue);font-weight:650}
+.formTabs{padding:0 22px;border-bottom:1px solid var(--line);gap:26px}
+.formTabs button{height:54px;color:var(--muted);border-radius:0;border-bottom:2px solid transparent}
+.formTabs .chosen{color:var(--blue);border-color:var(--blue);font-weight:650}
 .secure{margin:20px 22px;background:#f1f6fe;color:#415f8b}
 .formGrid{display:grid;grid-template-columns:1fr 1fr;gap:18px 22px;padding:0 22px 24px}
 .formGrid label{display:grid;gap:7px;min-width:0;font-size:13px;color:#2b405d}
-.formGrid input,.formGrid select{height:38px;width:100%;color:#213651}
+.formGrid input,.formGrid .menuTrigger{height:38px;width:100%;color:#213651}
 .formGrid small{color:var(--muted)}
 .problem{margin:0 22px 16px}
 dialog{width:430px;padding:26px;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 65px #0d234836;color:inherit}

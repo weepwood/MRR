@@ -30,6 +30,7 @@ type Item struct {
 }
 type Schema struct {
 	StartPorts  bool            `json:"startPorts"`
+	StartLogs   bool            `json:"startLogs"`
 	StartConfig bool            `json:"startConfig"`
 	Catalog     map[string]Help `json:"catalog"`
 	Live        bool            `json:"live"`
@@ -40,7 +41,7 @@ type Schema struct {
 }
 
 func (d *Desktop) Schema() Schema {
-	out := Schema{StartPorts: d.live == nil && !d.smoke && len(os.Args) == 2 && os.Args[1] == "--ports", StartConfig: d.live == nil && !d.smoke && len(os.Args) == 2 && os.Args[1] == "--configuration", Catalog: catalog, Live: d.live != nil, Smoke: d.smoke, Version: version}
+	out := Schema{StartLogs: d.live == nil && !d.smoke && len(os.Args) == 2 && os.Args[1] == "--logs", StartPorts: d.live == nil && !d.smoke && len(os.Args) == 2 && os.Args[1] == "--ports", StartConfig: d.live == nil && !d.smoke && len(os.Args) == 2 && os.Args[1] == "--configuration", Catalog: catalog, Live: d.live != nil, Smoke: d.smoke, Version: version}
 	known := map[string]bool{}
 	for n, f := range formFields {
 		s := Item{Key: f.key, Title: f.title, Initial: f.initial, Masked: f.masked(), Page: n / 8}

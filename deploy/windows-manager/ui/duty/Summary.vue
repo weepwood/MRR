@@ -1,6 +1,7 @@
 <script setup>
+import MenuSelect from '../MenuSelect.vue'
 import {computed,inject} from 'vue'
-import {ArrowRight,ChevronRight,ChevronDown,TriangleAlert,ShieldCheck,HardDrive,Activity,DatabaseBackup,CircleCheck,RadioTower,Globe,Server,Database,Images,ScanLine} from 'lucide-vue-next'
+import {ArrowRight,ChevronRight,TriangleAlert,ShieldCheck,HardDrive,Activity,DatabaseBackup,CircleCheck,RadioTower,Globe,Server,Database,Images,ScanLine} from 'lucide-vue-next'
 import Chart from './Chart.vue'
 const {data:d,open:openItems,problem:mainIssue,volume:choice,stateOf:status,show,go,props}=inject('duty')
 const stale=computed(()=>d.value.stale)
@@ -55,7 +56,7 @@ const proof=computed(()=>[['可信备份生成','generated','backup'],['归档�
    <div class="empty" v-if="!openItems.length"><ShieldCheck/><strong>{{!d.enabled?'后台值守尚未启用':hasRule?'本班暂无未结告警':'暂未启用容量与时效提醒'}}</strong><button class="link" @click="go('shift')">查看交接记录</button></div>
   </article>
   <article class="trend">
-   <h3>可用空间趋势<span class="grow"/><div v-if="volume" class="select plain"><select aria-label="切换磁盘" v-model="selected"><option v-for="v of disks" :key="v.id" :value="v.id">{{v.id}} 盘</option></select><ChevronDown/></div></h3>
+   <h3>可用空间趋势<span class="grow"/><MenuSelect v-if="volume" class="drivePicker" label="切换磁盘" v-model="selected" :width="110" :options="disks.map(v=>({value:v.id,label:v.id+' 盘'}))"/></h3>
    <template v-if="volume"><div class="charttop"><strong>{{fmt(volume.free)}} <small>GiB</small></strong><span>剩余 {{volume.percent}}%</span><span class="grow"/><span v-if="stale" class="tag warn">上次采样</span><span v-else-if="hasRule&&volume.free/volume.total<.15" class="tag warn">低于 15%</span></div>
    <Chart :key="volume.id" :hasRule="hasRule" :volume="volume"/>
    <button class="chartFoot" @click="go('storage')"><span>{{volume.name}}</span><b>容量详情<ChevronRight/></b></button></template><div class="empty" v-else>暂无本机磁盘采样</div>

@@ -1,6 +1,7 @@
 <script setup>
+import MenuSelect from './MenuSelect.vue'
 import {ref,computed,watch,onBeforeUnmount,nextTick} from 'vue'
-import {Search,ChevronDown,LockKeyhole,Pencil,ShieldCheck,Check,X,Database,Undo2} from 'lucide-vue-next'
+import {Search,LockKeyhole,Pencil,ShieldCheck,Check,X,Database,Undo2} from 'lucide-vue-next'
 import Acceptance from './Acceptance.vue'
 const live=!!__LIVE__
 const props=defineProps({api:Object,state:Object,schema:Object,settings:Object,sources:Object,blocked:Boolean,portBlock:String,focusKey:String})
@@ -18,6 +19,7 @@ const rows=computed(()=>{
 })
 const conflicts=computed(()=>rows.value.filter(f=>props.sources?.[f.key]==='来源冲突'))
 const groups=computed(()=>[...new Set(rows.value.map(x=>x.group))])
+const groupOptions=computed(()=>['全部分组',...groups.value.map(g=>({value:g,label:g+' · '+rows.value.filter(f=>f.group===g).length}))])
 const changed=computed(()=>rows.value.filter(f=>f.key in draft.value))
 const count=computed(()=>changed.value.length)
 const risky=computed(()=>changed.value.some(f=>f.risk==='高'))
@@ -135,8 +137,8 @@ defineExpose({count,review,inline,clear})
   <div class="filters">
    <button class="btn scope" :disabled="!!inline" @click="all=narrowed?false:!all;term='';group='全部分组';mode='全部状态'">{{narrowed||all?'只看常用':'全部配置'}}</button>
    <label class="search"><Search/><input type="search" v-model="term" :disabled="!!inline" placeholder="搜索全部配置" aria-label="搜索配置"/></label>
-   <div class="select"><select v-model="group" :disabled="!!inline" aria-label="配置分组"><option>全部分组</option><option v-for="g in groups" :key="g" :value="g">{{g}} · {{rows.filter(f=>f.group===g).length}}</option></select><ChevronDown/></div>
-   <div class="select"><select v-model="mode" :disabled="!!inline" aria-label="配置状态"><option v-for="m of ['全部状态','可编辑','只读','高影响','已修改','待核实','待重启','来源冲突']" :key="m">{{m}}</option></select><ChevronDown/></div>
+   <MenuSelect v-model="group" :disabled="!!inline" label="配置分组" :options="groupOptions"/>
+   <MenuSelect v-model="mode" :disabled="!!inline" label="配置状态" :options="['全部状态','可编辑','只读','高影响','已修改','待核实','待重启','来源冲突']"/>
    <span class="spacer"/><span>{{filtered.length}} / {{rows.length}} 项</span>
   </div>
   <div class="grid" ref="grid">
@@ -145,7 +147,7 @@ defineExpose({count,review,inline,clear})
      <td><button class="name" :disabled="!!inline" @click="open(f)">{{f.name}}</button><code :title="f.key">{{f.key}}</code></td>
      <td>
       <form class="quick" v-if="inline===f.key" @submit.prevent="stage" @keydown.esc.prevent="close">
-       <select v-if="f.level" class="entry" :aria-label="f.name" v-model="values[f.key]"><option>INFO</option><option>WARN</option><option>ERROR</option></select>
+       <MenuSelect v-if="f.level" class="entry" :label="f.name" v-model="values[f.key]" :options="['INFO','WARN','ERROR']" :width="112"/>
        <input v-else class="entry" inputmode="numeric" :aria-label="f.name" v-model="values[f.key]"/>
        <button type="submit" class="icon" aria-label="暂存修改"><Check/></button><button type="button" class="icon" aria-label="取消修改" @click="close"><X/></button>
       </form>
@@ -179,7 +181,7 @@ defineExpose({count,review,inline,clear})
    <form v-if="editing" @submit.prevent="stage" autocomplete="off">
     <p v-if="needsPoolPair(active)">原文件缺少可核实的连接池参数，请一起填写两个值。</p>
     <label v-for="k of fieldsFor(active)" :key="k">{{schema.catalog[k].name}} · {{live?'新值':'仅限虚构数据'}}
-     <select v-if="active.level" class="entry" v-model="values[k]"><option>INFO</option><option>WARN</option><option>ERROR</option></select>
+     <MenuSelect v-if="active.level" class="entry" :label="active.name" v-model="values[k]" :options="['INFO','WARN','ERROR']"/>
      <input v-else class="entry" :type="active.masked?'password':'text'" :autocomplete="active.masked?'new-password':'off'" :placeholder="active.masked?'只接受替换，不回显原值':''" v-model="values[k]" spellcheck="false"/>
     </label>
     <button hidden type="submit" style="display:none">暂存修改</button>
@@ -204,7 +206,7 @@ defineExpose({count,review,inline,clear})
   <table><thead><tr><th>配置项</th><th>原值</th><th>草稿</th><th></th></tr></thead>
    <tbody><tr v-for="f in changed" :key="f.key"><td>{{f.name}}<small v-if="f.risk==='高'" class="warn">高影响</small></td><td>{{f.masked?'已隐藏':base?.[f.key]||'未设置'}}</td><td>{{f.masked?'将替换':draft[f.key]}}</td><td><button class="text" @click="undo(f)">撤销</button></td></tr></tbody>
   </table>
-  <label>变更原因<select v-model="reason" class="entry"><option v-for="v of ['计划维护','故障处理','容量调整','凭据轮换','恢复配置']" :key="v">{{v}}</option></select></label>
+  <label>变更原因<MenuSelect label="变更原因" v-model="reason" class="entry" :options="['计划维护','故障处理','容量调整','凭据轮换','恢复配置']"/></label>
   <div class="hint" v-if="shorter">缩短运行记录保留天数可能导致历史被清理。请先核实院方留存要求。</div>
   <label v-if="risky" class="ack"><input type="checkbox" v-model="ack"/>已核实高影响项、备份和恢复方案</label>
   <div class="hint danger" v-if="issue" role="alert">{{issue}}</div>
@@ -232,7 +234,7 @@ code{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;fon
 .quickedit{min-width:78px;justify-content:space-between}
 .quickedit svg,.tools .text svg{color:var(--blue);width:13px;margin:0}
 .quick{gap:2px}
-.quick .entry{border:1px solid var(--blue);width:76px;min-width:40px;padding:6px}
+.quick :deep(.menuTrigger){gap:3px;font-size:12px}.quick :deep(.entry){border:1px solid var(--blue);width:78px;min-width:40px;padding:6px}
 .quick .icon{height:25px;width:23px;color:var(--blue);flex-shrink:0}
 .quick svg{margin:0}
 .warn,.cfg .warn{display:block;color:#975211;font-size:12px;margin-top:3px}
@@ -247,7 +249,7 @@ dd{text-align:right}
 h4,.setting label{display:block;margin:14px 0 4px;font-size:13px;font-weight:620}
 .setting .ack{display:flex;font-weight:500}
 .setting p{margin-top:4px;font-size:13px;line-height:1.7;color:#445b76}
-.setting .entry{width:100%;padding:9px 11px;border:1px solid #dbe3f1;font-size:14px;font-weight:450;margin-top:6px}
+.setting :deep(.entry){width:100%;padding:9px 11px;border:1px solid #dbe3f1;font-size:14px;font-weight:450;margin-top:6px}
 .setting .hint{margin:12px 0 0}
 .setting .end{position:sticky;bottom:-23px;background:white;border-top:1px solid var(--line);margin:14px -23px -23px;padding:13px 23px}
 .changes{width:min(690px,90vw)}

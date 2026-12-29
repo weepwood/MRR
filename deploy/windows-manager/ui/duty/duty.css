@@ -2,11 +2,11 @@
 .duty{--text:#192c47;--soft:#455c78;--muted:#596e89;--line:#e0e7f1;--blue:#225bd5;--blue-bg:#ebf2ff;--ok:#08765a;--ok-bg:#e4f6ef;--bad:#bb3d37;--bad-bg:#fff0ee;--warn:#98570c;--warn-bg:#fff4df;--bg:#f4f7fb;--surface:#fff;--inset:#f6f9fd;--p:clamp(20px,2.35vw,38px);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);font-variant-numeric:tabular-nums}
 .duty body,.duty dl,.duty dd,.duty h1,.duty h2,.duty h3,.duty h4,.duty p{margin:0}
 .duty body{background:var(--bg)}
-.duty button,.duty input,.duty select{font:inherit;color:inherit;border:none;background:none;padding:0;border-radius:7px}
-.duty select,.duty button{cursor:pointer}
+.duty button,.duty input{font:inherit;color:inherit;border:none;background:none;padding:0;border-radius:7px}
+.duty button{cursor:pointer}
 .duty button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;font-weight:520}
-.duty button:disabled,.duty select:disabled{cursor:not-allowed;opacity:.46}
-.duty button:focus-visible,.duty select:focus-visible,.duty input:focus-visible{outline:3px solid #5488ee;outline-offset:1px}
+.duty button:disabled{cursor:not-allowed;opacity:.46}
+.duty button:focus-visible,.duty input:focus-visible{outline:3px solid #5488ee;outline-offset:1px}
 .duty svg{width:17px;height:17px;flex-shrink:0;stroke-width:1.85}
 .duty .grow{flex:1;min-width:0}
 .duty h1{font-size:25px;line-height:36px;letter-spacing:-.6px}
@@ -28,17 +28,14 @@
 .duty .tag,.duty .counter{border-radius:6px;padding:3px 8px;line-height:18px;font-size:12px}
 .duty .tag svg{width:14px;height:14px}
 .duty .counter{border-radius:20px;padding:1px 7px}
-.duty .btn,.duty .select{border:1px solid #d5dfed;background:white;color:#253954;border-radius:8px}
+.duty .btn{border:1px solid #d5dfed;background:white;color:#253954;border-radius:8px}
 .duty .btn{height:36px;padding:0 14px;font-size:13px;font-weight:580;box-shadow:0 1px 2px #223d6806}
-.duty .btn:hover:not(:disabled),.duty .select:hover,.duty .icon:hover{background:var(--inset);border-color:#bbcee9}
+.duty .btn:hover:not(:disabled),.duty .icon:hover{background:var(--inset);border-color:#bbcee9}
 .duty .btn.primary{background:var(--blue);color:white;border-color:var(--blue);box-shadow:0 2px 5px #255fe41c}
 .duty .btn.primary:hover:not(:disabled){background:#184bb8}
 .duty .link,.duty .chartFoot b{color:var(--blue);font-size:13px;gap:3px;display:inline-flex;align-items:center;font-weight:570}
 .duty .link:hover:not(:disabled){text-decoration:underline}
 .duty .link svg,.duty .chartFoot svg{width:15px}
-.duty .select{display:flex;position:relative;align-items:center}
-.duty .select select{appearance:none;-webkit-appearance:none;height:33px;padding:0 32px 0 12px;font-size:13px;width:100%}
-.duty .select>svg{position:absolute;right:9px;pointer-events:none;width:15px;color:var(--muted)}
 .duty .icon{width:32px;height:32px;color:var(--soft)}
 .duty nav button:hover,.duty .plan:hover,.duty .todo:hover,.duty .nodes button:hover,.duty .proofs button:hover,.duty .chartFoot:hover,.duty .monitor:hover{background:var(--inset)}
 .duty .heading{margin-bottom:18px}
@@ -65,7 +62,6 @@
 .duty .todo time{font-size:12px}
 .duty .todo>svg{width:15px;color:var(--muted)}
 .duty .sep{padding:0 7px}
-.duty .select.plain select{height:26px;font-weight:500;font-size:12px}
 .duty .charttop{padding:12px 19px 0;gap:10px;color:var(--muted);font-size:12px}
 .duty .charttop strong{font-size:23px;letter-spacing:-.4px;color:var(--text)}
 .duty .charttop strong small{font-size:14px}

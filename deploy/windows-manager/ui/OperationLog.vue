@@ -1,6 +1,8 @@
 <script setup>
+import DateFilter from './DateFilter.vue'
+import MenuSelect from './MenuSelect.vue'
 import {ref,watch,computed} from 'vue'
-import {RefreshCw,ChevronDown,ChevronLeft,ChevronRight,ShieldCheck,FileDown,X} from 'lucide-vue-next'
+import {RefreshCw,ChevronLeft,ChevronRight,ShieldCheck,FileDown,X} from 'lucide-vue-next'
 const live=!!__LIVE__
 const props=defineProps({api:Object,session:Array,catalog:Object,readonly:Boolean,blocked:Boolean})
 const emit=defineEmits(['backup','go','detail'])
@@ -23,6 +25,16 @@ async function reload(p=0){
  finally{if(n===seq)busy.value=false}
 }
 watch([day,kind,result,sessionOnly,restricted],()=>{modal.value?.close();selected.value=report.value=null;reload()},{immediate:true})
+const scopes=computed(()=>[live?'本机记录':'演练记录','本次会话'])
+function selectTab(i){
+ sessionOnly.value=i===1
+ document.getElementById('record-tab-'+i)?.focus()
+}
+function tabKey(e){
+ if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+ e.preventDefault()
+ selectTab(e.key==='Home'?0:e.key==='End'?1:sessionOnly.value?0:1)
+}
 function view(x){
  selected.value=x;message.value='';report.value=null;modal.value.showModal()
 }
@@ -40,17 +52,22 @@ function go(page,key){modal.value.close();emit('go',page,key)}
 <template>
  <article class="log">
   <div class="bar">
-   <div class="tabs"><button :aria-pressed="!sessionOnly" @click="sessionOnly=false">{{live?'本机记录':'演练记录'}}</button><button :aria-pressed="sessionOnly" @click="sessionOnly=true">本次会话</button></div>
+   <div class="recordTabs" role="tablist" aria-label="记录范围" @keydown="tabKey">
+    <button v-for="(name,i) of scopes" :key="name" :id="'record-tab-'+i" role="tab" type="button"
+     :aria-selected="sessionOnly===(i===1)" :tabindex="sessionOnly===(i===1)?0:-1"
+     aria-controls="record-panel" @click="sessionOnly=i===1">{{name}}</button>
+   </div>
    <span class="spacer"/>
    <button class="btn" v-if="!sessionOnly" :disabled="busy||restricted" @click="reload()"><RefreshCw/>刷新</button>
   </div>
+  <div id="record-panel" role="tabpanel" :aria-labelledby="'record-tab-'+Number(sessionOnly)">
   <template v-if="!sessionOnly">
    <div v-if="restricted" class="empty">仅本机管理员可查看持久记录。</div>
    <template v-else>
     <div class="filters">
-     <input type="date" aria-label="操作日期" v-model="day" :disabled="busy"/>
-     <div class="select"><select aria-label="操作类型" v-model="kind" :disabled="busy"><option value="">全部操作</option><option v-for="k of kinds" :key="k">{{k}}</option></select><ChevronDown/></div>
-     <div class="select"><select aria-label="筛选操作记录" v-model="result" :disabled="busy"><option value="">全部结果</option><option v-for="(name,k) in results" :key="k" :value="k">{{name}}</option></select><ChevronDown/></div>
+     <DateFilter v-model="day" :disabled="busy"/>
+     <MenuSelect class="kindPicker" label="操作类型" v-model="kind" :disabled="busy" :width="210" :options="[{label:'全部操作',value:''},...kinds]"/>
+     <MenuSelect class="resultPicker" label="筛选操作记录" v-model="result" :disabled="busy" :options="[{label:'全部结果',value:''},...Object.entries(results).map(([value,label])=>({value,label}))]"/>
      <button class="text" :disabled="busy" @click="day=kind=result=''">重置</button>
     </div>
     <p class="note" v-if="bad">有 {{bad}} 条记录无法验证，已跳过，请在本机核实文件。</p>
@@ -73,6 +90,7 @@ function go(page,key){modal.value.close();emit('go',page,key)}
     <tbody><tr v-for="(x,i) in session" :key="i"><td>{{x.time}}</td><td>{{x.task}}</td><td>{{x.ok?'成功':'失败'}}</td><td>{{x.note}}</td><td><button class="text" @click="emit('detail',x)">详情</button></td></tr></tbody>
    </table><p v-if="!session.length" class="empty">本次会话暂无操作。</p>
   </template>
+  </div>
  </article>
  <dialog ref="modal" aria-labelledby="log-title">
   <button class="close icon" aria-label="关闭" @click="modal.close()"><X/></button>
@@ -103,15 +121,21 @@ function go(page,key){modal.value.close();emit('go',page,key)}
  </dialog>
 </template>
 <style scoped>
-.bar,.tabs,.key{display:flex;gap:8px;align-items:center}
-.bar{padding:14px 18px;border-bottom:1px solid var(--line)}
-.tabs{border-radius:10px;padding:3px;background:#f1f5fb;gap:3px}
-.tabs button{padding:7px 14px;color:var(--muted);background:none}
-.tabs [aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 4px #13376e17}
-.filters{padding:13px 18px}
-.filters input{height:35px;padding:0 9px;border:1px solid var(--line)}
+.bar,.recordTabs,.key{display:flex;gap:8px;align-items:center}
+.bar{height:56px;padding:0 20px;border-bottom:1px solid var(--line)}
+.bar .btn{height:32px;padding:0 12px}
+.recordTabs{height:100%;gap:28px}
+.recordTabs button{position:relative;align-self:stretch;font-size:15px;padding:0 2px;background:transparent;color:var(--muted);font-weight:500}
+.recordTabs button:focus-visible{outline-offset:-5px}
+.recordTabs button:hover{color:var(--blue)}
+.recordTabs button[aria-selected=true]{color:var(--blue);font-weight:650}
+.recordTabs button[aria-selected=true]::after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:currentColor;border-radius:3px 3px 0 0}
+.filters{padding:16px 20px;gap:12px}
+.filters :deep(.kindPicker){width:170px}
+.filters :deep(.resultPicker){width:136px}
+.filters .text{margin-left:3px}
 td,th{padding:14px 12px}
-.last,.note{font-size:12px;color:var(--muted);border-top:1px solid var(--line);border-bottom:none}
+.last{height:50px}.last,.note{font-size:12px;color:var(--muted);border-top:1px solid var(--line);border-bottom:none}
 .last>svg{color:#0c8763}
 .note{padding:11px 18px}
 dialog{width:min(580px,88vw);max-height:87vh}

@@ -1,4 +1,5 @@
 <script setup>
+import MenuSelect from './MenuSelect.vue'
 import InstallPorts from "./InstallPorts.vue"
 import {reactive,computed,ref,watch} from 'vue'
 import {ArrowLeft,ArrowRight,ShieldCheck,FlaskConical,Check} from 'lucide-vue-next'
@@ -80,13 +81,13 @@ async function submit(){
  <form @submit.prevent="submit" autocomplete="off">
   <article>
    <InstallPorts ref="portPanel" v-if="fresh" compact :root="portRoot" :scenario="scenario" :model-value="ports" @update:model-value="v=>{problem='';emit('update:ports',v)}"/>
-   <div class="tabs"><button v-for="(label,i) in sections" :key="label" type="button" :class="{chosen:tab===i}" @click="tab=i">{{label}}</button></div>
+   <div class="formTabs"><button v-for="(label,i) in sections" :key="label" type="button" :class="{chosen:tab===i}" @click="tab=i">{{label}}</button></div>
    <div class="secure"><ShieldCheck/>{{live?(fresh?'请确认专用空库和影像账号。安装会生成新密钥。':'凭据留空保留原值。保存前会备份，保存后需重启。'):fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
     <button v-if="!live&&fresh" class="text" type="button" @click="fill"><FlaskConical/>填入演练凭据</button></div>
    <p v-if="fresh" class="setupAdvice">{{advice[tab]}}</p>
    <div class="formGrid" @input="problem=''">
     <label v-for="f in shown" :key="f.key"><span>{{f.title}}<small v-if="f.key==='@jdk'&&!fresh"> · 只读</small></span>
-     <select v-if="f.key.startsWith('logging.level.')" v-model="draft[f.key]"><option>INFO</option><option>WARN</option><option>ERROR</option></select>
+     <MenuSelect v-if="f.key.startsWith('logging.level.')" v-model="draft[f.key]" :label="f.title" :options="['INFO','WARN','ERROR']" @update:model-value="problem=''"/>
      <input v-else :id="'field-'+f.key" spellcheck="false" maxlength="1000" :type="f.masked?'password':'text'" v-model="draft[f.key]" :disabled="!fresh&&f.key==='@jdk'" :placeholder="f.masked?(fresh?(live?'请输入新值':'仅填演练值'):'不修改'):''" autocomplete="off" />
     </label>
    </div>

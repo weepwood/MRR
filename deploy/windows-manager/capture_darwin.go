@@ -13,21 +13,21 @@ static WKWebView *web(NSView *v) {
  return nil;
 }
 static void saveView(WKWebView *w, NSString *path,int index) {
- NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor"][index];
+ NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session"][index];
  [w takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *img, NSError *error){
   if(!img){fprintf(stderr,"snapshot failed\n");exit(31);}
   NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
   NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   if(![png writeToFile:[path stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES])exit(32);
-  if(index==24)exit(0);
+  if(index==30)exit(0);
   NSString *cmd=@[
     @"document.querySelector('nav [data-page=config]').click()",
     @"document.querySelector('.changePortBtn').click()",
     @"(()=>{const s=document.querySelector('#p0');s.value='8080';s.dispatchEvent(new Event('input'));setTimeout(()=>document.querySelector('.portsChange .primary').click(),450)})()",
     @"document.querySelector('.portsChange .primary').click()",
-    @"(()=>{const s=document.querySelector('#scene');s.value='dbdemo';s.dispatchEvent(new Event('change'))})()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=dbdemo]').click(),50)})()",
     @"document.querySelector('.moreTools').click()",
-    @"(()=>{document.querySelector('.toolGrid').close();const s=document.querySelector('#scene');s.value='duty';s.dispatchEvent(new Event('change'));setTimeout(()=>document.querySelector('.toolGrid [data-page=duty]').click(),200)})()",
+    @"(()=>{document.querySelector('.toolGrid').close();document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=duty]').click(),50);setTimeout(()=>document.querySelector('.toolGrid [data-page=duty]').click(),200)})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.duty .heroTop .btn').click()})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.toolGrid [data-page=scan]').click()})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.toolGrid [data-page=alerts]').click()})()",
@@ -37,14 +37,20 @@ static void saveView(WKWebView *w, NSString *path,int index) {
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.toolGrid [data-page=watch]').click()})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.duty .heading .primary').click()})()",
     @"(()=>{document.querySelector('dialog[open] .desk .primary').click();setTimeout(()=>document.querySelector('dialog[open] .desk .primary').click(),250)})()",
-    @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='offline';s.dispatchEvent(new Event('change'))})()",
-    @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='setup';s.dispatchEvent(new Event('change'))})()",
+    @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=offline]').click(),50)})()",
+    @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=setup]').click(),50)})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.duty .heading .primary').click()})()",
-    @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='configuration';s.dispatchEvent(new Event('change'))})()",
-    @"(()=>{const s=document.querySelector('#scene');s.value='ports';s.dispatchEvent(new Event('change'))})()",
+    @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=configuration]').click(),50)})()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=ports]').click(),50)})()",
     @"(()=>{document.querySelector('.portState button').click()})()",
     @"(()=>{const s=document.querySelector('#p1');s.value='8080';s.dispatchEvent(new Event('input'))})()",
-    @"(()=>{const s=document.querySelector('#p1');s.value='28045';s.dispatchEvent(new Event('input'));document.querySelector('.picker .row button:last-child').click();setTimeout(()=>document.querySelector('.deploy .bottom .primary').click(),550)})()"
+    @"(()=>{const s=document.querySelector('#p1');s.value='28045';s.dispatchEvent(new Event('input'));document.querySelector('.picker .row button:last-child').click();setTimeout(()=>document.querySelector('.deploy .bottom .primary').click(),550)})()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=running]').click(),50);setTimeout(()=>document.querySelector('.toolGrid [data-page=logs]').click(),250)})()",
+    @"document.querySelector('.resultPicker').click()",
+    @"(()=>{document.querySelector('.resultPicker').click();document.querySelector('.kindPicker').click()})()",
+    @"(()=>{document.querySelector('.kindPicker').click();document.querySelector('.dateTrigger').click()})()",
+    @"(()=>{document.querySelector('.dateTrigger').click();document.querySelector('#scene').click()})()",
+    @"(()=>{document.querySelector('#scene').click();document.querySelector('#record-tab-1').click()})()"
   ][index];
   [w evaluateJavaScript:cmd completionHandler:^(id res,NSError *err){
    if(err){fprintf(stderr,"snapshot action %d failed\n",index);exit(35);}

@@ -1,11 +1,12 @@
 <script setup>
+import MenuSelect from './MenuSelect.vue'
 import Run from './Run.vue'
 import ChangePorts from './ChangePorts.vue'
 import {Network,Settings2} from 'lucide-vue-next'
 import InstallPorts from "./InstallPorts.vue"
 import {defaults,address} from "./installPorts"
 import {ref,computed,onMounted,nextTick,watch} from 'vue'
-import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,ChevronDown,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
+import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
 import {useSession,scenarios,actions} from '@session'
 import {RadioTower,BellRing,ClipboardList,ServerCog,ChartNoAxesCombined} from 'lucide-vue-next'
 import Duty from './duty/Duty.vue'
@@ -128,10 +129,7 @@ function startOver(scene=scenario.value){
   document.querySelector('main')?.scrollTo(0,0)
  })
 }
-function changeScene(e){
- const next=e.target.value;e.target.value=scenario.value
- startOver(next)
-}
+const scenes=Object.entries(scenarios).map(([value,label])=>({value,label}))
 async function openEditor(kind){
  if(live&&!await begin(kind))return
  editing.value=kind;document.querySelector('main').scrollTo(0,0)
@@ -179,6 +177,7 @@ onMounted(async()=>{
    if(data.startConfig)scenario.value='configuration'
    if(data.startPorts)scenario.value='ports'
    reset(data.fields)
+   if(data.startLogs)go('logs')
   }
   schema.value=data;resetChecks()
   await nextTick()
@@ -211,7 +210,7 @@ onMounted(async()=>{
    <button class="btn" @click="load" :disabled="!!editing||recovery||dirty">载入</button>
   </header>
   <header v-else><Monitor/><strong>MRR-DEMO-01</strong><i class="vline"></i> Windows Server 2022 <span class="spacer"></span>
-   <label for="scene">演练场景</label><div class="select"><select id="scene" :value="scenario" @change="changeScene"><option v-for="(name,id) of scenarios" :value="id" :key="id">{{name}}</option></select><ChevronDown/></div>
+   <label for="scene">演练场景</label><MenuSelect id="scene" label="演练场景" :model-value="scenario" :options="scenes" :width="220" @update:model-value="startOver"/>
    <button class="icon" title="重置当前场景" aria-label="重置当前场景" @click="startOver()"><RotateCcw/></button>
   </header>
   <main>

@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
   selectionEnabled?: boolean
   savingType?: boolean
   loading?: boolean
+  switching?: boolean
   showTypeCode?: boolean
 }>(), {
   showTypeCode: false,
@@ -662,6 +663,9 @@ onUnmounted(() => {
       </article>
     </div>
 
+    <div v-else-if="switching" class="history-loading" role="status">
+      <span>正在读取影像…</span>
+    </div>
     <AppEmpty v-else icon="i-lucide:image-off" description="当前类型暂无影像" />
 
     <div

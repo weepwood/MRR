@@ -3,6 +3,7 @@ import type { EffectiveSystemSettings } from '@/utils/system-settings'
 import { computed, inject, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { INLINE_TOOLBAR_POSITION_KEY, normalizeToolbarPreferences, TOOLBAR_POSITION_KEY } from './floating-toolbar'
 import { preferenceKey } from './preference-key'
+import { canUseReaderTool } from './reader-access'
 import { normalizeToolbarItems } from './toolbar-registry'
 
 export type ReadingSettingsTab = 'display' | 'image' | 'toolbar' | 'workflow' | 'feedback' | 'shortcuts'
@@ -43,7 +44,7 @@ export function readReaderPreferences() {
     appearance: normalizeToolbarAppearance(read(TOOLBAR_APPEARANCE_KEY)),
     toolbar: normalizeToolbarPreferences(read(TOOLBAR_POSITION_KEY)),
     inlineToolbar: normalizeToolbarPreferences(read(INLINE_TOOLBAR_POSITION_KEY)),
-    items: normalizeToolbarItems(read(TOOLBAR_ITEMS_KEY)),
+    items: normalizeToolbarItems(read(TOOLBAR_ITEMS_KEY)).filter(canUseReaderTool),
   }
 }
 export function writeReaderPreferences(patch: Partial<ReturnType<typeof readReaderPreferences>>) {
@@ -61,7 +62,7 @@ export function writeReaderPreferences(patch: Partial<ReturnType<typeof readRead
     if (patch.autoLong !== undefined) { localStorage.setItem(preferenceKey(FULLSCREEN_MODE_KEY), String(patch.autoLong)) }
     if (patch.toolbar) { localStorage.setItem(preferenceKey(TOOLBAR_POSITION_KEY), JSON.stringify(patch.toolbar)) }
     if (patch.inlineToolbar) { localStorage.setItem(preferenceKey(INLINE_TOOLBAR_POSITION_KEY), JSON.stringify(patch.inlineToolbar)) }
-    if (patch.items) { localStorage.setItem(preferenceKey(TOOLBAR_ITEMS_KEY), JSON.stringify(normalizeToolbarItems(patch.items))) }
+    if (patch.items) { localStorage.setItem(preferenceKey(TOOLBAR_ITEMS_KEY), JSON.stringify(normalizeToolbarItems(patch.items).filter(canUseReaderTool))) }
   }
   catch { /* live event still carries the preference */ }
   window.dispatchEvent(new CustomEvent(READER_PREFERENCES_CHANGED, { detail: patch }))

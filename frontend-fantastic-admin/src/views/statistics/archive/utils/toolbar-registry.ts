@@ -20,12 +20,12 @@ const printLayout: ToolbarItemId[] = ['selection', 'zoom', 'fit', 'printPage', '
 function prefersPrint(items: ToolbarItemId[]) {
   return items.length === printLayout.length && items.every((id, index) => id === printLayout[index])
 }
-export const TOOLBAR_PRESETS: { name: string, items: ToolbarItemId[] }[] = [
+export const TOOLBAR_PRESETS: { name: string, items: ToolbarItemId[], external?: boolean }[] = [
   { name: '查阅打印', items: printLayout },
-  { name: '标准阅读', items: ['selection', 'zoom', 'fit', 'category', 'printPage'] },
+  { name: '标准阅读', external: true, items: ['selection', 'zoom', 'fit', 'category', 'printPage'] },
   { name: '极简阅读', items: ['selection'] },
   { name: '影像整理', items: ['selection', 'category', 'rotate'] },
-  { name: '专业阅读', items: ['zoom', 'fit', 'rotate', 'magnifier', 'enhance', 'mode'] },
+  { name: '专业阅读', external: true, items: ['zoom', 'fit', 'rotate', 'magnifier', 'enhance', 'mode'] },
 ]
 export function normalizeToolbarItems(value: unknown): ToolbarItemId[] {
   if (!Array.isArray(value)) { return [...TOOLBAR_PRESETS[0].items] }

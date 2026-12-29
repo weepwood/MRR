@@ -165,6 +165,20 @@ class ArchiveIdentityCacheInvalidationTest {
     }
 
     @Test
+    void missingScanReadbackFailsBeforeCacheInvalidation() {
+        var mapper = mock(com.zjcxph.imgapi.mapper.ScanMapper.class);
+        var service = new com.zjcxph.imgapi.service.impl.ScanServiceImpl(mapper,
+                mock(com.zjcxph.imgapi.service.ImageTypeService.class), access, caches);
+        var scan = new com.zjcxph.imgapi.entity.Scan();
+        scan.setId(1);
+        when(mapper.insert(scan)).thenReturn(1);
+        warm(); begin();
+        assertThatThrownBy(() -> service.create(scan)).isInstanceOf(BusinessException.class);
+        assertThat(TransactionSynchronizationManager.getSynchronizations()).isEmpty();
+        assertWarm(true);
+    }
+
+    @Test
     void scanCreateUpdateDeleteCoalesceUntilOuterCommit() {
         var mapper=mock(com.zjcxph.imgapi.mapper.ScanMapper.class);
         var service=new com.zjcxph.imgapi.service.impl.ScanServiceImpl(mapper,

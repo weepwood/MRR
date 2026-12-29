@@ -2,10 +2,8 @@
 """Opt-in PG16 crash/failover rehearsal; not a production failover controller."""
 import signal
 import subprocess
-import tempfile
 import threading
 import time
-from pathlib import Path
 
 import local_postgres_ha_rehearsal as ha
 from local_postgres_ha_rehearsal import Node, require, run, wait_for, fingerprint
@@ -200,7 +198,7 @@ def scenario(name, permit_loss):
 def main():
     require(run("postgres", "--version")[0].startswith("postgres (PostgreSQL) 16."),
             "requires PG16")
-    ha.ROOT = Path(tempfile.mkdtemp(prefix="mrr-ha-crash-", dir="/tmp")).resolve()
+    ha.ROOT = ha.new_lab("mrr-ha-crash-")
     print(f"private rehearsal: {ha.ROOT}", flush=True)
     try:
         scenario("caught-up", False)

@@ -4,6 +4,9 @@ import { createPrintPlan, defaultPrintSettings } from '../../utils/print-documen
 import { useArchivePrint } from '../useArchivePrint'
 
 const message = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn() }))
+vi.mock('@/store/modules/user', () => ({
+  useUserStore: () => ({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'ADMIN' }, sharedSessionIsCurrent: () => true }),
+}))
 vi.mock('element-plus', () => ({ ElMessage: message }))
 vi.mock('@/api/modules/archive-export', () => ({ downloadSelectedImagesPdf: vi.fn(), getSelectedImagesPdfExportPlan: vi.fn() }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))

@@ -8,6 +8,7 @@ import { archiveAccessMode } from '@/utils/archive-access-mode'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
 import { normalizeMedicalRecordCode } from '@/utils/medical-record-code'
+import { allowsExternalZip } from '../utils/reader-access'
 import { useArchiveExportJob } from './useArchiveExportJob'
 
 type Lookup = Readonly<Ref<{ bah: string, sjh: string } | null>>
@@ -19,7 +20,7 @@ export function useArchiveZip(input: {
   idCardLoading: Readonly<Ref<boolean>>
   loadedImageQuery: Lookup
   submittedImageQuery: Lookup
-  currentExternalSession: () => Pick<ExternalArchiveSession, 'allowDownload'> | null
+  currentExternalSession: () => Pick<ExternalArchiveSession, 'allowDownload' | 'history'> | null
 }) {
   const { images, loading, idCardLoading, loadedImageQuery, submittedImageQuery, currentExternalSession } = input
   const isExternalTicketMode = () => archiveAccessMode.value === 'external-ticket'
@@ -66,6 +67,7 @@ export function useArchiveZip(input: {
   }
 
   async function handleDownload(): Promise<void> {
+    if (archiveAccessMode.value === 'archive-legacy') { return }
     if (disposed || downloading.value || loading.value || idCardLoading.value) { return }
     const externalSession = currentExternalSession()
     const firstImage = images.value[0]
@@ -81,7 +83,7 @@ export function useArchiveZip(input: {
         ElMessage.warning('外部影像会话已失效，请重新发起访问')
         return
       }
-      if (!externalSession.allowDownload) {
+      if (!allowsExternalZip(externalSession)) {
         ElMessage.warning('外部系统未授予批量下载权限')
         return
       }
@@ -90,7 +92,7 @@ export function useArchiveZip(input: {
         return
       }
       const version = generation
-      const current = () => !disposed && version === generation && currentExternalSession() === externalSession && isExternalTicketMode()
+      const current = () => !disposed && version === generation && currentExternalSession() === externalSession && allowsExternalZip(externalSession)
       downloading.value = true
       try {
         const response = await downloadExternalArchive(bah, sjh || undefined)

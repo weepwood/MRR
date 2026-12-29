@@ -71,7 +71,7 @@ const pendingType = ref(0)
 
 const currentType = computed(() => Number(props.image?.btype || 0))
 
-const canEdit = computed(() => props.ready && archiveAccessMode.value !== 'external-ticket' && hasPermission('record:edit') && !props.savingType)
+const canEdit = computed(() => props.ready && archiveAccessMode.value === 'internal' && hasPermission('record:edit') && !props.savingType)
 const selectionDisabled = computed(() => !props.showSelectionStatus || !props.image || (!props.ready && !props.isSelected))
 let revision = 0
 let disposed = false
@@ -110,7 +110,7 @@ watch([() => props.image, canEdit], () => {
   <div :class="{ 'preview-toolbar': !props.item, 'preview-toolbar--inline': props.inline, 'preview-toolbar--single-item': props.item, 'preview-toolbar--navigation-only': !props.showSelectionStatus, 'preview-toolbar--compact': props.compact, 'preview-toolbar--menu': props.menu }" :style="props.inline && props.item ? { '--reader-category-width': `${categorySize.trigger}px` } : undefined">
     <span v-if="props.menu && props.item === 'category'" class="reader-menu-category-label">{{ canEdit ? '修改本页分类' : '本页分类' }}</span>
     <el-select
-      v-if="!props.item || props.item === 'category'"
+      v-if="archiveAccessMode === 'internal' && (!props.item || props.item === 'category')"
       v-model="pendingType"
       class="preview-type-select"
       :popper-class="props.inline && props.item ? 'preview-type-popper reader-toolbar-category-popper' : 'preview-type-popper'"

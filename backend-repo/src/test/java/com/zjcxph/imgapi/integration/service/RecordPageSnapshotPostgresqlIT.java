@@ -3,6 +3,8 @@ package com.zjcxph.imgapi.integration.service;
 import com.zjcxph.imgapi.controller.ArchiveBoxRecordController;
 import com.zjcxph.imgapi.controller.PatientController;
 import com.zjcxph.imgapi.controller.SystemErrorController;
+import com.zjcxph.imgapi.dto.req.ArchiveBoxLookupRequest;
+import com.zjcxph.imgapi.dto.resp.ArchiveBoxLookupRow;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
 import com.zjcxph.imgapi.mapper.SearchMapper;
@@ -32,6 +34,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -101,6 +104,26 @@ class RecordPageSnapshotPostgresqlIT extends PostgresqlIntegrationTestSupport {
         jdbc.update("DELETE FROM app.mr_archive_box_record WHERE remark=?", marker);
         jdbc.update("DELETE FROM app.mr_patient WHERE department=?", marker);
         jdbc.update("DELETE FROM app.system_error_event WHERE module=?", marker);
+    }
+
+    @Test
+    void batchPickListMatchesOnlyOriginalShelfAndRecordCodes() {
+        var endpoint = new ArchiveBoxRecordController(boxes);
+        var shelf = "00" + marker;
+        jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no,remark) VALUES (?,?,?,?)",
+                "00000425", shelf, "A-01", marker);
+        var request = new ArchiveBoxLookupRequest(List.of(
+                new ArchiveBoxLookupRequest.Item(null, marker),
+                new ArchiveBoxLookupRequest.Item("425", shelf),
+                new ArchiveBoxLookupRequest.Item("00000425", shelf)));
+        var result = endpoint.lookupBatch(request).getData();
+        assertThat(result).containsExactly(
+                new ArchiveBoxLookupRow(null, marker, null, "NOT_FOUND"),
+                new ArchiveBoxLookupRow("425", shelf, null, "MISMATCH"),
+                new ArchiveBoxLookupRow("00000425", shelf, "A-01", "NORMAL"));
+        assertThat(endpoint.exportBatch(request).getData()).isEqualTo(result);
+        jdbc.update("UPDATE app.mr_archive_box_record SET box_no='A-02' WHERE remark=?", marker);
+        assertThat(endpoint.exportBatch(request).getData().getLast().boxNo()).isEqualTo("A-02");
     }
 
     @ParameterizedTest

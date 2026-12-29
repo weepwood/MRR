@@ -10,6 +10,9 @@ const api = vi.hoisted(() => ({
   downloadArchiveExportJob: vi.fn(),
 }))
 const message = vi.hoisted(() => ({ warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() }))
+vi.mock('@/store/modules/user', () => ({
+  useUserStore: () => ({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'ADMIN' }, sharedSessionIsCurrent: () => true }),
+}))
 vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('element-plus', () => ({ ElMessage: message }))
 

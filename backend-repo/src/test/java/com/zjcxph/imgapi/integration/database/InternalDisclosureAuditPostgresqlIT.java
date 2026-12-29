@@ -103,6 +103,94 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"/batch-lookup", "/batch-lookup/export"})
+    void boxListRequiresReadAndCommittedAuditBeforeReturningLocations(String suffix) throws Exception {
+        String path = "/api/v1/archive-box-records" + suffix;
+        String trace = "synthetic-" + UUID.randomUUID();
+        String body = """
+                {"items":[{"sjh":"synthetic-shelf-0001"}]}
+                """;
+        var boxes = mock(ArchiveBoxRecordService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new ArchiveBoxRecordController(boxes))
+                .addFilters(new com.zjcxph.imgapi.config.FilterConfig().externalArchivePrivacyFilter().getFilter())
+                .addInterceptors(new AuthorizationInterceptor(), gate).build();
+        var actor = new AuthSession();
+        actor.setId(ACTOR);
+        actor.setPermissions(java.util.List.of());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+                        .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor).requestAttr("requestId", trace))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"));
+        actor.setPermissions(java.util.List.of("record:read"));
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+                        .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor))
+                .andExpect(status().isServiceUnavailable());
+        verifyNoInteractions(boxes);
+        try {
+            when(boxes.lookupBatch(any())).thenAnswer(call -> {
+                assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=?",
+                        String.class, trace)).containsExactly("INTENT");
+                return java.util.List.of();
+            });
+            mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+                            .requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor).requestAttr("requestId", trace))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"));
+            verify(boxes).lookupBatch(any());
+            assertThat(jdbc.queryForList("SELECT phase FROM app.medical_audit_event WHERE request_id=? AND route=? "
+                    + "AND target NOT LIKE '%synthetic-shelf%' ORDER BY phase", String.class, trace, path))
+                    .containsExactly("INTENT", "OUTCOME");
+        } finally {
+            jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id=?", trace);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/batch-query", "/batch-query/export/csv"})
+    void statisticsBatchNeedsStatisticsReadAndAuditBeforeDisclosure(String suffix) throws Exception {
+        var statistics = mock(StatisticsService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new StatisticsController(statistics))
+                .addFilters(new com.zjcxph.imgapi.config.FilterConfig().externalArchivePrivacyFilter().getFilter())
+                .addInterceptors(new AuthorizationInterceptor(), gate).build();
+        String path = "/api/v1/statistics" + suffix;
+        String trace = "synthetic-" + UUID.randomUUID();
+        var actor = new AuthSession();
+        actor.setId(ACTOR);
+        actor.setPermissions(java.util.List.of("record:read"));
+        java.util.function.Supplier<MockHttpServletRequestBuilder> request = () -> post(path)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"batch":[{"sjh":"synthetic-shelf-0001"}]}
+                        """).requestAttr(AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, actor);
+        mvc.perform(request.get().requestAttr("requestId", trace)).andExpect(status().isForbidden())
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"));
+        actor.setPermissions(java.util.List.of("statistics:read"));
+        mvc.perform(request.get()).andExpect(status().isServiceUnavailable());
+        verifyNoInteractions(statistics);
+        String phases = "SELECT phase FROM app.medical_audit_event WHERE request_id=? AND route=? "
+                + "AND target NOT LIKE '%synthetic-shelf%' ORDER BY phase";
+        try {
+            when(statistics.getBatchExportCount(any())).thenReturn(0L);
+            org.mockito.stubbing.Answer<Object> admitted = call -> {
+                assertThat(jdbc.queryForList(phases, String.class, trace, path)).containsExactly("INTENT");
+                return suffix.endsWith("csv") ? java.util.List.of() : null;
+            };
+            doAnswer(admitted).when(statistics).getBatchPage(any(), any(), any());
+            doAnswer(admitted).when(statistics).findBatchForExport(any());
+            mvc.perform(request.get().requestAttr("requestId", trace)).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "private, no-store"))
+                    .andExpect(header().string("Referrer-Policy", "no-referrer"));
+            if (suffix.endsWith("csv")) { verify(statistics).findBatchForExport(any()); }
+            else { verify(statistics).getBatchPage(any(), any(), any()); }
+            assertThat(jdbc.queryForList(phases, String.class, trace, path)).containsExactly("INTENT", "OUTCOME");
+        } finally {
+            jdbc.update("DELETE FROM app.medical_audit_event WHERE request_id=?", trace);
+        }
+    }
+
     private MockMvc mvc() {
         return MockMvcBuilders.standaloneSetup(new ImageContentController(images),
                 new ArchiveExportController(archiveExports),
@@ -154,7 +242,7 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
     }
 
     @ParameterizedTest
-    @ValueSource(strings={"image","zip","csv","idcard"})
+    @ValueSource(strings={"image","zip","csv","csv-post","idcard"})
     void dedicatedLedgerFailurePreventsActualMvcDisclosure(String action) throws Exception {
         String trace="synthetic-"+UUID.randomUUID();
         when(images.open(42)).thenReturn(new ImageContentService.ImageContent(
@@ -164,6 +252,7 @@ class InternalDisclosureAuditPostgresqlIT extends PostgresqlIntegrationTestSuppo
             case "image"->get("/api/v1/img/content/42");
             case "zip"->get("/api/v1/archive-exports/zip").param("bah","7654316");
             case "csv"->get("/api/v1/data-exchange/patients/export/csv").param("keyword","synthetic-private");
+            case "csv-post"->post("/api/v1/data-exchange/patients/export/csv").contentType(MediaType.APPLICATION_JSON).content("{\"keyword\":\"synthetic-private\"}");
             case "idcard"->get("/api/v1/patients/idcard/990000200001010001");
             default->throw new AssertionError(action);
         };

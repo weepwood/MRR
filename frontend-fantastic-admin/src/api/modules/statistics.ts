@@ -1,7 +1,14 @@
 import type { BAHStatistics, DashboardData, DateStatistics, PaginatedResult, StatisticsRecord, StatisticsSummary, TypeStatistics } from '../types'
-import api, { getRequest } from '../index'
+import api, { getRequest, postRequest } from '../index'
+import { sessionOrigin } from '../session-origin'
+
+export interface StatisticsBatchItem {
+  bah?: string
+  sjh?: string
+}
 
 export interface StatisticsFilters {
+  batch?: StatisticsBatchItem[]
   keyword?: string
   bah?: string
   sjh?: string
@@ -17,7 +24,10 @@ export function getStatisticsList(params: StatisticsFilters & {
   sortBy?: string
   sortOrder?: string
 }, signal?: AbortSignal) {
-  return getRequest<PaginatedResult<StatisticsRecord>>('/api/v1/statistics', { params, signal })
+  if (params.batch) {
+    return postRequest<PaginatedResult<StatisticsRecord>>('/api/v1/statistics/batch-query', params, { ...sessionOrigin(), signal, retry: false })
+  }
+  return getRequest<PaginatedResult<StatisticsRecord>>('/api/v1/statistics', { ...sessionOrigin(), params, signal })
 }
 
 /** GET /api/v1/statistics/summary — 获取总体统计信息 */
@@ -68,7 +78,11 @@ export function getDateSummaryByCondition(params?: {
 
 /** GET /api/v1/statistics/export/csv — 导出统计明细 CSV（blob 下载，不走 Result 包装） */
 export function exportStatisticsCsv(params: StatisticsFilters) {
+  if (params.batch) {
+    return api.post<Blob>('/api/v1/statistics/batch-query/export/csv', params, { ...sessionOrigin(), responseType: 'blob', retry: false })
+  }
   return api.get<Blob>('/api/v1/statistics/export/csv', {
+    ...sessionOrigin(),
     params,
     responseType: 'blob',
   })

@@ -11,6 +11,12 @@ class RateLimitInterceptorAuthPathsTest {
     private final RateLimitInterceptor interceptor = new RateLimitInterceptor(mock(ApiRateLimiter.class));
 
     @Test
+    void bothStatisticsExportsShareTheSensitiveApiLimit() {
+        assertThat(interceptor.isRateLimited("/api/v1/statistics/export/csv")).isTrue();
+        assertThat(interceptor.isRateLimited("/api/v1/statistics/batch-query/export/csv")).isTrue();
+    }
+
+    @Test
     void shouldRateLimitPasswordAndCredentialEndpoints() {
         assertThat(interceptor.isRateLimited("/api/v1/auth/login")).isTrue();
         assertThat(interceptor.isRateLimited("/api/v1/auth/password/edit")).isTrue();

@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   getStatisticsSummary: vi.fn(),
 }))
 
-const { session } = vi.hoisted(() => ({ session: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, allowed: boolean } } }))
+const { session } = vi.hoisted(() => ({ session: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, sharedSessionIsCurrent: () => boolean, allowed: boolean } } }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session.current }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => session.current.allowed }) }))
 
@@ -30,10 +30,13 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
+const exportButton = '.archive-filters .business-actions button[title]'
+
 const stubs = {
   'AppEmpty': true,
   'AppError': true,
   'AppLoading': true,
+  'MrrDialog': true,
   'FaIcon': true,
   // 只模拟筛选栏插槽，保留实际导出按钮及事件，避免额外的尺寸观察器干扰档案袋列数测试。
   'MrrFilterBar': {
@@ -93,7 +96,7 @@ function createArchiveResponse(count: number, size: number) {
 
 describe('statistics detail responsive pagination', () => {
   beforeEach(() => {
-    session.current = reactive({ sessionEpoch: 1, isSessionVerified: true, allowed: true })
+    session.current = reactive({ sessionEpoch: 1, isSessionVerified: true, sharedSessionIsCurrent: () => true, allowed: true })
     vi.mocked(downloadBlob).mockClear()
     localStorage.removeItem(ARCHIVE_DEPARTMENT_THEME_LOCAL_KEY)
     containerWidth = 1168
@@ -167,6 +170,68 @@ describe('statistics detail responsive pagination', () => {
     finally { wrapper.unmount() }
   })
 
+  it('切换批次拒绝旧列表和迟到导出，撤权后清空编号与弹窗', async () => {
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const vm = wrapper.getComponent(ArchiveDetailContent).vm as unknown as {
+      applyBatch: (items: { sjh: string }[]) => void
+      batchOpen: boolean
+      batch?: { sjh: string }[]
+      handleExportCsv: () => Promise<void>
+    }
+    vm.applyBatch([{ sjh: '001' }])
+    await flushPromises()
+    let resolveCsv!: (value: Blob) => void
+    api.exportStatisticsCsv.mockReturnValueOnce(new Promise((yes) => { resolveCsv = yes }))
+    const pendingCsv = vm.handleExportCsv()
+    expect(api.exportStatisticsCsv).toHaveBeenCalledWith({ batch: [{ sjh: '001' }] })
+    let resolvePage!: (value: unknown) => void
+    api.getStatisticsList.mockReturnValueOnce(new Promise((yes) => { resolvePage = yes }))
+      .mockResolvedValueOnce(createArchiveResponse(2, 18))
+    vm.applyBatch([{ sjh: '002' }])
+    vm.applyBatch([{ sjh: '003' }])
+    resolvePage(createArchiveResponse(4, 18))
+    resolveCsv(new Blob(['synthetic']))
+    await pendingCsv
+    await flushPromises()
+    expect(downloadBlob).not.toHaveBeenCalled()
+    expect(wrapper.findAll('.archive-folder-card')).toHaveLength(2)
+    vm.batchOpen = true
+    session.current.allowed = false
+    expect(vm.batchOpen).toBe(false)
+    expect(vm.batch).toBeUndefined()
+    session.current.allowed = true
+    await flushPromises()
+    expect(api.getStatisticsList.mock.calls.at(-1)?.[0]).not.toHaveProperty('batch')
+    wrapper.unmount()
+  })
+
+  it.each(['shared', 'denied'])('明细批量导出遇到跨页切换或拒绝时阻止交付 %s', async (reason) => {
+    const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
+    await flushPromises()
+    const vm = wrapper.getComponent(ArchiveDetailContent).vm as unknown as {
+      applyBatch: (items: { sjh: string }[]) => void
+      batch?: { sjh: string }[]
+      filters: { keyword: string }
+      handleExportCsv: () => Promise<void>
+    }
+    vm.applyBatch([{ sjh: '001' }])
+    await flushPromises()
+    if (reason === 'shared') { api.exportStatisticsCsv.mockResolvedValueOnce(new Blob(['synthetic'])) }
+    else { api.exportStatisticsCsv.mockRejectedValueOnce({ response: { status: 403 } }) }
+    const pending = vm.handleExportCsv()
+    expect(api.exportStatisticsCsv).toHaveBeenCalledWith({ batch: [{ sjh: '001' }] })
+    if (reason === 'shared') { session.current.sharedSessionIsCurrent = () => false }
+    else { vm.filters.keyword = 'draft' }
+    await pending
+    expect(downloadBlob).not.toHaveBeenCalled()
+    if (reason === 'denied') {
+      expect(vm.batch).toBeUndefined()
+      expect(vm.filters.keyword).toBe('')
+    }
+    wrapper.unmount()
+  })
+
   it('仅导出本次成功查询的筛选条件，拒绝草稿和迟到下载', async () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
@@ -200,7 +265,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
 
-    await wrapper.get('.archive-filters .business-actions button').trigger('click')
+    await wrapper.get(exportButton).trigger('click')
     await flushPromises()
 
     expect(showError).toHaveBeenCalledWith(`导出失败：${limitMessage}`)
@@ -213,7 +278,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
 
-    await wrapper.get('.archive-filters .business-actions button').trigger('click')
+    await wrapper.get(exportButton).trigger('click')
     await flushPromises()
 
     expect(downloadBlob).toHaveBeenCalledOnce()
@@ -471,7 +536,7 @@ describe('statistics detail responsive pagination', () => {
     api.exportStatisticsCsv.mockReturnValueOnce(new Promise((yes) => { resolve = yes }))
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
-    await wrapper.get('.archive-filters .business-actions button').trigger('click')
+    await wrapper.get(exportButton).trigger('click')
     expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()
     if (kind === 'session') { session.current.sessionEpoch++ }
     else if (kind === 'permission') { session.current.allowed = false }
@@ -492,7 +557,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(Host, { global: { stubs } })
     await flushPromises()
     expect(api.getStatisticsList).toHaveBeenCalledOnce()
-    await wrapper.get('.archive-filters .business-actions button').trigger('click')
+    await wrapper.get(exportButton).trigger('click')
     active.value = false
     await flushPromises()
     expect(disconnect).toHaveBeenCalled()
@@ -513,7 +578,7 @@ describe('statistics detail responsive pagination', () => {
     api.exportStatisticsCsv.mockReturnValue(new Promise((yes) => { resolve = yes }))
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
-    const button = wrapper.get('.archive-filters .business-actions button')
+    const button = wrapper.get(exportButton)
     await button.trigger('click')
     await button.trigger('click')
     expect(api.exportStatisticsCsv).toHaveBeenCalledOnce()

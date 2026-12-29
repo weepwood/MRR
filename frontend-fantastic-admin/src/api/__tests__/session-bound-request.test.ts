@@ -1,8 +1,10 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api, { revokeAuthSession } from '../index'
+import { cancelArchiveExportJob, createArchiveExportJob, getArchiveExportJob } from '../modules/archive-export'
+import apiUser from '../modules/user'
 
-const { user } = vi.hoisted(() => ({ user: { isLogin: true, isSessionVerified: true, token: 'synthetic-a', sessionEpoch: 0, requestLogout: vi.fn() } }))
+const { user } = vi.hoisted(() => ({ user: { isLogin: true, isSessionVerified: true, token: 'synthetic-a', sessionEpoch: 0, requestLogout: vi.fn(), sharedSessionIsCurrent: vi.fn(() => true), markPasswordChangeRequired: vi.fn() } }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 
 describe('session-bound history requests', () => {
@@ -124,5 +126,82 @@ describe('ordinary dispatched request session identity', () => {
     user.sessionEpoch++
     finish()
     await expect(request).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+  })
+})
+
+describe('storage event delivery gap', () => {
+  beforeEach(() => {
+    Object.assign(user, { token: 'synthetic-a', sessionEpoch: 1, isLogin: true, isSessionVerified: true })
+    user.requestLogout.mockClear()
+    user.sharedSessionIsCurrent.mockReturnValue(true)
+    user.markPasswordChangeRequired.mockClear()
+  })
+
+  it.each([401, 428, 200])('rejects stale response %s before the storage event arrives', async (status) => {
+    let finish!: () => void
+    const adapter = vi.fn(config => new Promise((resolve, reject) => {
+      finish = () => {
+        const response = { config, status, statusText: 'synthetic', headers: new AxiosHeaders(), data: { code: status, data: [] } }
+        if (status === 200) { resolve(response) }
+        else { reject(new AxiosError('synthetic', 'ERR_BAD_REQUEST', config, {}, response)) }
+      }
+    }))
+    const request = api.get('/api/v1/logs/search', { adapter, skipResponseMetrics: true })
+    await vi.waitFor(() => expect(adapter).toHaveBeenCalledOnce())
+    user.sharedSessionIsCurrent.mockReturnValue(false)
+    finish()
+    await expect(request).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+    expect(user.requestLogout).not.toHaveBeenCalled()
+    expect(user.markPasswordChangeRequired).not.toHaveBeenCalled()
+  })
+
+  it('rejects outgoing work from a stale shared session', async () => {
+    user.sharedSessionIsCurrent.mockReturnValue(false)
+    const adapter = vi.fn(async config => ({ config, status: 200, statusText: 'OK', headers: new AxiosHeaders(), data: { code: 200, data: [] } }))
+    await expect(api.get('/api/v1/logs/search', { adapter, skipResponseMetrics: true })).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+    expect(adapter).not.toHaveBeenCalled()
+  })
+})
+
+describe('export job queued ownership', () => {
+  it.each([
+    () => createArchiveExportJob({ format: 'ZIP', ids: [1] }),
+    () => getArchiveExportJob('synthetic-job'),
+    () => cancelArchiveExportJob('synthetic-job'),
+  ])('rejects queued export operation after same-token epoch change', async (operation) => {
+    Object.assign(user, { token: 'synthetic-a', sessionEpoch: 1, isLogin: true, isSessionVerified: true })
+    user.sharedSessionIsCurrent.mockReturnValue(true)
+    const previous = api.defaults.adapter
+    const adapter = vi.fn(async config => ({ config, status: 200, statusText: 'OK', headers: new AxiosHeaders(), data: { code: 200, data: {} } }))
+    api.defaults.adapter = adapter
+    try {
+      const request = operation()
+      user.sessionEpoch++
+      await expect(request).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+      expect(adapter).not.toHaveBeenCalled()
+    }
+    finally { api.defaults.adapter = previous }
+  })
+})
+
+describe('administrator queued ownership', () => {
+  it.each([
+    () => apiUser.updateRole('DOCTOR', { expectedVersion: 'a'.repeat(64), permissions: '' }),
+    () => apiUser.resetUserPassword(7, { administratorPassword: 'synthetic', temporaryPasswordValidHours: 1 }),
+    () => apiUser.disableUser(7),
+    () => apiUser.getUsers(),
+  ])('rejects queued administrative work after same-token epoch change', async (operation) => {
+    Object.assign(user, { token: 'synthetic-a', sessionEpoch: 1, isLogin: true, isSessionVerified: true })
+    user.sharedSessionIsCurrent.mockReturnValue(true)
+    const previous = api.defaults.adapter
+    const adapter = vi.fn(async config => ({ config, status: 200, statusText: 'OK', headers: new AxiosHeaders(), data: { code: 200, data: {} } }))
+    api.defaults.adapter = adapter
+    try {
+      const request = operation()
+      user.sessionEpoch++
+      await expect(request).rejects.toMatchObject({ code: 'ERR_CANCELED' })
+      expect(adapter).not.toHaveBeenCalled()
+    }
+    finally { api.defaults.adapter = previous }
   })
 })

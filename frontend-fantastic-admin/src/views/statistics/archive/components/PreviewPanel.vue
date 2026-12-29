@@ -39,6 +39,7 @@ const props = withDefaults(defineProps<{
   pagePrint?: 'enabled' | 'disabled'
   savingType?: boolean
   loading?: boolean
+  switching?: boolean
   fitMode?: ArchiveFitMode
   previewScale?: number
   emptyKind?: ArchiveEmptyKind
@@ -298,7 +299,7 @@ watch(() => props.previewList, (urls) => {
 </script>
 
 <template>
-  <div ref="panelRoot" v-loading="props.loading" class="preview-panel mrr-focus-surface" tabindex="-1" role="region" aria-label="影像阅读区域" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
+  <div ref="panelRoot" v-loading="props.loading && !props.switching" class="preview-panel mrr-focus-surface" tabindex="-1" role="region" aria-label="影像阅读区域" @touchstart.passive="handleTouchStart" @touchend="handleTouchEnd">
     <template v-if="props.image">
       <PreviewActionBar
         v-if="displayMode === 'scroll' && !isImageViewerOpen"
@@ -452,6 +453,9 @@ watch(() => props.previewList, (urls) => {
         </div>
       </div>
     </template>
+    <div v-else-if="switching" class="history-loading" role="status">
+      <span>正在读取影像…</span>
+    </div>
     <div v-else class="archive-preview-empty" :aria-busy="props.loading">
       <AppEmpty v-if="!props.loading" :icon="props.emptyKind === 'error' ? 'i-lucide:circle-alert' : 'i-lucide:image-off'" :description="ARCHIVE_EMPTY_COPY[props.emptyKind].preview">
         <template v-if="props.emptyKind === 'empty' || props.emptyKind === 'filtered'" #illustration>
@@ -473,6 +477,20 @@ watch(() => props.previewList, (urls) => {
   height: 100%;
   min-height: 0;
   overflow: hidden;
+}
+
+/* 切档时保留纸张轮廓，避免整个阅读区从白色遮罩跳回背景。 */
+.preview-panel > .history-loading {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-width: calc(100% - 2 * var(--mrr-space-4));
+  height: calc(100% - 2 * var(--mrr-space-4));
+  aspect-ratio: 210 / 297;
+  margin: auto;
+  outline: 1px solid var(--mrr-border-strong);
+  background: var(--mrr-card);
+  box-shadow: var(--mrr-shadow-sm);
 }
 
 .mrr-inline-toolbar {

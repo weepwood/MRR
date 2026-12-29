@@ -138,6 +138,20 @@ describe('internal archive ZIP download', () => {
     expect(message.warning).toHaveBeenCalledWith('外部影像会话已失效，请重新发起访问')
   })
 
+  it('never accepts a download flag on an external history grant', async () => {
+    setArchiveAccessMode('external-ticket')
+    await archive({
+      clientId: 'synthetic-client',
+      externalUserId: 'synthetic-user',
+      allowDownload: true,
+      history: true,
+      expiresIn: 60,
+      cases: [{ bah: 'SYNTHETIC-ARCHIVE' }],
+    }).handleDownload()
+    expect(start).not.toHaveBeenCalled()
+    expect(externalDownload).not.toHaveBeenCalled()
+  })
+
   it('keeps the external download grant requirement', async () => {
     setArchiveAccessMode('external-ticket')
     await archive({

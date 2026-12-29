@@ -58,7 +58,8 @@ class UserOperationAuditTest {
         }
         var covered = UserOperation.ROUTES.stream().map(r -> r.method() + " " + r.template()).toList();
         assertThat(covered).doesNotHaveDuplicates().isSubsetOf(existing);
-        assertThat(covered).contains("POST /api/v1/classification/rule-sets/{version}/publish",
+        assertThat(covered).contains("GET /api/v1/data-exchange/patients/export/csv",
+                "POST /api/v1/data-exchange/patients/export/csv", "POST /api/v1/classification/rule-sets/{version}/publish",
                 "POST /api/v1/ocr/batches/{id}/rollback/v2", "POST /api/v1/operations/access-log-partition/maintain",
                 "POST /api/v1/operations/permission-matrix/snapshots", "GET /api/v1/logs/{id}")
                 .doesNotContain("GET /api/v1/auth/me", "GET /api/v1/logs/search", "POST /api/v1/response-metrics/frontend/batch");

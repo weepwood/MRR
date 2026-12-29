@@ -5,6 +5,7 @@ import type { ToolCommand } from './ReaderToolbarTool.vue'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Expand, EyeOff, ListFilter, Minus, PanelLeft, PanelTop, RotateCcw, ScanLine, Settings, Settings2 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { keepToolbarOpen } from '../composables/useToolbarAutoHide'
+import { canUseReaderTool } from '../utils/reader-access'
 import { restoreReaderFocusAfterPointer } from '../utils/reader-focus'
 import { openReadingSettings, READER_PREFERENCES_CHANGED, readingSettingsOpen, readReaderPreferences, useReaderBehavior, writeReaderPreferences } from '../utils/reader-settings'
 import { normalizeToolbarItems, splitToolbarItems, toolbarSpace } from '../utils/toolbar-registry'
@@ -59,7 +60,7 @@ const pageWidth = computed(() => Math.max(44, 16 + String(Math.max(1, props.tota
 const scaleLabel = computed(() => props.ready ? `${Math.round((props.scale ?? 1) * 100)}%` : '—')
 const items = computed(() => {
   // 先过滤不适用于当前阅读模式的操作，避免占用常驻栏或在更多菜单中重复出现。
-  const applicable = (id: ToolbarItemId) => id !== 'printPage' || !!(props.inline && props.pagePrint)
+  const applicable = (id: ToolbarItemId) => canUseReaderTool(id) && (id !== 'printPage' || !!(props.inline && props.pagePrint))
   // 单页没有旋转和长图模式切换，保留在更多菜单中提示全屏可用。
   const candidates = configured.value.filter(id => applicable(id) && !(props.inline && (id === 'rotate' || id === 'mode')))
   const { available, scaleInMenu } = toolbarSpace(hostSize.value, props.direction, pageWidth.value, !!props.inline, candidates)

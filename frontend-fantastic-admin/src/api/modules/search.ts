@@ -23,6 +23,11 @@ export interface IdCardArchiveCase {
   chuangwei?: string
 }
 
+/** 已核实的同证件住院。首项为传入上架号，原始证件号始终留在服务端。 */
+export function getArchiveHistory(sjh: string, signal?: AbortSignal) {
+  return postRequest<IdCardArchiveCase[]>('/api/v1/search/archive-history', { sjh }, { signal, skipGlobalError: true })
+}
+
 export interface IdCardArchiveSearchResponse {
   token: string
   maskedIdCard: string

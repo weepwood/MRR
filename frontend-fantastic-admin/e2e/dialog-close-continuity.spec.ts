@@ -159,6 +159,6 @@ test('装箱编辑取消时不提前重置标题和字段', async ({ page }) => 
   const visible = result.frames.filter(frame => frame.display !== 'none' && frame.height > 0)
   expect(visible.filter(frame => frame.opacity > 0.03).every(frame => !frame.changed)).toBe(true)
   await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
-  await page.getByRole('button', { name: '新增装箱记录', exact: true }).click()
+  await page.getByRole('button', { name: '新增', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '新增装箱记录' }).getByRole('textbox', { name: '病案号', exact: true })).toHaveValue('')
 })

@@ -15,6 +15,7 @@ test('extracts generic calls, constant prefix, method clients and unresolved val
     'getRequest<Array<string>>(`${BASE}/${encodeURIComponent(id)}`)',
     'postRequest(\'/api/v1/items\', payload)',
     'api.get<Blob, Blob>(\'/api/v1/download\', config)',
+    'postRawRequest<Blob>(\'/api/v1/download\', body, config)',
     'getRequest(computePath())',
     '// getRequest(\'/api/v1/ignored\')',
   ].join('\n')
@@ -23,6 +24,7 @@ test('extracts generic calls, constant prefix, method clients and unresolved val
     'GET /api/v1/items/{}',
     'POST /api/v1/items',
     'GET /api/v1/download',
+    'POST /api/v1/download',
   ])
   assert.equal(result.unresolved.length, 1)
 })

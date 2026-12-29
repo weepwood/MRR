@@ -2,6 +2,7 @@ import type { AxiosRequestConfig } from 'axios'
 import { ARCHIVE_EXPORT_MAX_BYTES, ArchiveExportBudgetError, ArchiveExportIntegrityError, requireArchiveExportBlob } from '@/utils/archive-export-budget'
 import { createPdfFromImageUrls } from '@/utils/client-pdf'
 import api, { getRequest, postRequest } from '../index'
+import { sessionOrigin } from '../session-origin'
 
 export type ArchiveExportMode = 'CLIENT_PDF' | 'BACKEND_STREAM' | 'BACKEND_JOB'
 export type ArchiveExportJobStatus = 'PENDING' | 'PROCESSING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED'
@@ -50,6 +51,7 @@ export interface CreateArchiveExportJobRequest {
 
 export function getArchiveZipExportPlan(bah?: string, sjh?: string) {
   return getRequest<ArchiveExportPlan>('/api/v1/archive-exports/plan/zip', {
+    ...sessionOrigin(),
     params: { bah: bah || undefined, sjh: sjh || undefined },
   })
 }
@@ -60,6 +62,7 @@ export function getArchiveZipExportPlan(bah?: string, sjh?: string) {
  */
 export function getArchivePdfExportPlan(bah: string | undefined, sjh: string | undefined, selectedCount: number) {
   return getRequest<ArchiveExportPlan>('/api/v1/archive-exports/plan/pdf', {
+    ...sessionOrigin(),
     params: {
       bah: bah || undefined,
       sjh: sjh || undefined,
@@ -71,28 +74,29 @@ export function getArchivePdfExportPlan(bah: string | undefined, sjh: string | u
 export function getSelectedImagesPdfExportPlan(ids: Array<string | number>) {
   return postRequest<ArchiveExportPlan>('/api/v1/archive-exports/plan/pdf/selection', {
     ids: ids.map(String),
-  })
+  }, sessionOrigin())
 }
 
 export function createArchiveExportJob(request: CreateArchiveExportJobRequest) {
   return postRequest<ArchiveExportJob>('/api/v1/archive-exports/jobs', {
     ...request,
     ids: request.ids?.map(String),
-  })
+  }, sessionOrigin())
 }
 
 export function listActiveArchiveExportJobs(format: 'ZIP' | 'PDF', limit = 5) {
   return getRequest<ArchiveExportJob[]>('/api/v1/archive-exports/jobs', {
+    ...sessionOrigin(),
     params: { format, limit },
   })
 }
 
 export function getArchiveExportJob(id: string) {
-  return getRequest<ArchiveExportJob>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}`, { retry: true, maxRetryCount: 2, skipGlobalError: true })
+  return getRequest<ArchiveExportJob>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}`, { ...sessionOrigin(), retry: true, maxRetryCount: 2, skipGlobalError: true })
 }
 
 export function cancelArchiveExportJob(id: string) {
-  return postRequest<ArchiveExportJob>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}/cancel`)
+  return postRequest<ArchiveExportJob>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}/cancel`, undefined, sessionOrigin())
 }
 
 async function downloadWithinBudget(request: (config: AxiosRequestConfig) => Promise<Blob>): Promise<Blob> {
@@ -165,21 +169,47 @@ export interface ArchiveExportRepresentation {
   sha256?: string
 }
 
-export function downloadArchiveExportJob(id: string, range?: string, representation?: ArchiveExportRepresentation): Promise<Blob> {
-  if (isStaticDemo && /^demo-export-\d+$/.test(id)) {
-    return getRequest<DemoZipPayload>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}/download`, { params: { demoRange: range }, retry: false }).then(result => decodeDemoZip(result.data, range, representation))
-  }
+export async function downloadArchiveExportJob(id: string, range?: string, representation?: ArchiveExportRepresentation): Promise<Blob> {
+  // Snapshot the validator before any asynchronous work. A supplied malformed
+  // digest must not silently downgrade a version-bound request.
+  const origin = sessionOrigin()
+  representation = representation ? { ...representation } : undefined
   const digest = representation?.sha256
-  const tag = digest && /^[a-f0-9]{64}$/i.test(digest) ? `"${digest}"` : undefined
+  if (digest !== undefined && !/^[a-f0-9]{64}$/i.test(digest)) {
+    throw new ArchiveExportIntegrityError('导出文件摘要无效，请刷新任务后重试')
+  }
+  let expectedLength: number | undefined
+  if (representation) {
+    expectedLength = representation.bytes
+    if (!Number.isSafeInteger(expectedLength) || expectedLength <= 0) {
+      throw new ArchiveExportIntegrityError('导出文件长度无效')
+    }
+    if (range) {
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range)
+      const start = Number(match?.[1])
+      const end = Number(match?.[2])
+      if (!match || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= representation.bytes) {
+        throw new ArchiveExportIntegrityError('导出区间无效')
+      }
+      expectedLength = end - start + 1
+    }
+  }
+  if (isStaticDemo && /^demo-export-\d+$/.test(id)) {
+    return getRequest<DemoZipPayload>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}/download`, { ...origin, params: { demoRange: range }, retry: false }).then(result => decodeDemoZip(result.data, range, representation))
+  }
+  const tag = digest ? `"${digest}"` : undefined
   let integrityError: ArchiveExportIntegrityError | undefined
+  let verifiedMetadata = false
   return downloadWithinBudget(config => api.get<Blob, Blob>(`/api/v1/archive-exports/jobs/${encodeURIComponent(id)}/download`, {
     ...config,
+    ...origin,
     headers: range ? { Range: range, ...(tag ? { 'If-Range': tag } : {}) } : undefined,
     // Inspect HTTP metadata before the shared interceptor unwraps the Blob.
     // Preserve non-2xx responses for the existing permission/error handler.
     ...(representation
       ? { transformResponse: [(data, headers, status) => {
           if (status == null || status < 200 || status >= 300) { return data }
+          verifiedMetadata = true
           if (tag && headers.get('etag') !== tag) { integrityError = new ArchiveExportIntegrityError('导出文件版本已变化，请刷新任务后重试') }
           if (range) {
             const match = /^bytes=(\d+)-(\d+)$/.exec(range)
@@ -195,31 +225,35 @@ export function downloadArchiveExportJob(id: string, range?: string, representat
       : {}),
   })).then((blob) => {
     if (integrityError) { throw integrityError }
+    if (representation && !verifiedMetadata) { throw new ArchiveExportIntegrityError('缺少导出文件HTTP响应校验证据') }
+    if (expectedLength !== undefined && blob.size !== expectedLength) { throw new ArchiveExportIntegrityError('导出文件长度不一致') }
     return blob
   })
 }
 
 export function downloadArchiveZip(bah?: string, sjh?: string): Promise<Blob> {
-  if (isStaticDemo) { return getRequest<DemoZipPayload>('/api/v1/archive-exports/zip', { params: { bah, sjh }, retry: false }).then(result => decodeDemoZip(result.data)) }
+  if (isStaticDemo) { return getRequest<DemoZipPayload>('/api/v1/archive-exports/zip', { ...sessionOrigin(), params: { bah, sjh }, retry: false }).then(result => decodeDemoZip(result.data)) }
   return downloadWithinBudget(config => api.get<Blob, Blob>('/api/v1/archive-exports/zip', {
     ...config,
+    ...sessionOrigin(),
     params: { bah: bah || undefined, sjh: sjh || undefined },
   }))
 }
 
 export function downloadArchivePdf(bah?: string, sjh?: string): Promise<Blob> {
-  if (isStaticDemo) { return getRequest<{ imageUrls: string[] }>('/api/v1/archive-exports/pdf', { params: { bah, sjh }, retry: false }).then(result => buildDemoPdf(result.data)) }
+  if (isStaticDemo) { return getRequest<{ imageUrls: string[] }>('/api/v1/archive-exports/pdf', { ...sessionOrigin(), params: { bah, sjh }, retry: false }).then(result => buildDemoPdf(result.data)) }
   return downloadWithinBudget(config => api.get<Blob, Blob>('/api/v1/archive-exports/pdf', {
     ...config,
+    ...sessionOrigin(),
     params: { bah: bah || undefined, sjh: sjh || undefined },
   }))
 }
 
 export function downloadSelectedImagesPdf(ids: Array<string | number>): Promise<Blob> {
-  if (isStaticDemo) { return postRequest<{ imageUrls: string[] }>('/api/v1/archive-exports/pdf/selection', { ids: ids.map(String) }, { retry: false }).then(result => buildDemoPdf(result.data)) }
+  if (isStaticDemo) { return postRequest<{ imageUrls: string[] }>('/api/v1/archive-exports/pdf/selection', { ids: ids.map(String) }, { ...sessionOrigin(), retry: false }).then(result => buildDemoPdf(result.data)) }
   return downloadWithinBudget(config => api.post<Blob, Blob>(
     '/api/v1/archive-exports/pdf/selection',
     { ids: ids.map(String) },
-    config,
+    { ...config, ...sessionOrigin() },
   ))
 }

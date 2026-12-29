@@ -33,6 +33,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             "/api/v1/search/getBAHByID",
             "/api/v1/oss/upload",
             "/api/v1/statistics/export/csv",
+            "/api/v1/statistics/batch-query/export/csv",
             "/api/v1/logs/retention/export",
             "/api/v1/monitoring/pressure-tests/run",
             "/api/v1/testing/api-test"

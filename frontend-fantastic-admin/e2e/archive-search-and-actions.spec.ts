@@ -286,3 +286,67 @@ test('选中 ZIP 进度被拒后撤下任务，重新选择不能取消旧任务
   await expect(page.getByRole('button', { name: /导出选中 ZIP（2）/ })).toBeVisible()
   expect(unexpected).toEqual([])
 })
+
+test('查询与导出按权限原位置灰，部分授权不影响打印及其他按钮', async ({ page }) => {
+  test.setTimeout(90000)
+  await mockArchive(page)
+  let permissions = ['record:read']
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:app-settings', JSON.stringify({
+    app: { enablePermission: true, enableMotion: false },
+  })))
+  await page.route('**/api/v1/auth/me', route => route.fulfill({
+    json: reply({ id: 315, username: 'synthetic-reader', roleCode: 'OPERATOR', status: 'active', permissions, mustChangePassword: false }),
+  }))
+  const requests: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.includes('/archive-exports/') || path.endsWith('/search/archive-cases')) { requests.push(path) }
+  })
+  const identity = page.locator('[name=archive-id-card]')
+  const controls = page.locator('.archive-bottom-actions')
+  const zip = controls.getByRole('button', { name: /导出选中 ZIP/ })
+  const pdf = controls.getByRole('button', { name: /导出选中 PDF/ })
+  const whole = controls.getByRole('button', { name: /下载病案/ })
+  const print = controls.getByRole('button', { name: /打印选中页面/ })
+  const positions = new Map<number, number[][]>()
+  for (const grants of [[], ['record:download'], ['record:pdf:export', 'search:read'], ['record:download', 'record:pdf:export', 'search:read']]) {
+    permissions = ['record:read', ...grants]
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.goto('/archive?bah=00009401')
+    await expect(whole).toBeVisible()
+    // 同一账号重新进入可恢复勾选，四种授权均在只选首张时测量。
+    const first = page.locator('.thumb-check').first()
+    await expect(first).not.toHaveAttribute('aria-disabled', 'true')
+    if (await first.getAttribute('aria-checked') !== 'true') { await first.click() }
+    await expect(controls.locator('.archive-selection-count')).toHaveText(/已选\s*1\s*张/)
+    await expect(print).toBeEnabled()
+    for (const [button, allowed] of [[zip, grants.includes('record:download')], [whole, grants.includes('record:download')], [pdf, grants.includes('record:pdf:export')]] as const) {
+      if (allowed) { await expect(button).toBeEnabled() }
+      else {
+        await expect(button).toBeDisabled()
+        await expect(button).toHaveAccessibleDescription(/无.*权限/)
+        await expect(button.locator('.lucide-lock-keyhole')).toBeVisible()
+        await button.dispatchEvent('click')
+      }
+    }
+    await expect(identity).toBeEnabled({ enabled: grants.includes('search:read') })
+    await expect(page.locator('[name=archive-bah]')).toBeEnabled()
+    await expect(page.locator('[name=archive-sjh]')).toBeEnabled()
+    for (const width of [1440, 1366, 1100, 1024, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 768 })
+      await page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      })
+      // 比较整个输入框边界。Element Plus 会给可输入状态的清除按钮预留内部空间。
+      const geometry = await page.locator('.archive-bottom-actions button, .search-card .archive-identifier-input, .id-card-search-fields button').evaluateAll(els => els.map((el) => {
+        const r = el.getBoundingClientRect()
+        return [r.x, r.y, r.width, r.height].map(Math.round)
+      }))
+      expect(geometry).toHaveLength(9)
+      if (!grants.length) { positions.set(width, geometry) }
+      else { expect(geometry).toEqual(positions.get(width)) }
+    }
+  }
+  expect(requests).toEqual([])
+})

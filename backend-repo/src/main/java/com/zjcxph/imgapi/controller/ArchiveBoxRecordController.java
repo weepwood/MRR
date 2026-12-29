@@ -2,8 +2,10 @@ package com.zjcxph.imgapi.controller;
 
 import com.zjcxph.imgapi.annotation.RequirePermissions;
 import com.zjcxph.imgapi.common.Result;
+import com.zjcxph.imgapi.dto.req.ArchiveBoxLookupRequest;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
+import com.zjcxph.imgapi.dto.resp.ArchiveBoxLookupRow;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
@@ -38,6 +40,20 @@ public class ArchiveBoxRecordController {
 
     public ArchiveBoxRecordController(ArchiveBoxRecordService service) {
         this.service = service;
+    }
+
+    @Operation(summary = "批量按原始编号核对装箱位置")
+    @PostMapping("/batch-lookup")
+    @RequirePermissions({"record:read"})
+    public Result<List<ArchiveBoxLookupRow>> lookupBatch(@Valid @RequestBody ArchiveBoxLookupRequest request) {
+        return Result.success(service.lookupBatch(request));
+    }
+
+    @Operation(summary = "打印或导出取档清单前重新核对位置")
+    @PostMapping("/batch-lookup/export")
+    @RequirePermissions({"record:read"})
+    public Result<List<ArchiveBoxLookupRow>> exportBatch(@Valid @RequestBody ArchiveBoxLookupRequest request) {
+        return Result.success(service.lookupBatch(request));
     }
 
     @Operation(summary = "分页查询装箱明细")

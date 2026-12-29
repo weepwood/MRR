@@ -41,7 +41,8 @@ public class ExternalArchiveIntegrationStatusController {
                         client.isEnabled(),
                         StringUtils.hasText(client.getSecret()) && !SecretPolicy.isPlaceholder(client.getSecret()),
                         safeAllowedIps(client),
-                        isIpAllowed(client, requestIp)
+                        isIpAllowed(client, requestIp),
+                        client.isHistoryEnabled()
                 ))
                 .toList();
 

@@ -4,13 +4,12 @@ import type {
   CreateArchiveExportJobRequest,
 } from '@/api/modules/archive-export'
 import { ElMessage } from 'element-plus'
-import { getCurrentScope, onScopeDispose, ref, watch } from 'vue'
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
 import {
   cancelArchiveExportJob,
   createArchiveExportJob,
   getArchiveExportJob,
 } from '@/api/modules/archive-export'
-import { archiveAccessMode } from '@/utils/archive-access-mode'
 import { getRequestErrorStatus } from '@/utils/request-error-message'
 import { isRequestCanceled, isTransientRequestFailure } from '@/utils/request-retry'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -19,6 +18,7 @@ import {
   downloadExportJobToBrowser,
   downloadExportJobWithResume,
 } from '../utils/resumable-export-download'
+import { useArchiveExportAccess } from './useArchiveExportAccess'
 
 function createIdempotencyKey(request: CreateArchiveExportJobRequest): string {
   const random = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -49,7 +49,9 @@ function creationRejected(error: unknown) {
     || responseStatuses(error).some(status => status >= 400 && status < 500 && status !== 408 && status !== 429)
 }
 
-export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
+export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
+  const format = ref(formatHint)
+  const ownsSession = useArchiveExportAccess(() => format.value, dismiss)
   const job = ref<ArchiveExportJob | null>(null)
   const pollIssue = ref<ArchivePollIssue | null>(null)
   const creating = ref(false)
@@ -120,7 +122,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
   }
 
   function isCurrent(id: string, token: number) {
-    return !disposed && token === generation && job.value?.id === id
+    return !disposed && ownsSession() && token === generation && job.value?.id === id
   }
 
   function schedulePoll(id: string, token: number, delay: number) {
@@ -203,7 +205,9 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
   }
 
   async function start(request: CreateArchiveExportJobRequest) {
+    if ((formatHint && formatHint !== request.format) || !ownsSession(request.format)) { return null }
     if (disposed || creating.value || (job.value && !isTerminal(job.value.status))) { return null }
+    format.value = request.format
     stopPolling()
     const token = ++generation
     const previousDismissal = dismissal
@@ -216,6 +220,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
     cancelling.value = false
     try {
       const response = await createArchiveExportJob({ ...request, idempotencyKey: key })
+      if (!ownsSession(request.format)) { return null }
       if (typeof response.data?.id !== 'string' || !response.data.id.trim()) {
         if (disposed || token !== generation) { return null }
         throw new Error('服务器未返回有效的导出任务编号')
@@ -251,7 +256,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
       return createdJob
     }
     catch (error) {
-      if (disposed || token !== generation) { return null }
+      if (disposed || token !== generation || !ownsSession()) { return null }
       if (isSessionAccessDenied(error)) { dismiss() }
       else if (!request.idempotencyKey && !creationRejected(error)) {
         unconfirmed = { signature, key }
@@ -265,7 +270,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
 
   async function cancel(expectedId?: string) {
     const current = job.value
-    if (disposed || !current || (expectedId !== undefined && expectedId !== current.id) || isTerminal(current.status) || cancelling.value) { return }
+    if (disposed || !ownsSession() || !current || (expectedId !== undefined && expectedId !== current.id) || isTerminal(current.status) || cancelling.value) { return }
     const token = generation
     // Cancellation takes precedence over status reads issued before it.
     pollRevision++
@@ -321,7 +326,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
     downloading.value = false
     creating.value = false
     cancelling.value = false
-    if (!current || isTerminal(current.status)) { return }
+    if (!current || isTerminal(current.status) || !ownsSession()) { return }
     try {
       await cancelArchiveExportJob(current.id)
     }
@@ -332,7 +337,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
 
   async function download() {
     const current = job.value
-    if (disposed || creating.value || downloading.value || !current || current.status !== 'SUCCESS') { return }
+    if (disposed || !ownsSession() || creating.value || downloading.value || !current || current.status !== 'SUCCESS') { return }
     const token = generation
     autoDownloadGeneration = token
     downloading.value = true
@@ -373,9 +378,6 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
   }
 
   if (getCurrentScope()) {
-    watch(archiveAccessMode, (mode) => {
-      if (mode !== 'internal') { dismiss() }
-    }, { flush: 'sync' })
     onScopeDispose(() => {
       unconfirmed = undefined
       disposed = true

@@ -4,7 +4,7 @@ import { describeBrowseError } from '../modules/database-browse'
 // database-browse.ts 会经 api/index.ts 间接加载 user store，进而拖入 router 的虚拟模块；
 // 与 src/api/__tests__/session-bound-request.test.ts 一致，这里只保留最小替身。
 vi.mock('@/store/modules/user', () => ({
-  useUserStore: () => ({ isLogin: false, isSessionVerified: false, token: '', requestLogout: vi.fn() }),
+  useUserStore: () => ({ isLogin: false, isSessionVerified: false, token: '', sharedSessionIsCurrent: () => true, requestLogout: vi.fn() }),
 }))
 
 /** 模拟请求层在 HTTP 非 2xx 时原样抛出的 AxiosError（业务码只在 response.data）。 */

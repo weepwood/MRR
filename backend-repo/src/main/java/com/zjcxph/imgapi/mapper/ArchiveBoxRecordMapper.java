@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.mapper;
 
+import com.zjcxph.imgapi.repository.ArchiveClaimGuard;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
@@ -14,7 +15,7 @@ import org.apache.ibatis.annotations.Update;
 import java.util.List;
 
 @Mapper
-public interface ArchiveBoxRecordMapper {
+public interface ArchiveBoxRecordMapper extends ArchiveClaimGuard {
 
     @Insert("""
             INSERT INTO mr_archive_box_record
@@ -48,17 +49,10 @@ public interface ArchiveBoxRecordMapper {
             """)
     int updateDetails(ArchiveBoxRecord record);
 
-    @Select("""
-            SELECT EXISTS (
-                SELECT 1 FROM mr_archive_box_record b JOIN mr_archive a ON a.id = b.archive_id
-                WHERE b.id = #{id} AND (
-                    (b.bah IS NOT NULL AND a.bah IS NOT NULL AND
-                     app.numeric_code_key(b.bah) IS DISTINCT FROM app.numeric_code_key(a.bah))
-                 OR (b.sjh IS NOT NULL AND a.sjh IS NOT NULL AND
-                     app.numeric_code_key(b.sjh) IS DISTINCT FROM app.numeric_code_key(a.sjh))
-                )
-            )
-            """)
+    @Select("SELECT archive_id FROM app.mr_archive_box_record WHERE id = #{id}")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Long linkedArchiveId(@Param("id") Long id);
+
     boolean conflictsWithArchive(@Param("id") Long id);
 
     @Delete("DELETE FROM mr_archive_box_record WHERE id = #{id}")
@@ -105,6 +99,8 @@ public interface ArchiveBoxRecordMapper {
             @Param("boxNo") String boxNo,
             @Param("status") String status
     );
+
+    List<ArchiveBoxRecord> findByShelfCodes(@Param("shelves") List<String> shelves);
 
     List<ArchiveBoxRecord> findByRecordCode(
             @Param("normalizedCode") String normalizedCode,

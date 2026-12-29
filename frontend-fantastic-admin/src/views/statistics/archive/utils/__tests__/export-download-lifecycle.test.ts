@@ -192,11 +192,51 @@ describe('导出文件写入边界的有效期检查', () => {
   it('恢复原文件的close失败时abort成功也不回退整包', async () => {
     api.downloadArchiveExportJob.mockRejectedValueOnce(new Error('Range failed'))
     stream.close.mockRejectedValueOnce(new Error('restore commit failed'))
-    stream.abort = vi.fn().mockResolvedValue(undefined)
+    stream.abort = vi.fn().mockRejectedValueOnce(new Error('initial abort failed')).mockResolvedValueOnce(undefined)
     await expect(downloadExportJobWithResume(job, isCurrent)).rejects.toThrow('原文件恢复失败')
     expect(api.downloadArchiveExportJob).toHaveBeenCalledTimes(1)
     expect(stream.truncate).toHaveBeenCalledWith(0)
     expect(stream.close).toHaveBeenCalledTimes(1)
-    expect(stream.abort).toHaveBeenCalledTimes(1)
+    expect(stream.abort).toHaveBeenCalledTimes(2)
+  })
+  it('文件选择期间任务对象变化不能改变下载归属', async () => {
+    const original = { ...job }
+    const chosen = deferred<typeof handle>()
+    vi.mocked(pickerWindow.showSaveFilePicker!).mockReturnValue(chosen.promise)
+    const running = downloadExportJobWithResume(original, isCurrent)
+    original.id = 'replacement-job'
+    original.outputBytes = 9
+    chosen.resolve(handle)
+    await expect(running).resolves.toBe('resumable')
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledWith('test-job', 'bytes=0-2', { bytes: 3, sha256: undefined })
+  })
+
+  it('普通网络错误时优先放弃暂存而不是提交恢复写入', async () => {
+    stream.abort = vi.fn().mockResolvedValue(undefined)
+    api.downloadArchiveExportJob.mockRejectedValueOnce(new Error('network'))
+    await expect(downloadExportJobWithResume(job, isCurrent)).rejects.toThrow('network')
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledOnce()
+    expect(stream.abort).toHaveBeenCalledOnce()
+    expect(stream.truncate).not.toHaveBeenCalled()
+    expect(stream.close).not.toHaveBeenCalled()
+  })
+
+  it('校验失败且原文件恢复失败时不得掩盖磁盘状态', async () => {
+    api.downloadArchiveExportJob.mockResolvedValueOnce(new Blob(['x']))
+    stream.truncate.mockRejectedValueOnce(new Error('disk failure'))
+    await expect(downloadExportJobWithResume(job, isCurrent)).rejects.toThrow('原文件恢复失败')
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledOnce()
+  })
+
+  it('本地前缀验证后文件被修改则禁止写入', async () => {
+    handle.getFile.mockResolvedValueOnce(new File(['z'], 'partial.zip', { lastModified: 1 }))
+      .mockResolvedValueOnce(new File(['x'], 'partial.zip', { lastModified: 2 }))
+    stream.abort = vi.fn().mockResolvedValue(undefined)
+    api.downloadArchiveExportJob.mockResolvedValueOnce(new Blob(['z']))
+      .mockResolvedValueOnce(new Blob(['ip']))
+    await expect(downloadExportJobWithResume(job, isCurrent)).rejects.toThrow('文件已变化')
+    expect(stream.write).not.toHaveBeenCalled()
+    expect(stream.close).not.toHaveBeenCalled()
+    expect(stream.abort).toHaveBeenCalledOnce()
   })
 })

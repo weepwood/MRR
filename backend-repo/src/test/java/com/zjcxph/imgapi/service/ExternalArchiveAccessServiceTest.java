@@ -7,6 +7,7 @@ import com.zjcxph.imgapi.entity.ExternalArchiveStoredGrant;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ExternalArchiveAccessMapper;
+import com.zjcxph.imgapi.mapper.ArchiveHistoryMapper.Stay;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +48,7 @@ class ExternalArchiveAccessServiceTest {
     @Mock
     private ExternalArchiveAccessMapper accessMapper;
 
+    @Mock private ArchiveHistoryService history;
     private ObjectMapper objectMapper;
     private ExternalArchiveAccessService service;
     private IntegrationProperties properties;
@@ -69,7 +71,7 @@ class ExternalArchiveAccessServiceTest {
 
         objectMapper = new ObjectMapper();
         service = new ExternalArchiveAccessService(
-                properties, scanService, accessMapper, objectMapper
+                properties, scanService, accessMapper, objectMapper, history
         );
         var request=new org.springframework.mock.web.MockHttpServletRequest();
         request.setAttribute("requestId","synthetic-external-audit");
@@ -89,6 +91,93 @@ class ExternalArchiveAccessServiceTest {
     @org.junit.jupiter.api.AfterEach
     void clearRequestTrace() {
         org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+    }
+
+    private ExternalArchiveAccessService.IssuedTicket issueHistory(ExternalArchiveTicketRequest request) throws Exception {
+        String body = objectMapper.writeValueAsString(request);
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        String nonce = UUID.randomUUID().toString();
+        return service.createTicket(CLIENT_ID, timestamp, nonce, signature(timestamp, nonce, body),
+                "POST", PATH, body, "127.0.0.1", request);
+    }
+
+    private ExternalArchiveTicketRequest historyRequest() {
+        properties.getClients().getFirst().setHistoryEnabled(true);
+        var request = new ExternalArchiveTicketRequest();
+        request.setScope("HISTORY");
+        request.setExternalUserId("HIS-USER-10086");
+        request.setSjh("71000001");
+        return request;
+    }
+
+    @Test void historyKeepsAnchorFirstAndRechecksScopeBeforeServingImages() throws Exception {
+        var request = historyRequest();
+        var current = new Stay(41, 1, "4/5", "11000001", "71000001", "test-name", "A", "2024-05-01");
+        var previous = new Stay(42, 2, "5/6", "11000002", "71000002", "test-name", "B", "2023-05-01");
+        when(history.history(request.getSjh(),100)).thenReturn(List.of(current, previous));
+        var ticket = issueHistory(request);
+        assertThat(ticket.grant().cases()).extracting(item -> item.getSjh()).containsExactly("71000001","71000002");
+        var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(accessMapper).insertTicket(anyString(),anyString(),anyString(),anyBoolean(), saved.capture(),
+                any(LocalDateTime.class),anyString());
+        assertThat(saved.getValue()).contains("bindings").doesNotContain("test-name", "idCard", "2024-05-01");
+        var stored = storedGrant(List.of());
+        stored.setGrantJson(saved.getValue());
+        when(accessMapper.consumeTicket(anyString())).thenReturn(stored);
+        var session = service.consumeTicket(ticket.token(), "127.0.0.1");
+        verify(accessMapper).insertSession(anyString(),anyString(),anyString(),anyBoolean(), saved.capture(),
+                any(LocalDateTime.class),anyString());
+        stored.setGrantJson(saved.getValue());
+        when(accessMapper.findSession(anyString())).thenReturn(stored);
+        when(accessMapper.touchSession(anyString())).thenReturn(1);
+        var grant = service.requireSession(session.token());
+        assertThat(grant.allowDownload()).isFalse();
+        var scan = scan(7,previous.bah(),previous.sjh());
+        scan.setArchiveId(42L);
+        when(scanService.getFreshImageListByCode(anyString(),anyString(),anyString(),anyString())).thenReturn(List.of(scan));
+        assertThat(service.loadImages(grant,previous.bah(),previous.sjh())).hasSize(1);
+        scan.setArchiveId(41L);
+        assertThat(grant.allows(scan)).isFalse();
+        assertThatThrownBy(() -> service.loadImages(grant,previous.bah(),previous.sjh())).isInstanceOf(BusinessException.class);
+        when(history.history(request.getSjh(),100)).thenReturn(List.of(current));
+        assertThatThrownBy(() -> service.requireSession(session.token())).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.consumeTicket(ticket.token(), "127.0.0.1")).isInstanceOf(BusinessException.class);
+        properties.getClients().getFirst().setHistoryEnabled(false);
+        when(history.history(request.getSjh(),100)).thenReturn(List.of(current,previous));
+        assertThatThrownBy(() -> service.requireSession(session.token())).isInstanceOf(BusinessException.class);
+    }
+
+    @Test void historyRejectsDownloadAndMixedSelectors() {
+        var req = historyRequest();
+        req.setAllowDownload(true);
+        assertThatThrownBy(() -> issueHistory(req)).isInstanceOf(BusinessException.class);
+        req.setAllowDownload(false);
+        req.setBahs(List.of("1234"));
+        assertThatThrownBy(() -> issueHistory(req)).isInstanceOf(BusinessException.class);
+        req.setBahs(List.of());
+        req.setIdCard("invalid");
+        assertThatThrownBy(() -> issueHistory(req)).isInstanceOf(BusinessException.class);
+        req.setIdCard(null);
+        req.setScope("UNKNOWN");
+        assertThatThrownBy(() -> issueHistory(req)).isInstanceOf(BusinessException.class);
+        org.mockito.Mockito.verifyNoInteractions(history);
+    }
+
+    @Test
+    void signedHistoryRequiresOptInEvenForAValidShelf() throws Exception {
+        String body = """
+                {"externalUserId":"synthetic","scope":"HISTORY","sjh":"71000001"}
+                """;
+        var request = objectMapper.readerFor(ExternalArchiveTicketRequest.class)
+                .without(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .<ExternalArchiveTicketRequest>readValue(body);
+        when(scanService.getFreshImageListByCode(anyString(),anyString(),anyString(),anyString()))
+                .thenReturn(List.of(scan(1, "11000001", "71000001")));
+        var timestamp = Long.toString(Instant.now().getEpochSecond());
+        var nonce = UUID.randomUUID().toString();
+        assertThatThrownBy(() -> service.createTicket(CLIENT_ID, timestamp, nonce, signature(timestamp, nonce, body),
+                "POST", PATH, body, "127.0.0.1", request))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(403));
     }
 
     @Test

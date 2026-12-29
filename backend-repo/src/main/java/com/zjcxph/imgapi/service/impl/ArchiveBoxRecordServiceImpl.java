@@ -1,13 +1,16 @@
 package com.zjcxph.imgapi.service.impl;
 
 import com.zjcxph.imgapi.audit.OperationChanges;
+import com.zjcxph.imgapi.dto.req.ArchiveBoxLookupRequest;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO;
+import com.zjcxph.imgapi.dto.resp.ArchiveBoxLookupRow;
 import com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO;
 import com.zjcxph.imgapi.dto.resp.PageResult;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper;
+import com.zjcxph.imgapi.service.importer.ArchiveImportClaimCheck;
 import com.zjcxph.imgapi.service.ArchiveBoxRecordService;
 import com.zjcxph.imgapi.utils.ArchiveBoxStatus;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
@@ -21,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
@@ -41,6 +45,7 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
     public ArchiveBoxRecord create(ArchiveBoxRecordRequest request) {
         medicalAccess.requireCurrentWrite("record:edit");
         ArchiveBoxRecord record = toEntity(null, request);
+        ArchiveImportClaimCheck.validateManual(mapper, record.getBah(), record.getSjh());
         ensureSjhNotDuplicated(record.getSjh(), null);
         if (mapper.insert(record) != 1 || record.getId() == null) {
             throw new BusinessException("新增装箱记录失败，请刷新后核对");
@@ -74,12 +79,19 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
         // PostgreSQL 的 UPDATE OF 依据 SET 列触发，即使值未改变。
         boolean changed = !Objects.equals(normalizeCode(existing.getBah()), record.getBah())
                 || !Objects.equals(normalizeCode(existing.getSjh()), record.getSjh());
-        if (changed) ensureSjhNotDuplicated(record.getSjh(), id);
+        if (changed) {
+            ArchiveImportClaimCheck.validateManual(mapper, record.getBah(), record.getSjh());
+            ensureSjhNotDuplicated(record.getSjh(), id);
+        }
+        Long owner = changed ? mapper.linkedArchiveId(id) : null;
         int updated = changed ? mapper.update(record) : mapper.updateDetails(record);
         if (updated != 1) {
             throw new BusinessException(409, "装箱记录未更新，请刷新后核对");
         }
-        if (changed) checkArchive(id);
+        if (changed) {
+            if (owner != null) ArchiveImportClaimCheck.requirePreservedOwner(owner, mapper.linkedArchiveId(id));
+            checkArchive(id);
+        }
         ArchiveBoxRecord saved = readSavedRecord(id);
         OperationChanges.box(existing, saved);
         return saved;
@@ -169,6 +181,32 @@ public class ArchiveBoxRecordServiceImpl implements ArchiveBoxRecordService {
                 trimToNull(boxNo),
                 ArchiveBoxStatus.filter(status)
         );
+    }
+
+    @Override
+    public List<ArchiveBoxLookupRow> lookupBatch(ArchiveBoxLookupRequest request) {
+        var shelves = request.items().stream().map(ArchiveBoxLookupRequest.Item::sjh).distinct().toList();
+        var byShelf = mapper.findByShelfCodes(shelves).stream()
+                .collect(Collectors.groupingBy(ArchiveBoxRecord::getSjh));
+        return request.items().stream().map(item -> {
+            var records = byShelf.getOrDefault(item.sjh(), List.of());
+            if (records.size() != 1) {
+                return new ArchiveBoxLookupRow(item.bah(), item.sjh(), null,
+                        records.isEmpty() ? "NOT_FOUND" : "AMBIGUOUS");
+            }
+            var record = records.getFirst();
+            // 双列必须同时匹配原值。不能把其他病案编号或箱号返回给冲突行。
+            if ("MISMATCH".equals(record.getStatus())
+                    || (item.bah() != null && !item.bah().equals(record.getBah()))) {
+                return new ArchiveBoxLookupRow(item.bah(), item.sjh(), null, "MISMATCH");
+            }
+            String status = ArchiveBoxStatus.canonical(record.getStatus());
+            if (status == null || !ArchiveBoxStatus.SUPPORTED_STATUSES.contains(status)
+                    || ("NORMAL".equals(status) && trimToNull(record.getBoxNo()) == null)) {
+                status = "OTHER";
+            }
+            return new ArchiveBoxLookupRow(record.getBah(), record.getSjh(), record.getBoxNo(), status);
+        }).toList();
     }
 
     @Override

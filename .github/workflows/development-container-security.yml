@@ -1,0 +1,43 @@
+name: development-container-security
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install verified container scanner
+        shell: bash
+        run: |
+          set -euo pipefail
+          scan_dir="$(mktemp -d "$RUNNER_TEMP/mrr-trivy.XXXXXX")"
+          curl --fail --location --retry 2 --proto '=https' --tlsv1.2 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz \
+            --output "$scan_dir/trivy.tar.gz"
+          printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 "$scan_dir/trivy.tar.gz" | sha256sum -c
+          tar -xzf "$scan_dir/trivy.tar.gz" -C "$scan_dir" trivy
+          echo "MRR_TRIVY=$scan_dir/trivy" >> "$GITHUB_ENV"
+      - name: Build development images, verify startup and scan running images
+        run: python -m scripts.smoke_dev --trivy "$MRR_TRIVY" --reports "$RUNNER_TEMP/mrr-container-reports"
+      - name: Preserve container scan reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: development-container-security-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mrr-container-reports/*.json
+          if-no-files-found: warn
+          retention-days: 7

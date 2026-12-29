@@ -34,7 +34,9 @@ WITH page AS MATERIALIZED (
             SELECT archive_id FROM app.mr_scan WHERE m.verified_key AND length(m.bah_key)<8
                 AND app.numeric_code_key(bah)=m.bah_key AND uploadflag<>0 AND archive_id IS DISTINCT FROM m.id
             UNION ALL
-            SELECT archive_id FROM app.mr_scan WHERE m.verified_key AND length(m.bah_key)>=8
+            -- Low BAH also claims an implicit shelf. An explicit SJH on another
+            -- source row is a review signal. bool_or tolerates a hit in both arms.
+            SELECT archive_id FROM app.mr_scan WHERE m.verified_key
                 AND app.numeric_code_key(sjh)=m.shelf_key AND uploadflag<>0 AND archive_id IS DISTINCT FROM m.id
         ) s
     ) outside ON true

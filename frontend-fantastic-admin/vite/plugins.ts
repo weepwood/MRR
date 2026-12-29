@@ -19,7 +19,7 @@ import { envParse, parseLoadedEnv } from 'vite-plugin-env-parse'
 import { vitePluginFakeServer } from 'vite-plugin-fake-server'
 import { createSvgIconsPlugin } from 'vite-plugin-svg-icons-ng'
 import VueDevTools from 'vite-plugin-vue-devtools'
-import { browserPolyfillTargets } from './browser-targets'
+import { browserPolyfillTargets } from './browser-targets.ts'
 
 export default function createVitePlugins(mode: string, isBuild = false) {
   const viteEnv = parseLoadedEnv(loadEnv(mode, process.cwd()))

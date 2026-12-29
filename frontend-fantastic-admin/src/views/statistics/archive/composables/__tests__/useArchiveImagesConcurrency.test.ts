@@ -3,11 +3,12 @@ import { effectScope, ref } from 'vue'
 import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchiveImages } from '../useArchiveImages'
 
-const { restore, query, patient, exactPatient, idCard, update, externalQuery } = vi.hoisted(() => ({
+const { restore, query, patient, exactPatient, historyByShelf, idCard, update, externalQuery } = vi.hoisted(() => ({
   restore: vi.fn(),
   query: vi.fn(),
   patient: vi.fn(async () => ({ data: [] })),
   exactPatient: vi.fn(),
+  historyByShelf: vi.fn(),
   idCard: vi.fn(),
   update: vi.fn(),
   externalQuery: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock('@/api/modules/image', () => ({ getImgByCode: query, updateImageType: up
 const access = vi.hoisted(() => ({ edit: true, dismiss: vi.fn(), history: vi.fn(), clear: vi.fn() }))
 vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key !== 'record:edit' || access.edit }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))
-vi.mock('@/api/modules/search', () => ({ getPatientByBah: patient, getPatientByArchive: exactPatient, getArchiveCasesByIdCard: idCard, getArchiveCasesByToken: restore }))
+vi.mock('@/api/modules/search', () => ({ getPatientByBah: patient, getPatientByArchive: exactPatient, getArchiveHistory: historyByShelf, getArchiveCasesByIdCard: idCard, getArchiveCasesByToken: restore }))
 vi.mock('@/features/archive/lookup/useArchiveSearchHistory', () => ({ addArchiveSearchHistory: access.history, clearArchiveSearchHistory: access.clear, captureArchiveSearchHistorySession: vi.fn(() => null) }))
 vi.mock('../useArchiveExportJob', () => ({ useArchiveExportJob: () => ({ job: {}, cancelling: false, downloading: false, discard: vi.fn(), dismiss: access.dismiss }) }))
 
@@ -65,6 +66,7 @@ describe('archive query results', () => {
     externalQuery.mockReset()
     idCard.mockReset()
     exactPatient.mockReset()
+    historyByShelf.mockReset().mockResolvedValue({ data: [] })
     patient.mockReset()
     patient.mockResolvedValue({ data: [] })
   })
@@ -465,6 +467,50 @@ describe('archive query results', () => {
     expect(archive.patientList.value).toEqual([])
     scope.stop()
   })
+  it('自动展示同证件住院，切换前复核成员，已移除的病案不加载', async () => {
+    const scope = effectScope()
+    const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+    const current = { bah: '10000001', sjh: '20000001', archiveId: '42', relationState: 'LINKED' }
+    const older = { bah: '10000002', sjh: '20000002', archiveId: '43', relationState: 'LINKED' }
+    archive.searchSjh.value = current.sjh
+    query.mockResolvedValue({ data: [{ id: 1, ...current }], meta: { linkedArchiveId: '42' } })
+    exactPatient.mockResolvedValueOnce({ data: { archiveId: '42', state: 'LINKED', patient: current } })
+    historyByShelf.mockResolvedValueOnce({ data: [current, older] }).mockResolvedValueOnce({ data: [current] })
+    await archive.loadImages()
+    expect(archive.archiveCases.value).toEqual([current, older])
+    await archive.loadHistorySelection(current.sjh, older.bah, older.sjh)
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(archive.images.value).toEqual([])
+    expect(archive.archiveCases.value).toEqual([])
+    expect(archive.errorMsg.value).toContain('关联已变化')
+    scope.stop()
+  })
+
+  it('上架号冲突、主档不符及迟到的目录都不会覆盖当前住院', async () => {
+    const scope = effectScope()
+    const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+    const current = { bah: '10000001', sjh: '20000001', archiveId: '42', relationState: 'LINKED' }
+    const prior = { ...current, archiveId: '43', sjh: '20000002' }
+    archive.searchSjh.value = current.sjh
+    query.mockResolvedValue({ data: [{ id: 1, ...current }], meta: { linkedArchiveId: '42' } })
+    exactPatient.mockResolvedValue({ data: { archiveId: '42', state: 'LINKED', patient: current } })
+    for (const rows of [[prior, current], [current, current], [{ ...current, archiveId: '12' }, prior]]) {
+      historyByShelf.mockResolvedValueOnce({ data: rows })
+      await archive.loadImages()
+      expect(archive.archiveCases.value).toEqual([])
+      expect(archive.images.value).toHaveLength(1)
+    }
+    let finish!: (result: unknown) => void
+    historyByShelf.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const pending = archive.loadImages()
+    await vi.waitFor(() => expect(historyByShelf).toHaveBeenCalledTimes(4))
+    archive.resetImageLookup()
+    finish({ data: [current, prior] })
+    await pending
+    expect(archive.archiveCases.value).toEqual([])
+    scope.stop()
+  })
+
   it('uses the exact image foreign key for ordinary high BAH and never falls back to BAH', async () => {
     const scope = effectScope()
     const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!

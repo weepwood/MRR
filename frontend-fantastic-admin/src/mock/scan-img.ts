@@ -2,7 +2,7 @@ import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { createMockArchiveHistory } from '../mock-support/archive-history'
-import { ARCHIVE_BAH, archiveImages, findSyntheticArchiveImage, LARGE_ARCHIVE_BAH, lookupMockArchiveImages, materializeArchiveImage, SPECIAL_ARCHIVE_BAH, specialArchivePatient, syntheticArchiveImages, syntheticArchivePatients } from '../mock-support/archive-images'
+import { ARCHIVE_BAH, archiveImages, findSyntheticArchiveImage, historyStays, LARGE_ARCHIVE_BAH, lookupMockArchiveImages, materializeArchiveImage, SPECIAL_ARCHIVE_BAH, specialArchivePatient, syntheticArchiveImages, syntheticArchivePatients } from '../mock-support/archive-images'
 import { pageSvg, specialPageSvg } from '../mock-support/image'
 import { demoRecords } from '../mock-support/records'
 import { demoError, demoOk } from '../mock-support/response'
@@ -67,7 +67,7 @@ export default defineFakeRoute([
       const linked = images.length && !sjh
         ? syntheticArchivePatients.find(item =>
             toMedicalRecordCodeSearchTerm(item.bah) === bah && images.every(image => toMedicalRecordCodeSearchTerm(image.bah) === bah))
-        : undefined
+        : historyStays.find(item => item.sjh === sjh && images.length > 0 && images.every(image => item.bah === image.bah && item.sjh === image.sjh))
       return { ...ok(images), meta: { ...lookupMeta(images.length ? undefined : 'NO_MATCHING_IMAGES'), ...(linked ? { linkedArchiveId: String(linked.id), lookupStrategy: 'ARCHIVE_ID_EXACT' } : {}) } }
     },
   },
@@ -119,6 +119,10 @@ export default defineFakeRoute([
     url: '/api/v1/search/archive-patient/:archiveId',
     response: ({ params, query }) => {
       const archiveId = String(params.archiveId)
+      const stay = historyStays.find(item => String(item.id) === archiveId)
+      if (stay && query?.bah === stay.bah && query?.sjh === stay.sjh) {
+        return ok({ archiveId, state: 'LINKED', patient: { bah: stay.bah, sjh: stay.sjh, name: stay.name, department: stay.department, admissionTime: stay.admissionTime } })
+      }
       const fixture = syntheticArchivePatients.find(item => String(item.id) === archiveId)
       if (!fixture) { return ok({ archiveId, state: 'REVIEW_REQUIRED', patient: null }) }
       if (toMedicalRecordCodeSearchTerm(query?.bah) !== toMedicalRecordCodeSearchTerm(fixture.bah) || String(query?.sjh || '')) {

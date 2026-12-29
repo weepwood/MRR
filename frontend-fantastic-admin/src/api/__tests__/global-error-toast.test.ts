@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../index'
 
 const { user, elMessageError } = vi.hoisted(() => ({
-  user: { isLogin: true, isSessionVerified: true, token: 'synthetic-a', requestLogout: vi.fn() },
+  user: { isLogin: true, isSessionVerified: true, token: 'synthetic-a', sharedSessionIsCurrent: () => true, requestLogout: vi.fn() },
   elMessageError: vi.fn(),
 }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))

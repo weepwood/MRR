@@ -22,7 +22,8 @@ public record ExternalArchiveIntegrationStatusResponse(
             boolean enabled,
             boolean secretConfigured,
             List<String> allowedIps,
-            boolean requestIpAllowed
+            boolean requestIpAllowed,
+            boolean historyEnabled
     ) {
     }
 }

@@ -1,6 +1,7 @@
 import type { PaginatedResult } from '../types'
 import { demoWorkbookBlob, isDemoFileMode } from '../demo-file'
 import api, { getRequest, postRequest, putRequest } from '../index'
+import { sessionOrigin } from '../session-origin'
 
 export interface PatientRecord {
   editVersion?: string
@@ -86,7 +87,7 @@ export interface PatientMultiRecordGroup {
 
 /** POST /api/v1/patients/query — 关键词仅进入请求体 */
 export function getPatients(params: { page: number, size: number, keyword?: string }, signal?: AbortSignal) {
-  return postRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/query', params, { signal })
+  return postRequest<PaginatedResult<PatientRecord>>('/api/v1/patients/query', params, { ...sessionOrigin(), signal })
 }
 
 /** PUT /api/v1/patients/{id} — 更新患者信息 */

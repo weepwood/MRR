@@ -152,7 +152,7 @@ test('科室配色服务器保存失败只标记本地保存，可显式重试',
 
 test('装箱编辑共用双列排版，窄屏保持单列和完整备注', async ({ page }) => {
   await page.goto('/archive-boxes')
-  await page.getByRole('button', { name: '新增装箱记录' }).click()
+  await page.getByRole('button', { name: '新增', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '新增装箱记录' })
   const form = dialog.locator('.mrr-edit-form')
   await expect.poll(() => form.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2)

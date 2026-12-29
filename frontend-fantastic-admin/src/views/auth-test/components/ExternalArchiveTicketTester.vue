@@ -4,7 +4,7 @@ import type { AuthTestResult } from '@/api/modules/auth-test'
 import type { ExternalArchiveIntegrationStatus } from '@/utils/external-archive-test-guide'
 import { ElMessage } from 'element-plus'
 import { Copy as CopyDocument, WandSparkles as MagicStick, Send as Promotion, RefreshCw as Refresh, Settings as Setting } from 'lucide-vue-next'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { executeAuthTestRequest } from '@/api/modules/auth-test'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
@@ -75,6 +75,7 @@ const form = reactive({
   bahsText: '',
   sjhsText: '',
   archivesText: '',
+  history: false,
   allowDownload: false,
   manualSignature: false,
 })
@@ -259,6 +260,13 @@ function buildPayload(): JsonRecord {
     throw new Error('externalUserId 不能为空')
   }
 
+  if (form.history) {
+    const sjh = form.sjh.trim()
+    if (!/^\d{1,8}$/.test(sjh) || /^0+$/.test(sjh)) {
+      throw new Error('历史病案调阅需要一个有效的上架号')
+    }
+    return { externalUserId: payload.externalUserId, scope: 'HISTORY', sjh, allowDownload: false }
+  }
   const optionalFields: Array<[string, string]> = [
     ['bah', form.bah],
     ['sjh', form.sjh],
@@ -293,6 +301,14 @@ function resetSignature() {
   signature.value = ''
   failureAdvice.value = ''
 }
+
+watch(() => [form.history, form.sjh, form.externalUserId] as const, ([history], [previous]) => {
+  if (!history && !previous) { return }
+  if (history) { form.allowDownload = false }
+  rawBody.value = ''
+  launchUrl.value = ''
+  resetSignature()
+}, { flush: 'sync' })
 
 function syncRawBody(showMessage = true) {
   try {
@@ -554,6 +570,11 @@ onMounted(() => {
             <MrrStatusTag :tone="row.secretConfigured ? 'success' : 'danger'" :label="row.secretConfigured ? '已配置' : '未配置'" />
           </template>
         </el-table-column>
+        <el-table-column label="历史病案" width="110" class-name="mrr-table-status-column">
+          <template #default="{ row }">
+            <MrrStatusTag :tone="row.historyEnabled ? 'success' : 'info'" :label="row.historyEnabled ? '已开启' : '关闭'" />
+          </template>
+        </el-table-column>
         <el-table-column label="当前 IP" width="110" class-name="mrr-table-status-column">
           <template #default="{ row }">
             <MrrStatusTag :tone="row.requestIpAllowed ? 'success' : 'danger'" :label="row.requestIpAllowed ? '允许' : '拒绝'" />
@@ -642,9 +663,10 @@ onMounted(() => {
       </div>
     </MrrSectionCard>
 
-    <MrrSectionCard title="第三步：填写票据授权范围" description="仅支持明确病案编号；身份证候选授权暂停，精确病案使用 archives">
+    <MrrSectionCard title="第三步：填写票据授权范围" :description="form.history ? '历史调阅需客户端授权，仅关联身份证号完全一致的病案' : '精确病案使用 archives'">
       <template #actions>
-        <el-switch v-model="form.allowDownload" aria-label="允许下载" active-text="允许下载" inactive-text="只读" />
+        <el-switch v-model="form.history" aria-label="关联历史病案" active-text="关联历史病案" />
+        <el-switch v-model="form.allowDownload" :disabled="form.history" aria-label="允许下载" active-text="允许下载" inactive-text="只读" />
       </template>
 
       <el-form label-position="top">
@@ -652,20 +674,20 @@ onMounted(() => {
           <el-form-item label="外部用户 ID">
             <el-input v-model="form.externalUserId" placeholder="例如 HIS-U10086" />
           </el-form-item>
-          <el-form-item label="单个病案号">
+          <el-form-item v-if="!form.history" label="单个病案号">
             <el-input v-model="form.bah" placeholder="可选" />
           </el-form-item>
           <el-form-item label="单个上架号">
-            <el-input v-model="form.sjh" placeholder="可选" />
+            <el-input v-model="form.sjh" :placeholder="form.history ? '请输入上架号' : '可选'" />
           </el-form-item>
-          <el-form-item label="多个病案号">
+          <el-form-item v-if="!form.history" label="多个病案号">
             <el-input v-model="form.bahsText" type="textarea" :rows="4" placeholder="每行一个，或逗号分隔" />
           </el-form-item>
-          <el-form-item label="多个上架号">
+          <el-form-item v-if="!form.history" label="多个上架号">
             <el-input v-model="form.sjhsText" type="textarea" :rows="4" placeholder="每行一个，或逗号分隔" />
           </el-form-item>
         </div>
-        <el-form-item label="精确病案号与上架号组合">
+        <el-form-item v-if="!form.history" label="精确病案号与上架号组合">
           <el-input v-model="form.archivesText" type="textarea" :rows="4" placeholder="每行一个，例如：10000001:20000001" />
         </el-form-item>
         <el-button @click="syncRawBody()">

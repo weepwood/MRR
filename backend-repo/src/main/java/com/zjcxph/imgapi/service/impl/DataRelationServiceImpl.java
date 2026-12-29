@@ -244,7 +244,8 @@ public class DataRelationServiceImpl implements DataRelationService {
                 state = linked == null ? "UNLINKED_CANDIDATE" : "MATCH";
             }
             if (!"MATCH".equals(state)) {
-                sample.keySet().removeAll(List.of("patientName", "patientId", "department", "dischargeDate", "remark", "filename"));
+                sample.keySet().removeAll(List.of("patientName", "patientId", "department", "dischargeDate",
+                        "remark", "filename", "boxNo", "expectedBoxNo"));
             }
             sample.put("identityState", state);
             samples.add(sample);

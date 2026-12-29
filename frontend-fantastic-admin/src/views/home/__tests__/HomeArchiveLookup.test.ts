@@ -134,6 +134,8 @@ describe('home archive lookup', () => {
     resolve({ data: { token: 'old', cases: [{ bah: '00000001' }] } })
     await flushPromises()
     expect(input.element.value).toBe('')
+    expect(input.element.disabled).toBe(true)
+    expect(input.attributes('placeholder')).toContain('无权限')
     await input.setValue('000000000000000')
     await input.trigger('keyup.enter')
     expect(search.getArchiveCasesByIdCard).toHaveBeenCalledTimes(1)

@@ -36,7 +36,9 @@ def is_presentation_path(path: str) -> bool:
         or path.startswith(PRESENTATION_PREFIXES)
     )
 DEVELOPMENT_INPUTS = {
-    'docker-compose.yml', '.dockerignore', 'backend-repo/Dockerfile', 'frontend-fantastic-admin/Dockerfile',
+    'docker-compose.yml', 'docker-compose.backend-dev.yml', '.dockerignore', 'backend-repo/Dockerfile',
+    'backend-repo/Dockerfile.dev', 'backend-repo/Dockerfile.postgres', 'frontend-fantastic-admin/Dockerfile',
+    'scripts/tests/test_container_security.py', '.github/workflows/development-container-security.yml',
     'backend-repo/pom.xml', 'backend-repo/mvnw', 'backend-repo/mvnw.cmd',
     'frontend-fantastic-admin/package.json', 'frontend-fantastic-admin/pnpm-lock.yaml',
     'frontend-fantastic-admin/pnpm-workspace.yaml', 'frontend-fantastic-admin/.node-version',
@@ -74,7 +76,7 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
               'frontend-fantastic-admin/pnpm-workspace.yaml', 'frontend-fantastic-admin/.node-version',
               'vitepress-doc/package.json', 'vitepress-doc/package-lock.json',
               'backend-repo/pom.xml', 'backend-repo/mvnw', 'backend-repo/mvnw.cmd',
-              'backend-repo/Dockerfile', 'backend-repo/Dockerfile.dev',
+              'backend-repo/Dockerfile', 'backend-repo/Dockerfile.dev', 'backend-repo/Dockerfile.postgres',
               'frontend-fantastic-admin/Dockerfile', 'docker-compose.yml', 'docker-compose.backend-dev.yml',
               '.github/workflows/dependency-security.yml', '.github/workflows/quality-gate.yml',
               '.github/actions/setup-maven/action.yml', 'scripts/tests/test_maven_ci_cache.py',

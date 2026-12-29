@@ -9,8 +9,10 @@ const { load, user } = vi.hoisted(() => ({
   load: vi.fn(),
   user: { account: 'sample', sessionEpoch: 1, profile: {} },
 }))
+vi.mock('@/api/modules/external-archive', () => ({ externalArchiveSession: { value: { externalUserId: 'HIS-operator' } } }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 vi.mock('./system-settings', () => ({
+  createDefaultSystemSettings: () => ({ archiveWatermarkEnabled: true, archiveWatermarkOpacity: 14 }),
   loadEffectiveSystemSettings: load,
   SYSTEM_SETTINGS_UPDATED_EVENT: 'mock-settings-change',
   SYSTEM_SETTINGS_STORAGE_KEY: 'mock-settings',
@@ -63,16 +65,20 @@ it('只合并已显示水印的内部翻页，同步新会话与病案，离开�
     go('4', '2')
     setArchiveAccessMode('external-ticket')
     go('5', '2')
-    expect(load).toHaveBeenCalledTimes(6)
+    currentRoute.value.query.userid = 'untrusted-route-value'
+    expect(load).toHaveBeenCalledTimes(5)
+    window.dispatchEvent(new CustomEvent(SYSTEM_SETTINGS_UPDATED_EVENT, { detail: { ...settings, archiveWatermarkEnabled: false } }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mark()?.style.backgroundImage).toContain('HIS-operator.png')
     setArchiveAccessMode('internal')
     go('5', '2', '/archive/embed')
-    expect(load).toHaveBeenCalledTimes(7)
+    expect(load).toHaveBeenCalledTimes(6)
     go('6', '2', '/archive/embed')
-    expect(load).toHaveBeenCalledTimes(8)
+    expect(load).toHaveBeenCalledTimes(7)
     go('', '', '/home')
     await vi.advanceTimersByTimeAsync(61000)
     expect(mark()).toBeNull()
-    expect(load).toHaveBeenCalledTimes(8)
+    expect(load).toHaveBeenCalledTimes(7)
   }
   finally {
     go('', '', '/home')

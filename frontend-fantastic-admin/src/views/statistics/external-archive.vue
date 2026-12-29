@@ -10,16 +10,12 @@ import {
   setExternalArchiveSession,
 } from '@/api/modules/external-archive'
 import { beginArchiveEntry, firstQueryValue } from '@/utils/archive-access-mode'
+import { chooseArchiveCase } from '@/utils/archive-case-selection'
 
 const DEFAULT_REQUEST_TIMEOUT = 60_000
 const EXTENDED_REQUEST_TIMEOUT = 180_000
 const RECOVERABLE_ERROR_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'])
 const RECOVERABLE_HTTP_STATUS = new Set([408, 425, 429, 502, 503, 504])
-
-interface InitializeOptions {
-  timeout?: number
-  preferExistingContext?: boolean
-}
 
 interface ExternalArchiveError {
   code?: string
@@ -57,52 +53,32 @@ function isRecoverableError(error: unknown): boolean {
   return /timeout|timed out|network error/i.test(candidate.message || '')
 }
 
-async function requestExternalSession(ticket: string, options: Required<InitializeOptions>, signal: AbortSignal) {
-  const requestOptions = { timeout: options.timeout, signal }
-  if (!ticket) {
-    return getExternalArchiveContext(requestOptions)
-  }
-
-  if (options.preferExistingContext) {
-    try {
-      return await getExternalArchiveContext(requestOptions)
-    }
-    catch (error: unknown) {
-      if (signal.aborted || isRecoverableError(error)) {
-        throw error
-      }
-    }
-  }
-
-  return exchangeExternalArchiveTicket(ticket, requestOptions)
-}
-
-async function initialize(options: InitializeOptions = {}) {
+async function initialize(timeout = DEFAULT_REQUEST_TIMEOUT) {
   pending = beginArchiveEntry()
   const { signal } = pending
-  const resolvedOptions: Required<InitializeOptions> = {
-    timeout: options.timeout ?? DEFAULT_REQUEST_TIMEOUT,
-    preferExistingContext: options.preferExistingContext ?? false,
-  }
+  const ticket = firstQueryValue(route.query.ticket)
+  const requestOptions = { timeout, signal }
 
   loading.value = true
   errorMessage.value = ''
   recoverableError.value = false
   clearExternalArchiveSession()
   try {
-    const ticket = firstQueryValue(route.query.ticket)
-    const response = await requestExternalSession(ticket, resolvedOptions, signal)
+    // 旧 Cookie 可能对应另一位患者，票据超时只允许重试原票据。
+    const response = ticket
+      ? await exchangeExternalArchiveTicket(ticket, requestOptions)
+      : await getExternalArchiveContext(requestOptions)
     if (signal.aborted) { return }
     const nextSession = response.data
-    if (!nextSession?.cases?.length) {
+    if (!nextSession?.cases?.length || !Number.isFinite(nextSession.expiresIn) || nextSession.expiresIn <= 0) {
       throw new Error('外部系统未授权任何可访问的影像病案')
     }
+    const selected = chooseArchiveCase(nextSession.cases, firstQueryValue(route.query.bah), firstQueryValue(route.query.sjh), true)
+    if (!selected) {
+      errorMessage.value = '未能确认指定的住院记录，请从外部系统重新发起访问'
+      return
+    }
     setExternalArchiveSession(nextSession)
-
-    const currentBah = firstQueryValue(route.query.bah)
-    const currentSjh = firstQueryValue(route.query.sjh)
-    const selected = nextSession.cases.find(item => item.bah === currentBah && (item.sjh || '') === currentSjh)
-      || nextSession.cases[0]
 
     await router.replace({
       path: '/archive',
@@ -122,7 +98,9 @@ async function initialize(options: InitializeOptions = {}) {
       return
     }
 
-    errorMessage.value = (error as ExternalArchiveError)?.message || '外部影像访问链接无效或已过期'
+    errorMessage.value = ticket
+      ? '影像访问未获授权，请从外部系统重新发起访问'
+      : (error as ExternalArchiveError)?.message || '外部影像访问链接无效或已过期'
   }
   finally {
     if (!signal.aborted) { loading.value = false }
@@ -130,17 +108,11 @@ async function initialize(options: InitializeOptions = {}) {
 }
 
 function continueWaiting() {
-  void initialize({
-    timeout: EXTENDED_REQUEST_TIMEOUT,
-    preferExistingContext: true,
-  })
+  void initialize(EXTENDED_REQUEST_TIMEOUT)
 }
 
 function retry() {
-  void initialize({
-    timeout: DEFAULT_REQUEST_TIMEOUT,
-    preferExistingContext: true,
-  })
+  void initialize(DEFAULT_REQUEST_TIMEOUT)
 }
 
 function goBack() {

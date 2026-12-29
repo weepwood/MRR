@@ -272,18 +272,26 @@ public class DataRelationRepository {
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
-    // Low BAH may also be stored without a shelf number. A high BAH alone cannot identify a stay.
-    private static boolean implicitShelfAllowed(String bah, String sjh) {
+    // Only the diagnostic workbench can list these unlinked candidates. Never infer a link
+    // from a matching number. At high BAH the same code can span multiple encounters.
+    private static String implicitBah(String bah, String sjh) {
         var identity = EncounterReadIdentity.read(bah, sjh);
-        return identity != null && !identity.high();
+        return identity != null && !identity.high() ? identity.bahKey() : null;
     }
 
+    private static final String CANDIDATE_INPUT = """
+            WITH input AS (
+                SELECT CAST(? AS text) AS implicit_bah, app.numeric_code_key(CAST(? AS text)) AS explicit_sjh
+            )
+            """;
+
+    private static final String CANDIDATE_CODES = """
+            (app.numeric_code_key(s.sjh) = COALESCE(i.explicit_sjh,i.implicit_bah)
+              OR app.numeric_code_key(s.bah) = i.implicit_bah)
+            """;
+
     public List<Map<String, Object>> relatedStatistics(long archiveId, String bah, String sjh) {
-        return jdbcTemplate.queryForList("""
-                WITH input AS (
-                    SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS bah,
-                           NULLIF(BTRIM(CAST(? AS text)), '') AS sjh
-                )
+        return jdbcTemplate.queryForList(CANDIDATE_INPUT + """
                 SELECT s.id, s.archive_id AS "archiveId", s.bah, s.sjh, s.cid, s.openerno,
                        s.date, s.type, s.pages, s.patientname AS "patientName",
                        s.inpatientdepartment AS "department", s.patientid AS "patientId",
@@ -292,17 +300,10 @@ public class DataRelationRepository {
                 FROM app.mr_statistics s
                 CROSS JOIN input i
                 WHERE s.archive_id = ?
-                   OR (
-                        s.archive_id IS NULL
-                        AND (
-                            (i.sjh IS NOT NULL AND app.numeric_code_key(s.sjh) = app.numeric_code_key(i.sjh))
-                            OR ((i.sjh IS NULL OR (? AND NULLIF(BTRIM(s.sjh), '') IS NULL)) AND i.bah IS NOT NULL
-                                AND app.numeric_code_key(s.bah) = app.numeric_code_key(i.bah))
-                        )
-                   )
+                   OR (s.archive_id IS NULL AND %s)
                 ORDER BY CASE WHEN s.archive_id = ? THEN 0 ELSE 1 END, s.id DESC
                 LIMIT ?
-                """, bah, sjh, archiveId, archiveId, implicitShelfAllowed(bah, sjh), archiveId, DETAIL_SAMPLE_LIMIT + 1);
+                """.formatted(CANDIDATE_CODES), implicitBah(bah, sjh), sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     /** One statement snapshot; linked rows have their own bound and cannot be displaced by samples. */
@@ -340,30 +341,19 @@ public class DataRelationRepository {
     }
 
     public List<Map<String, Object>> relatedBoxes(long archiveId, String bah, String sjh) {
-        return jdbcTemplate.queryForList("""
-                WITH input AS (
-                    SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS bah,
-                           NULLIF(BTRIM(CAST(? AS text)), '') AS sjh
-                )
-                SELECT b.id, b.archive_id AS "archiveId", b.bah, b.sjh, b.box_no AS "boxNo",
-                       b.expected_box_no AS "expectedBoxNo", b.status, b.remark,
-                       b.created_at AS "createdAt", b.updated_at AS "updatedAt",
-                       CASE WHEN b.archive_id = ? THEN 'ARCHIVE_ID' ELSE 'LEGACY_CODE' END AS "relationMode"
-                FROM app.mr_archive_box_record b
+        return jdbcTemplate.queryForList(CANDIDATE_INPUT + """
+                SELECT s.id, s.archive_id AS "archiveId", s.bah, s.sjh, s.box_no AS "boxNo",
+                       s.expected_box_no AS "expectedBoxNo", s.status, s.remark,
+                       s.created_at AS "createdAt", s.updated_at AS "updatedAt",
+                       CASE WHEN s.archive_id = ? THEN 'ARCHIVE_ID' ELSE 'LEGACY_CODE' END AS "relationMode"
+                FROM app.mr_archive_box_record s
                 CROSS JOIN input i
-                WHERE b.archive_id = ?
-                   OR (
-                        b.archive_id IS NULL
-                        AND (
-                            (i.sjh IS NOT NULL AND app.numeric_code_key(b.sjh) = app.numeric_code_key(i.sjh))
-                            OR ((i.sjh IS NULL OR (? AND NULLIF(BTRIM(b.sjh), '') IS NULL)) AND i.bah IS NOT NULL
-                                AND app.numeric_code_key(b.bah) = app.numeric_code_key(i.bah))
-                        )
-                   )
-                ORDER BY CASE WHEN b.archive_id = ? THEN 0 ELSE 1 END,
-                         b.updated_at DESC, b.id DESC
+                WHERE s.archive_id = ?
+                   OR (s.archive_id IS NULL AND %s)
+                ORDER BY CASE WHEN s.archive_id = ? THEN 0 ELSE 1 END,
+                         s.updated_at DESC, s.id DESC
                 LIMIT ?
-                """, bah, sjh, archiveId, archiveId, implicitShelfAllowed(bah, sjh), archiveId, DETAIL_SAMPLE_LIMIT + 1);
+                """.formatted(CANDIDATE_CODES), implicitBah(bah, sjh), sjh, archiveId, archiveId, archiveId, DETAIL_SAMPLE_LIMIT + 1);
     }
 
     public Map<String, Object> scanSummary(long archiveId, String bah, String sjh) {
@@ -383,27 +373,20 @@ public class DataRelationRepository {
                 """, archiveId);
 
         // Without a lookup key there cannot be a candidate. Avoid reading the recent ID window.
-        if (bah == null && sjh == null) {
+        String lowBah = implicitBah(bah, sjh);
+        if (lowBah == null && (sjh == null || sjh.isBlank())) {
             summary.put("unlinked_candidate_count", 0L);
             return summary;
         }
-        Long unlinkedCandidates = jdbcTemplate.queryForObject("""
-                WITH input AS (
-                    SELECT NULLIF(BTRIM(CAST(? AS text)), '') AS bah,
-                           NULLIF(BTRIM(CAST(? AS text)), '') AS sjh
-                )
+        Long unlinkedCandidates = jdbcTemplate.queryForObject(CANDIDATE_INPUT + """
                 SELECT COUNT(*)
                 FROM app.mr_scan s
                 CROSS JOIN input i
-                WHERE s.id > GREATEST((SELECT COALESCE(MAX(id),0) FROM app.mr_scan)-1000000,0)
+                WHERE s.id > GREATEST((SELECT COALESCE(MAX(id),0)::bigint FROM app.mr_scan)-1000000,0)
                   AND s.archive_id IS NULL
                   AND s.uploadflag <> 0
-                  AND (
-                        (i.sjh IS NOT NULL AND BTRIM(COALESCE(s.sjh, '')) = i.sjh)
-                        OR ((i.sjh IS NULL OR (? AND NULLIF(BTRIM(s.sjh), '') IS NULL)) AND i.bah IS NOT NULL
-                            AND BTRIM(COALESCE(s.bah, '')) = i.bah)
-                  )
-                """, Long.class, bah, sjh, implicitShelfAllowed(bah, sjh));
+                  AND %s
+                """.formatted(CANDIDATE_CODES), Long.class, lowBah, sjh);
         summary.put("unlinked_candidate_count", unlinkedCandidates == null ? 0L : unlinkedCandidates);
         return summary;
     }

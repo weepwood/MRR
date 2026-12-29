@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import type { ToolbarItemId } from '../utils/toolbar-registry'
 import { BookOpen, Check, ChevronDown, ChevronUp, GripVertical, Images, Layers, List, Printer } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { archiveAccessMode } from '@/utils/archive-access-mode'
+import { canUseReaderTool } from '../utils/reader-access'
 import { normalizeToolbarItems, reorderToolbarItems, TOOLBAR_ITEMS, TOOLBAR_PRESETS } from '../utils/toolbar-registry'
 
 const props = defineProps<{ items: ToolbarItemId[], hideHeading?: boolean, hideFooter?: boolean }>()
 const emit = defineEmits<{ apply: [items: ToolbarItemId[]], cancel: [] }>()
-const draft = ref<ToolbarItemId[]>([...props.items])
+const tools = computed(() => TOOLBAR_ITEMS.filter(item => canUseReaderTool(item.id)))
+const draft = ref<ToolbarItemId[]>(props.items.filter(canUseReaderTool))
 const dragged = ref<ToolbarItemId | null>(null)
 const dropTarget = ref<ToolbarItemId | null>(null)
 const presetIcons = [Printer, BookOpen, List, Images, Layers] as const
+const presets = computed(() => TOOLBAR_PRESETS
+  .map((preset, index) => ({ ...preset, icon: presetIcons[index], items: preset.items.filter(canUseReaderTool) }))
+  .filter(preset => archiveAccessMode.value === 'internal' || preset.external))
 function leaveDropTarget(event: DragEvent) {
   if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) { return }
   dropTarget.value = null
@@ -29,7 +35,7 @@ function dropItem(id: ToolbarItemId) {
   if (dragged.value) { draft.value = reorderToolbarItems(draft.value, draft.value.indexOf(dragged.value), draft.value.indexOf(id)) }
   finishDrag()
 }
-function applyCustomize() { emit('apply', normalizeToolbarItems(draft.value)) }
+function applyCustomize() { emit('apply', normalizeToolbarItems(draft.value).filter(canUseReaderTool)) }
 defineExpose({ applyCustomize })
 </script>
 
@@ -45,8 +51,8 @@ defineExpose({ applyCustomize })
           布局预设
         </h3>
         <div class="reader-preset-list">
-          <button v-for="(preset, index) in TOOLBAR_PRESETS" :key="preset.name" type="button" :aria-pressed="draft.join(',') === preset.items.join(',')" @click="draft = [...preset.items]">
-            <component :is="presetIcons[index]" :size="16" class="reader-preset-icon" aria-hidden="true" />
+          <button v-for="preset in presets" :key="preset.name" type="button" :aria-pressed="draft.join(',') === preset.items.join(',')" @click="draft = [...preset.items]">
+            <component :is="preset.icon" :size="16" class="reader-preset-icon" aria-hidden="true" />
             <span>{{ preset.name }}</span>
             <Check :size="15" class="reader-preset-check" aria-hidden="true" />
           </button>
@@ -78,17 +84,17 @@ defineExpose({ applyCustomize })
       </section>
       <section class="reader-custom-section" aria-label="更多菜单">
         <h3 class="reader-custom-heading">
-          更多菜单 <span>{{ TOOLBAR_ITEMS.length - draft.length }} 项</span>
+          更多菜单 <span>{{ tools.length - draft.length }} 项</span>
         </h3>
         <div class="reader-custom-list">
-          <div v-for="item in TOOLBAR_ITEMS.filter(item => !draft.includes(item.id))" :key="item.id" class="reader-custom-row reader-custom-unpinned">
+          <div v-for="item in tools.filter(item => !draft.includes(item.id))" :key="item.id" class="reader-custom-row reader-custom-unpinned">
             <span class="reader-custom-grip-spacer" aria-hidden="true" />
             <el-checkbox :model-value="false" @change="toggleItem(item.id, true)">
               {{ item.label }}
             </el-checkbox>
             <span class="reader-custom-order-spacer" aria-hidden="true" />
           </div>
-          <div v-if="draft.length === TOOLBAR_ITEMS.length" class="reader-custom-empty">
+          <div v-if="draft.length === tools.length" class="reader-custom-empty">
             全部工具已加入常驻栏
           </div>
         </div>

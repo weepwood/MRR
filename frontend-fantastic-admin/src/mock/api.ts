@@ -1,3 +1,4 @@
+import type { StatisticsBatchItem, StatisticsFilters } from '../api/modules/statistics'
 import type { MockScanRecord } from '../mock-support/records'
 import type { MockUser } from '../mock-support/users'
 import JSZip from 'jszip'
@@ -296,6 +297,44 @@ function statisticsRows() {
 
 function filteredStatistics(query: Record<string, QueryValue>) {
   return filterDemoStatistics(demoRecords, Object.fromEntries(Object.entries(query).map(([key, value]) => [key, firstQuery(value)])))
+}
+
+function batchStatistics(body: StatisticsFilters) {
+  const batch = body?.batch
+  if (!Array.isArray(batch) || !batch.length || batch.length > 200) { return }
+  const valid = (item: StatisticsBatchItem) => item && (item.sjh || item.bah)
+    && ['sjh', 'bah'].every((key) => {
+      const field = key as keyof StatisticsBatchItem
+      const code = item[field]
+      return batch[0][field] === undefined ? code === undefined : typeof code === 'string' && /^[^\s\p{Cc},，]{1,64}$/u.test(code)
+    })
+  if (!batch.every(valid)) { return }
+  return filterDemoStatistics(demoRecords, { ...body }).filter(row => batch.some(item =>
+    (!item.bah || row.bah === item.bah) && (!item.sjh || row.sjh === item.sjh)))
+}
+
+function statisticsPage(filtered: ReturnType<typeof statisticsRows>, query: Record<string, QueryValue>) {
+  const sortBy = firstQuery(query.sortBy) || 'date'
+  const direction = firstQuery(query.sortOrder) === 'asc' ? 1 : -1
+  filtered.sort((a, b) => {
+    const left = String(a[sortBy as keyof typeof a] ?? '')
+    const right = String(b[sortBy as keyof typeof b] ?? '')
+    const difference = sortBy === 'pages' ? a.pages - b.pages : left.localeCompare(right)
+    return direction * difference || a.bah.localeCompare(b.bah) || a.id - b.id
+  })
+  return ok(paginate(filtered, query.page, query.size))
+}
+
+const statisticsCsvHeaders = {
+  'content-type': 'text/csv; charset=utf-8',
+  'content-disposition': 'attachment; filename="mock-statistics.csv"',
+}
+
+function statisticsCsv(rows: ReturnType<typeof statisticsRows>) {
+  return createCsvText(
+    ['病案号', '病人姓名', '病人ID', '住院科室', '出院日期', '设备', '负责人', '归档日期', '类型', '页数', '上架号'],
+    rows.map(row => [row.bah, row.patientName, row.patientId, row.inpatientDepartment, row.dischargeDate, row.cid, row.openerNo, row.date, row.type, row.pages, row.sjh]),
+  )
 }
 
 function statisticsSummary() {
@@ -727,17 +766,14 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/statistics',
-    response: ({ query }) => {
-      const filtered = filteredStatistics(query)
-      const sortBy = firstQuery(query.sortBy) || 'date'
-      const sortOrder = firstQuery(query.sortOrder) || 'desc'
-      filtered.sort((a, b) => {
-        if (sortBy === 'pages') { return sortOrder === 'asc' ? a.pages - b.pages : b.pages - a.pages }
-        const left = String(a[sortBy as keyof typeof a] ?? '')
-        const right = String(b[sortBy as keyof typeof b] ?? '')
-        return sortOrder === 'asc' ? left.localeCompare(right) : right.localeCompare(left)
-      })
-      return ok(paginate(filtered, query.page, query.size))
+    response: ({ query }) => statisticsPage(filteredStatistics(query), query),
+  },
+  {
+    url: '/api/v1/statistics/batch-query',
+    method: 'POST',
+    response: ({ body }) => {
+      const rows = batchStatistics(body)
+      return rows ? statisticsPage(rows, body) : demoError(400, '批量查询编号无效')
     },
   },
   {
@@ -813,15 +849,16 @@ export default defineFakeRoute([
   },
   {
     url: '/api/v1/statistics/export/csv',
-    headers: {
-      'content-type': 'text/csv; charset=utf-8',
-      'content-disposition': 'attachment; filename="mock-statistics.csv"',
-    },
-    response: ({ query }) => {
-      return createCsvText(
-        ['病案号', '病人姓名', '病人ID', '住院科室', '出院日期', '设备', '负责人', '归档日期', '类型', '页数', '上架号'],
-        filteredStatistics(query).map(row => [row.bah, row.patientName, row.patientId, row.inpatientDepartment, row.dischargeDate, row.cid, row.openerNo, row.date, row.type, row.pages, row.sjh]),
-      )
+    headers: statisticsCsvHeaders,
+    response: ({ query }) => statisticsCsv(filteredStatistics(query)),
+  },
+  {
+    url: '/api/v1/statistics/batch-query/export/csv',
+    method: 'POST',
+    headers: statisticsCsvHeaders,
+    response: ({ body }) => {
+      const rows = batchStatistics(body)
+      return rows ? statisticsCsv(rows) : demoError(400, '批量查询编号无效')
     },
   },
   {

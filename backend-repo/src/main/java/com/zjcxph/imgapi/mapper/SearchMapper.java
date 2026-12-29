@@ -15,6 +15,15 @@ public interface SearchMapper {
     String PATIENT_EDIT_COLUMNS = PATIENT_SELECT_COLUMNS
             + ", encode(sha256(convert_to(jsonb_build_array(" + PATIENT_SELECT_COLUMNS
             + ", xmin::text)::text, 'UTF8')), 'hex') AS editVersion";
+    // Both the patient card and history use the same stay. Never infer a missing time or replace a full timestamp.
+    String ADMISSION_TIME_COLUMN = """
+            CASE
+                WHEN p.ruyuan IS NOT NULL
+                    AND btrim(p.admissiontime) ~ '^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?$'
+                THEN to_char(p.ruyuan, 'YYYY-MM-DD') || ' ' || btrim(p.admissiontime)
+                ELSE COALESCE(NULLIF(btrim(p.admissiontime), ''), to_char(p.ruyuan, 'YYYY-MM-DD'))
+            END AS "admissionTime"
+            """;
     String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
     String SCAN_BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
 
@@ -47,7 +56,8 @@ public interface SearchMapper {
                    a.candidate_count_lower_bound AS "candidateCountLowerBound", a.rule_version AS "ruleVersion",
                    p.id AS "patientId", p.archive_id AS "patientArchiveId",
                    p.bah AS "patientBah", p.sjh AS "patientSjh",
-                   p.name, p.department, p.admissiontime AS "admissionTime"
+                   p.name, p.department,
+            """ + ADMISSION_TIME_COLUMN + """
             FROM identity a LEFT JOIN app.mr_patient p
                 ON p.archive_id=a.id AND a.resolved_id=a.id
                    AND a.resolution_state='UNIQUE_MATCH'

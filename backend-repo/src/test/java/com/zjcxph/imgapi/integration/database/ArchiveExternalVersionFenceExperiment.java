@@ -71,7 +71,8 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             """);
         var settings=new ImageProperties();settings.setBasePath(root.toString());
         images=new ImageContentServiceImpl(contentMapper,new LocalImageStorage(settings));
-        external=new ExternalArchiveAccessService(new IntegrationProperties(),mock(ScanService.class),externalMapper,json);
+        external=new ExternalArchiveAccessService(new IntegrationProperties(),mock(ScanService.class),externalMapper,json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         ReflectionTestUtils.setField(external,"strictIntent",true);
         var req=new MockHttpServletRequest();
         req.setAttribute("requestId","synthetic-fence-"+UUID.randomUUID());

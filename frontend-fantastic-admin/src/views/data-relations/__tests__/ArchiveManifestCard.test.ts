@@ -19,7 +19,7 @@ const confirm = vi.hoisted(() => vi.fn())
 vi.mock('@/ui/components/ActionDialog', async importOriginal => ({ ...await importOriginal<typeof import('@/ui/components/ActionDialog')>(), actionDialog: { confirm } }))
 vi.mock('@/api/modules/archive-manifest', () => api)
 vi.mock('@/api/modules/classification', () => ({ getReviewImage: vi.fn() }))
-const access = reactive({ read: true, manage: true, token: 'synthetic-session', sessionEpoch: 1 })
+const access = reactive({ read: true, manage: true, token: 'synthetic-session', sessionEpoch: 1, sharedSessionIsCurrent: () => true })
 vi.mock('@/utils/session', () => ({ hasPermission: (p: string) => p === 'system:manage' ? access.manage : access.read }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => access }))
 
@@ -275,6 +275,22 @@ describe('archiveManifestCard', () => {
     resolve({ data: { ...observation(1), status: 'CANCELLED', snapshotCount: 4, segments: [], anomalyCounts: {} } })
     await flushPromises()
     expect(wrapper.text()).not.toContain('下载完整性报告 JSON')
+    wrapper.unmount()
+  })
+
+  it('确认恢复过程中管理权限撤销后重新授予也不能恢复旧任务', async () => {
+    const failed = { ...observation(1), status: 'FAILED', snapshotCount: 4, recoveryCount: 1 }
+    api.getLatestManifest.mockResolvedValue({ data: { enabled: true, latest: failed } })
+    const wrapper = card()
+    await flushPromises()
+    confirm.mockImplementationOnce(async () => {
+      access.manage = false
+      access.manage = true
+    })
+    await wrapper.findAll('button').find(b => b.text() === '恢复失败任务')!.trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(api.resumeManifest).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

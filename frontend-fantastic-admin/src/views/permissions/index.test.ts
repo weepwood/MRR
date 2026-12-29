@@ -17,12 +17,14 @@ const { getRoles, updateRole, confirmDanger, success, error } = vi.hoisted(() =>
 }))
 vi.mock('@/api/modules/user', () => ({ default: { getRoles, updateRole } }))
 vi.mock('@/composables/useDangerConfirm', () => ({ confirmDanger }))
-const session = vi.hoisted(() => ({ sessionEpoch: 1, isSessionVerified: true }))
-vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'role:manage' }))
+const session = vi.hoisted(() => ({ sessionEpoch: 1, isSessionVerified: true, sharedSessionIsCurrent: () => true }))
+vi.mock('@/utils/session', () => ({ hasPermission: (key: string) => key === 'role:manage' || key === 'role:read' }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => session }))
 vi.mock('element-plus', () => ({ ElMessage: { success, error } }))
 
 interface State {
+  loadPermissions: () => Promise<void>
+  roles: AuthRole[]
   editingCode: string | null
   saving: boolean
   togglePermission: (key: string) => void
@@ -52,6 +54,7 @@ beforeEach(() => {
   getRoles.mockReset().mockResolvedValue({ data: [role] })
   updateRole.mockReset().mockResolvedValue({ data: role })
   confirmDanger.mockReset()
+  session.sharedSessionIsCurrent = () => true
   session.sessionEpoch = 1
   session.isSessionVerified = true
   success.mockClear()
@@ -169,5 +172,28 @@ describe('permissions saveEdit 二次确认', () => {
     resolve(false)
     await first
     expect(updateRole).not.toHaveBeenCalled()
+  })
+
+  it('共享账号在确认期间切换后不得提交角色修改', async () => {
+    const state = await setup()
+    state.startEdit(role)
+    state.editForm.name = 'changed'
+    confirmDanger.mockImplementationOnce(async () => {
+      session.sharedSessionIsCurrent = () => false
+      return true
+    })
+    await state.saveEdit('DOCTOR')
+    expect(updateRole).not.toHaveBeenCalled()
+  })
+
+  it('读取被拒后撤销编辑并清空角色草稿', async () => {
+    const state = await setup()
+    state.startEdit(role)
+    state.editForm.name = 'sensitive'
+    getRoles.mockRejectedValueOnce({ response: { status: 403 } })
+    await state.loadPermissions()
+    expect(state.editingCode).toBeNull()
+    expect(state.editForm.name).toBe('')
+    expect(state.roles).toEqual([])
   })
 })

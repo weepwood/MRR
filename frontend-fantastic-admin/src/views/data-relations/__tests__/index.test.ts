@@ -22,7 +22,7 @@ vi.mock('@/api/modules/repair-orders', () => ({ listRepairOrders: vi.fn(), getRe
 vi.mock('@/api/modules/archive-manifest', () => ({ getLatestManifest: vi.fn(), getManifestHistory: vi.fn(), getManifestVersion: vi.fn(), getManifestIssues: vi.fn(), startManifest: vi.fn(), cancelManifest: vi.fn() }))
 const sessionMock = vi.hoisted(() => ({ roleCode: 'ADMIN', permissions: ['system:read', 'record:read'] }))
 vi.mock('@/store/modules/user', () => ({
-  useUserStore: () => ({ token: 'synthetic-session', isSessionVerified: true, profile: { roleCode: sessionMock.roleCode }, permissions: sessionMock.permissions }),
+  useUserStore: () => ({ sharedSessionIsCurrent: () => true, token: 'synthetic-session', isSessionVerified: true, profile: { roleCode: sessionMock.roleCode }, permissions: sessionMock.permissions }),
 }))
 vi.mock('element-plus', () => ({
   ElMessage: {
@@ -827,7 +827,10 @@ describe('dataRelationWorkbenchPage', () => {
       scanSummary: {},
       warnings: [],
       statistics: [{ bah: row.bah, patientName: '敏感姓名' }],
-      boxes: [{ identityState: 'CODE_CONFLICT', remark: '敏感备注' }],
+      boxes: [
+        { identityState: 'CODE_CONFLICT', remark: '敏感备注', boxNo: '敏感箱号' },
+        { identityState: 'UNLINKED_CANDIDATE', expectedBoxNo: '敏感计划箱号' },
+      ],
       scanSamples: [{ filename: '敏感文件名' }],
       comparisons: [{ field: '患者姓名', source: 'mr_statistics', sourceValue: '敏感姓名' }],
     } })

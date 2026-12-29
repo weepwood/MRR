@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ArchiveExportControl } from '../utils/export-presentation'
 import { ElMessage } from 'element-plus'
-import { ChevronRight, FileText as Document, Download, Printer } from 'lucide-vue-next'
+import { ChevronRight, FileText as Document, Download, LockKeyhole, Printer } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import { archiveDownloadLabel, isExportActive, isJobRunning, pdfCompactLabel, pdfExportLabel, resolveExportButtonType } from '../utils/export-presentation'
@@ -47,7 +47,7 @@ function adjustSelection() {
 
 function unavailable(item: ArchiveExportControl) {
   // 有未提交输入时仍允许停止旧任务，但不能生成、恢复或交付文件。
-  return item.busy || (!isJobRunning(item.job) && (props.blocked || (item.requiresSelection && !props.selectedCount)))
+  return Boolean(item.disabledReason) || item.busy || (!isJobRunning(item.job) && (props.blocked || (item.requiresSelection && !props.selectedCount)))
 }
 
 async function activate(item: ArchiveExportControl) {
@@ -104,8 +104,8 @@ async function activate(item: ArchiveExportControl) {
         <ChevronRight :size="14" aria-hidden="true" />
       </button>
       <el-button
-        :icon="!zip.job ? Download : undefined" :loading="zip.busy" :disabled="unavailable(zip)"
-        :aria-label="zipLabel" :title="zipLabel" @click="activate(zip)"
+        :icon="zip.disabledReason ? LockKeyhole : zip.job ? undefined : Download" :loading="zip.busy" :disabled="unavailable(zip)"
+        :aria-label="zipLabel" :title="zip.disabledReason || zipLabel" @click="activate(zip)"
       >
         {{ zip.busy ? 'ZIP' : zipShortLabel }}
       </el-button>
@@ -117,16 +117,16 @@ async function activate(item: ArchiveExportControl) {
       </el-button>
       <el-button
         :type="resolveExportButtonType(pdf.job, '') || undefined"
-        :icon="!pdf.job ? Document : undefined" :loading="pdf.busy" :disabled="unavailable(pdf)"
-        :aria-label="pdfLabel" :title="pdfLabel" @click="activate(pdf)"
+        :icon="pdf.disabledReason ? LockKeyhole : pdf.job ? undefined : Document" :loading="pdf.busy" :disabled="unavailable(pdf)"
+        :aria-label="pdfLabel" :title="pdf.disabledReason || pdfLabel" @click="activate(pdf)"
       >
         {{ pdf.busy ? 'PDF' : pdfCompactLabel(pdf.job) }}
       </el-button>
     </div>
     <el-button
       class="archive-download-all" :type="resolveExportButtonType(whole.job, '') || undefined"
-      :icon="Download" :loading="whole.busy" :disabled="unavailable(whole)"
-      :aria-label="wholeLabel" :title="wholeLabel" @click="activate(whole)"
+      :icon="whole.disabledReason ? LockKeyhole : Download" :loading="whole.busy" :disabled="unavailable(whole)"
+      :aria-label="wholeLabel" :title="whole.disabledReason || wholeLabel" @click="activate(whole)"
     >
       {{ wholeLabel }}
     </el-button>

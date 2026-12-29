@@ -628,6 +628,42 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void allImportsRefuseLowNumberAlreadyClaimedWithAnInconsistentShelf(boolean dryRun) throws Exception {
+        jdbc.update("insert into app.mr_archive(bah,sjh) values ('00007371','7372'), ('00007373','7374'), ('00007375','7376')");
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n"
+                + "8001,10008001,,synthetic,1.jpg,0,10\n7371,10007371,,synthetic,2.jpg,0,10\n"),dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n"
+                + "10008002,8002,A,A,NORMAL,\n10007373,7373,B,B,NORMAL,\n"),dryRun);
+        var stat = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "10008003,C01,U01,2024-02-29,synthetic,1,8003,first,,,\n"
+                + "10007375,C02,U02,2024-02-29,synthetic,1,7375,second,,,\n"),dryRun);
+        for (var result : java.util.List.of(scan,box,stat)) {
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("rowNumber").containsExactly(3);
+            assertThat(result.errors().getFirst().value()).isEmpty();
+        }
+        assertThat(count("mr_archive")).isEqualTo(3);
+        for (String table : java.util.List.of("mr_scan","mr_archive_box_record","mr_statistics")) {
+            assertThat(count(table)).as(table).isZero();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void implicitShelfCollisionAlsoStopsRowsWithoutAnExactLegacyTarget(boolean dryRun) throws Exception {
+        jdbc.update("insert into app.mr_archive(bah,sjh) values ('10007426','00007426'),('10007427','7427'),('07427',null)");
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n,7426,,synthetic,1.jpg,0,10\n"), dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n7427,,A,A,NORMAL,\n"), dryRun);
+        for (var result : java.util.List.of(scan, box)) {
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+        }
+        assertThat(count("mr_scan")).isZero();
+        assertThat(count("mr_archive_box_record")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void implicitLowShelfMustAgreeWithCanonicalResolution(boolean dryRun) throws Exception {
         jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7421',NULL),('10000421','00007421')");
         var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n,7421,,synthetic,1.jpg,0,10\n"),dryRun);
@@ -740,6 +776,48 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         });
         assertThat(count("mr_statistics")).isZero();
         assertThat(count("mr_archive")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void missingCsvCellRejectsEveryBatchAndPreservesExistingRegistration(boolean dryRun) throws Exception {
+        String old = "902,C02,U02,2026-01-03,synthetic,12,902,original,dept,P002,2026-01-04\n";
+        assertThat(statistics.importStatistics(csv(STATISTICS_HEADERS + old), false).insertedRows()).isOne();
+        var registrations = jdbc.queryForList("select * from app.mr_statistics");
+        var masters = jdbc.queryForList("select * from app.mr_archive");
+
+        // 第一条有显式空列。第二条少一个分隔符，即使命中已有登记也不得把末列清空。
+        var patient = patients.importPatients(csv(PATIENT_HEADERS
+                + "901,first,,,,,,\n902,second,,,,,\n"), dryRun);
+        assertThat(patient.canImport()).isFalse();
+        assertThat(patient.errors()).singleElement().satisfies(error -> {
+            assertThat(error.rowNumber()).isEqualTo(3);
+            assertThat(error.field()).isEqualTo("row");
+            assertThat(error.message()).contains("表头 8 列，实际 7 列");
+            assertThat(error.value()).isEmpty();
+        });
+
+        var registration = statistics.importStatistics(csv(STATISTICS_HEADERS
+                + "901,C01,U01,2026-01-02,synthetic,1,901,first,,,\n"
+                + "902,C02,U02,2026-01-03,synthetic,20,902,changed,dept,P002\n"), dryRun);
+        var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n"
+                + "901,901,A,A,NORMAL,\n902,902,B,B,NORMAL\n"), dryRun);
+        var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n"
+                + "901,901,,synthetic,1.jpg,0,10\n902,902,,synthetic,2.jpg,0\n"), dryRun);
+        for (var result : java.util.List.of(registration, box, scan)) {
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).singleElement().satisfies(error -> {
+                assertThat(error.rowNumber()).isEqualTo(3);
+                assertThat(error.field()).isEqualTo("row");
+                assertThat(error.message()).contains("列数不一致");
+                assertThat(error.value()).isEmpty();
+            });
+        }
+        for (String table : new String[]{"mr_patient", "mr_archive_box_record", "mr_scan"}) {
+            assertThat(count(table)).as(table).isZero();
+        }
+        assertThat(jdbc.queryForList("select * from app.mr_statistics")).isEqualTo(registrations);
+        assertThat(jdbc.queryForList("select * from app.mr_archive")).isEqualTo(masters);
     }
 
     @ParameterizedTest

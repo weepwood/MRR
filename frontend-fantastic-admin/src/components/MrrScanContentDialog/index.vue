@@ -1,15 +1,22 @@
 <script setup lang="ts">
 import { Maximize, Minus, Plus, RotateCcw, RotateCw, Scan, StretchHorizontal } from 'lucide-vue-next'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { getReviewImage } from '@/api/modules/classification'
 import AppError from '@/components/AppError/index.vue'
 import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
+import { checkSessionPermission } from '@/utils/permission'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 
 const props = withDefaults(defineProps<{ scanId: number | null, inline?: boolean, focused?: boolean }>(), { inline: false })
 const emit = defineEmits<{ close: [] }>()
 const userStore = useUserStore()
 let sessionInvalidated = false
+let active = true
+const canRead = computed(() => userStore.isSessionVerified && checkSessionPermission(userStore.profile?.roleCode, userStore.permissions, 'record:read'))
+function ownsContext() {
+  return active && !sessionInvalidated && canRead.value && userStore.sharedSessionIsCurrent()
+}
 const source = ref('')
 const loading = ref(false)
 const failed = ref(false)
@@ -195,7 +202,7 @@ function clear() {
 async function load() {
   clear()
   const id = props.scanId
-  if (sessionInvalidated || !userStore.isSessionVerified || !id || id <= 0) {
+  if (!ownsContext() || !id || id <= 0) {
     return
   }
   const current = generation
@@ -206,14 +213,16 @@ async function load() {
     if (generation !== current) {
       return
     }
+    if (!ownsContext()) { close(); return }
     if (!(blob instanceof Blob) || !blob.size || !blob.type.startsWith('image/')) {
       throw new Error('Invalid image')
     }
     source.value = URL.createObjectURL(blob)
   }
-  catch {
+  catch (error) {
     if (generation === current) {
-      failed.value = true
+      if (!ownsContext() || isSessionAccessDenied(error)) { close() }
+      else { failed.value = true }
     }
   }
   finally {
@@ -229,7 +238,7 @@ function close() {
   emit('close')
 }
 
-watch(() => props.scanId, () => { void load() }, { immediate: true })
+watch(() => props.scanId, () => { void load() }, { immediate: true, flush: 'sync' })
 // A same-token relogin still creates a new session. Do not let an old
 // mounted viewer acquire its images again before its parent removes it.
 watch([() => userStore.token, () => userStore.sessionEpoch, () => userStore.isSessionVerified], () => {
@@ -237,7 +246,10 @@ watch([() => userStore.token, () => userStore.sessionEpoch, () => userStore.isSe
   sessionInvalidated = true
   close()
 }, { flush: 'sync' })
-onBeforeUnmount(() => { observer?.disconnect(); clear() })
+watch(canRead, (allowed) => { if (!allowed && !sessionInvalidated) { close() } }, { flush: 'sync' })
+onDeactivated(() => { active = false; close(); observer?.disconnect() })
+onActivated(() => { active = true })
+onBeforeUnmount(() => { active = false; observer?.disconnect(); clear() })
 </script>
 
 <template>

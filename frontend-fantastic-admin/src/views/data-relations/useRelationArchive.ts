@@ -129,11 +129,11 @@ export function useRelationArchive(allowed: () => boolean, sessionVersion: () =>
         patientRelation = { ...patientRelation, state: linked ? 'LINKED' : 'CONFLICT', identityState: 'REVIEW_REQUIRED', patient: null }
       }
     }
-    // 兼容旧服务。未核实样本只保留编号和业务状态，避免从首行对比再次显示个人字段。
+    // 兼容旧服务。未核实样本只保留编号和业务状态，避免显示个人字段或用错箱号。
     const reviewedSamples = (rows: Record<string, unknown>[]) => rows.map((sample) => {
       if (sample.identityState === 'MATCH') { return sample }
-      const { id, archiveId, bah, sjh, relationMode, identityState, pages, boxNo, expectedBoxNo, status, btype, uploadFlag, migrationStatus, hasOss } = sample
-      return { id, archiveId, bah, sjh, relationMode, identityState, pages, boxNo, expectedBoxNo, status, btype, uploadFlag, migrationStatus, hasOss }
+      const { id, archiveId, bah, sjh, relationMode, identityState, pages, status, btype, uploadFlag, migrationStatus, hasOss } = sample
+      return { id, archiveId, bah, sjh, relationMode, identityState, pages, status, btype, uploadFlag, migrationStatus, hasOss }
     })
     const comparisons = data.comparisons.filter(item => item.source !== 'mr_patient'
       && (item.source !== 'mr_statistics' || ['BAH', 'SJH'].includes(item.field) || data.statistics[0]?.identityState === 'MATCH'))

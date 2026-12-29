@@ -273,7 +273,8 @@ class ArchiveMasterLifecycleExperiment extends ArchiveRelationLifecycleExperimen
         var images=new com.zjcxph.imgapi.service.impl.ImageContentServiceImpl(contentMapper,new com.zjcxph.imgapi.storage.LocalImageStorage(properties));
         var json=new com.fasterxml.jackson.databind.ObjectMapper();
         var ext=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),
-            org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),externalMapper,json);
+            org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),externalMapper,json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         String client="synthetic-master-ld-"+UUID.randomUUID(),session=UUID.randomUUID().toString(),ticket=UUID.randomUUID().toString();
         var cases=json.writeValueAsString(Map.of("version",2,"cases",List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO(BAH,B,null,null,null))));
         var request=new org.springframework.mock.web.MockHttpServletRequest();

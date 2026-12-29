@@ -2,6 +2,7 @@ package com.zjcxph.imgapi.mapper;
 
 import com.zjcxph.imgapi.dto.resp.BAHStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.DateStatisticsDTO;
+import com.zjcxph.imgapi.dto.req.StatisticsBatchRequest;
 import com.zjcxph.imgapi.entity.Statistics;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import org.apache.ibatis.annotations.Mapper;
@@ -19,6 +20,12 @@ public interface StatisticsMapper {
 
 
     
+    List<Statistics> findBatch(@Param("q") StatisticsBatchRequest filters,
+                               @Param("offset") int offset, @Param("limit") int limit,
+                               @Param("sortBy") String sortBy, @Param("sortOrder") String sortOrder);
+
+    Long countBatch(@Param("q") StatisticsBatchRequest filters, @Param("limit") Integer limit);
+
     // 动态条件查询（带分页和排序）- XML 实现
     List<Statistics> findWithConditionAndPagination(
             @Param("offset") int offset,

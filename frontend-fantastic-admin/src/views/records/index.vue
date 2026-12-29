@@ -63,7 +63,7 @@ watch(canDownload, (allowed) => {
 onBeforeUnmount(cancelDownload)
 let disposed = false
 function sessionIsCurrent() {
-  return !disposed && canRead.value
+  return !disposed && canRead.value && userStore.sharedSessionIsCurrent()
 }
 const detailFocus = useTableDetailFocus(detailVisible, sessionIsCurrent)
 function recordId(row: ScanRecord): string | number | undefined {

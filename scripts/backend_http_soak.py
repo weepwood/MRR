@@ -27,6 +27,11 @@ import io
 import zipfile
 import zlib
 
+if __package__:
+    from .local_cache import cache_environment
+else:
+    from local_cache import cache_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 
@@ -197,6 +202,7 @@ def main():
                "PATH": str(args.java_home / "bin") + ":/opt/homebrew/bin:/usr/bin:/bin",
                "LANG": "en_US.UTF-8", "SPRING_CONFIG_LOCATION": "file:" + str(lab / "application.properties"),
                "JWT_SECRET_KEY": secret, "MRR_AUDIT_HMAC_KEY": secrets.token_hex(32)}
+        env.update(cache_environment())
         if args.signed_external:
             env["SPRING_APPLICATION_JSON"]=json.dumps({"mrr":{"integration":{"clients":[{"client-id":"synthetic-his","enabled":True,"allowed-ips":["127.0.0.1"],"secret":integration_secret}]}}})
         if args.durable_audit:

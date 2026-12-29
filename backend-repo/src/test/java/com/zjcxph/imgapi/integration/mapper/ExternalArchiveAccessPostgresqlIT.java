@@ -33,7 +33,8 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
                 new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456", "", null, null, null))));
         var access = new com.zjcxph.imgapi.service.ExternalArchiveAccessService(
                 new com.zjcxph.imgapi.config.IntegrationProperties(),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class), mapper, json);
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class), mapper, json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var controller = new com.zjcxph.imgapi.controller.ExternalArchiveController(json, access,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ImageContentService.class));
@@ -136,7 +137,8 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
         var scanService=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class);
         var images=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ImageContentService.class);
         var exports=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class);
-        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json);
+        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var controller=new com.zjcxph.imgapi.controller.ExternalArchiveController(json,access,exports,images);
         var req=new org.springframework.mock.web.MockHttpServletRequest("GET","/api/v1/external/archive/"+action);
         req.setAttribute("requestId","synthetic-"+action);
@@ -194,7 +196,8 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
         var storage=new com.zjcxph.imgapi.storage.LocalImageStorage(settings);
         var images=new com.zjcxph.imgapi.service.impl.ImageContentServiceImpl(contentMapper,storage);
         var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),mapper,json);
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),mapper,json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var controller=new com.zjcxph.imgapi.controller.ExternalArchiveController(json,access,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class),images);
         java.nio.file.Files.write(root.resolve("a.jpg"),new byte[]{1,2,3});
@@ -243,7 +246,8 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
                 new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("10000001","20000001",null,null,null)));
         var scanService=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class);
         var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(
-                new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json);
+                new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var tx=new org.springframework.transaction.support.TransactionTemplate(transactions);
         try {
             mapper.insertTicket(hash,client,"synthetic",false,legacy,LocalDateTime.now().plusMinutes(2),"127.0.0.1");

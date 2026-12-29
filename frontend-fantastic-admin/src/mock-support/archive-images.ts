@@ -88,11 +88,27 @@ const specialArchiveImages = Array.from({ length: 8 }, (_, index) => {
   }
 })
 
+// Separate synthetic stays. The fourth shares name and BAH but belongs to someone else.
+export const historyStays = [
+  { id: 9051, bah: '10800001', sjh: '88003001', name: '历史调阅示例', department: '心内科', admissionTime: '2026-03-12 14:20:08' },
+  { id: 9052, bah: '10800001', sjh: '88003002', name: '历史调阅示例', department: '普外科', admissionTime: '2025-06-08 09:35' },
+  { id: 9053, bah: '10800002', sjh: '88003003', name: '历史调阅示例', department: '骨科', admissionTime: '2024-01-20' },
+  { id: 9054, bah: '10800001', sjh: '88003004', name: '历史调阅示例', department: '眼科', admissionTime: '2024-01-18' },
+]
+const historyImages = historyStays.flatMap(stay => archiveImages.slice(0, 3).map(image => ({
+  ...image,
+  id: stay.id * 100 + image.pages,
+  brxh: String(stay.id),
+  sjh: stay.sjh,
+  bah: stay.bah,
+  img_url: pageSvg(stay.bah, image.pages, stay.department),
+})))
+
 type Image = typeof archiveImages[number]
 type SharedScan = Omit<Image, 'img_url'>
 
 export function syntheticArchiveImages() {
-  return [...archiveImages, ...supplementalArchiveImages, ...specialArchiveImages]
+  return [...archiveImages, ...supplementalArchiveImages, ...specialArchiveImages, ...historyImages]
 }
 
 export function findSyntheticArchiveImage(id: number) {

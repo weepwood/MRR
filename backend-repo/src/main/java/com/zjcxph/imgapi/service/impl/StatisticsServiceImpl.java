@@ -4,6 +4,7 @@ import com.zjcxph.imgapi.mapper.StatisticsMapper;
 import com.zjcxph.imgapi.dto.resp.BAHStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.DateStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.PageResult;
+import com.zjcxph.imgapi.dto.req.StatisticsBatchRequest;
 import com.zjcxph.imgapi.entity.Statistics;
 import com.zjcxph.imgapi.service.StatisticsService;
 import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
@@ -26,6 +27,28 @@ public class StatisticsServiceImpl implements StatisticsService {
 
     public StatisticsServiceImpl(StatisticsMapper statisticsMapper) {
         this.statisticsMapper = statisticsMapper;
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Statistics> getBatchPage(StatisticsBatchRequest filters, String sortBy, String sortOrder) {
+        int page = filters.page() == null ? 1 : filters.page();
+        int size = filters.size() == null ? 100 : filters.size();
+        int offset = PaginationUtils.calculateOffset(page, size);
+        var rows = statisticsMapper.findBatch(filters, offset, size, sortBy, sortOrder);
+        long total = PaginationUtils.resolveTotal(page, size, rows.size(),
+                () -> statisticsMapper.countBatch(filters, null));
+        return PageResult.of(rows, total, page, size);
+    }
+
+    @Override
+    public Long getBatchExportCount(StatisticsBatchRequest filters) {
+        return statisticsMapper.countBatch(filters, MAX_EXPORT_QUERY_LIMIT);
+    }
+
+    @Override
+    public List<Statistics> findBatchForExport(StatisticsBatchRequest filters) {
+        return statisticsMapper.findBatch(filters, 0, MAX_EXPORT_QUERY_LIMIT, "date", "asc");
     }
 
     @Override

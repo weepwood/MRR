@@ -6,7 +6,7 @@ import { createArchiveBoxRecord, deleteArchiveBoxRecord, getArchiveBoxGroups, ge
 import Page from './index.vue'
 
 const { store, confirm, success } = vi.hoisted(() => ({
-  store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, canEdit: boolean } },
+  store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, sharedSessionIsCurrent: () => boolean, canEdit: boolean } },
   confirm: vi.fn(),
   success: vi.fn(),
 }))
@@ -48,14 +48,19 @@ interface State {
   error: string
   dialogVisible: boolean
   submitting: boolean
-  loadRecords: () => Promise<void>
+  loadRecords: (options?: { reuseSubmitted?: boolean }) => Promise<void>
+  handleSearch: () => Promise<void>
+  resetFilters: () => Promise<void>
   handleViewChange: (v: string) => void
   filters: { keyword: string, bah: string, sjh: string, status: string, boxNo: string }
   boxKeyword: string
   boxPage: number
+  batchOpen: boolean
   sourceBox: string
   openBox: (boxNo: string) => Promise<void>
   returnToBoxes: () => Promise<void>
+  returnToRecords: () => Promise<void>
+  size: number
   openEdit: (row: ArchiveBoxRecord) => Promise<void>
   submitForm: () => Promise<void>
   removeRecord: (row: ArchiveBoxRecord) => Promise<void>
@@ -68,7 +73,7 @@ async function setup() {
   return wrapper.vm as unknown as State
 }
 beforeEach(() => {
-  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, canEdit: true })
+  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, sharedSessionIsCurrent: () => true, canEdit: true })
   confirm.mockReset().mockResolvedValue(undefined)
   success.mockReset()
   vi.mocked(getArchiveBoxRecord).mockReset().mockImplementation(async id => ({ data: record(id) }))
@@ -82,6 +87,86 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()) })
 
 describe('装箱操作归属', () => {
+  it('从明细查箱只查目标箱号，返回恢复原页和输入草稿，不提交草稿', async () => {
+    const vm = await setup()
+    Object.assign(vm.filters, { bah: 'prior', sjh: 'prior-shelf', status: 'NORMAL', keyword: 'first' })
+    vm.size = 50
+    vm.page = 3
+    await vm.loadRecords()
+    vm.filters.keyword = 'draft'
+    await vm.openBox('BOX-SYNTHETIC')
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith({
+      page: 1,
+      size: 50,
+      boxNo: 'BOX-SYNTHETIC',
+      sortBy: 'updatedAt',
+      sortOrder: 'desc',
+    }, expect.any(AbortSignal))
+    await vm.changeRecordSize(10)
+    await vm.openBox('BOX-SYNTHETIC')
+    await vm.returnToRecords()
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith({
+      page: 3,
+      size: 50,
+      bah: 'prior',
+      sjh: 'prior-shelf',
+      status: 'NORMAL',
+      keyword: 'first',
+      sortBy: 'updatedAt',
+      sortOrder: 'desc',
+    }, expect.any(AbortSignal))
+    expect(vm.page).toBe(3)
+    expect(vm.size).toBe(50)
+    expect(vm.filters).toEqual({ bah: 'prior', sjh: 'prior-shelf', boxNo: '', status: 'NORMAL', keyword: 'draft' })
+    vi.mocked(getArchiveBoxRecords).mockClear()
+    await vm.returnToRecords()
+    expect(getArchiveBoxRecords).not.toHaveBeenCalled()
+  })
+  it('返回原查询失败，重试仍沿用已提交的条件', async () => {
+    const vm = await setup()
+    vm.filters.bah = 'prior'
+    await vm.handleSearch()
+    vm.filters.bah = 'draft'
+    await vm.openBox('BOX-SYNTHETIC')
+    vi.mocked(getArchiveBoxRecords).mockRejectedValueOnce(new Error('synthetic failure'))
+    await vm.returnToRecords()
+    expect(vm.error).toBe('synthetic failure')
+    await vm.loadRecords({ reuseSubmitted: true })
+    expect(getArchiveBoxRecords).toHaveBeenLastCalledWith(expect.objectContaining({ bah: 'prior' }), expect.any(AbortSignal))
+    expect(vm.filters.bah).toBe('draft')
+  })
+  it.each(['handleSearch', 'resetFilters'] as const)('主动查询或重置后清除旧的返回位置 %s', async (action) => {
+    const vm = await setup()
+    await vm.openBox('BOX-SYNTHETIC')
+    await vm[action]()
+    vi.mocked(getArchiveBoxRecords).mockClear()
+    await vm.returnToRecords()
+    expect(getArchiveBoxRecords).not.toHaveBeenCalled()
+  })
+  it('换账号或失去读取权限时关闭批量查档窗口', async () => {
+    const vm = await setup()
+    vm.batchOpen = true
+    store.current.sessionEpoch++
+    expect(vm.batchOpen).toBe(false)
+    vm.batchOpen = true
+    store.current.isSessionVerified = false
+    expect(vm.batchOpen).toBe(false)
+  })
+  it('变更账号或撤销读取权限后不能返回旧明细', async () => {
+    const vm = await setup()
+    for (const revoke of [false, true]) {
+      vm.filters.bah = 'prior'
+      await vm.loadRecords()
+      await vm.openBox('BOX-SYNTHETIC')
+      if (revoke) { store.current.isSessionVerified = false }
+      else { store.current.sessionEpoch++ }
+      await flushPromises()
+      vi.mocked(getArchiveBoxRecords).mockClear()
+      await vm.returnToRecords()
+      expect(getArchiveBoxRecords).not.toHaveBeenCalled()
+      expect(vm.filters.bah).toBe('')
+    }
+  })
   it('按箱号查询只提交目标箱号，返回时沿用箱号视图的独立分页与条件', async () => {
     const vm = await setup()
     Object.assign(vm.filters, { keyword: 'prior', sjh: 'old', bah: 'demo', status: 'MISSING', boxNo: 'other' })
@@ -241,6 +326,17 @@ describe('装箱操作归属', () => {
     pending.resolve({ data: record(1) })
     await Promise.all([a, b])
     expect(updateArchiveBoxRecord).toHaveBeenCalledTimes(1)
+  })
+  it('其他标签页已切换账号但本页尚未收到事件时停止删除', async () => {
+    const vm = await setup()
+    const pending = deferred<void>()
+    confirm.mockReturnValueOnce(pending.promise)
+    const task = vm.removeRecord(record(1))
+    expect(confirm).toHaveBeenCalledOnce()
+    store.current.sharedSessionIsCurrent = () => false
+    pending.resolve()
+    await task
+    expect(deleteArchiveBoxRecord).not.toHaveBeenCalled()
   })
   it('会话变化后旧删除确认不得发起删除', async () => {
     const vm = await setup()

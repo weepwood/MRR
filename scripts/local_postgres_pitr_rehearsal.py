@@ -4,9 +4,7 @@ import hashlib
 import re
 import shutil
 import subprocess
-import tempfile
 import time
-from pathlib import Path
 
 import local_postgres_ha_rehearsal as ha
 from local_postgres_ha_rehearsal import Node, require, run, wait_for
@@ -177,7 +175,7 @@ timezone = 'UTC'
 def main():
     require(run("postgres", "--version")[0].startswith("postgres (PostgreSQL) 16."),
             "requires PG16")
-    ha.ROOT = Path(tempfile.mkdtemp(prefix="mrr-ha-pitr-", dir="/tmp")).resolve()
+    ha.ROOT = ha.new_lab("mrr-ha-pitr-")
     print(f"private rehearsal: {ha.ROOT}", flush=True)
     try:
         exercise()

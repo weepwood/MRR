@@ -73,6 +73,8 @@ class ReadOnlyDegradationInterceptorTest {
         assertTrue(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/v1/patients/idcard"), new MockHttpServletResponse(), new Object()));
         assertTrue(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/v1/patients/query"), new MockHttpServletResponse(), new Object()));
         assertTrue(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/v1/patients/export/excel"), new MockHttpServletResponse(), new Object()));
+        assertTrue(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/v1/data-exchange/patients/export/csv"), new MockHttpServletResponse(), new Object()));
+        assertFalse(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/v1/data-exchange/patients/import"), new MockHttpServletResponse(), new Object()));
         assertFalse(interceptor.preHandle(new MockHttpServletRequest("POST", "/api/v1/patients/import"), new MockHttpServletResponse(), new Object()));
     }
 

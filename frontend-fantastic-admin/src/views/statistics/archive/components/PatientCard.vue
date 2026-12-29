@@ -2,6 +2,8 @@
 import type { PatientInfo, PatientReadState } from '../types'
 import { useResizeObserver } from '@vueuse/core'
 import MrrInfoTip from '@/components/MrrInfoTip/index.vue'
+import { admissionTimeText } from '../utils/admission-time'
+import ArchiveAdmissionDate from './ArchiveAdmissionDate.vue'
 
 defineOptions({ name: 'PatientCard' })
 
@@ -9,6 +11,8 @@ const props = defineProps<{
   patient?: PatientInfo
   sjh?: string
   loading?: boolean
+  switching?: boolean
+  compact?: boolean
   readState?: PatientReadState
 }>()
 
@@ -35,23 +39,28 @@ const fields = computed(() => [
     switchable: true,
   },
   { key: 'department', label: '科室', value: props.patient?.department || '-' },
-  { key: 'admission-time', label: '入院时间', value: props.patient?.admissionTime || '-' },
+  { key: 'admission-time', label: '入院时间', value: admissionTimeText(props.patient) || '-' },
 ])
 
 const fieldGrid = ref<HTMLElement>()
 const clipped = shallowRef<string[]>([])
 
-// 两行能容纳的中英文长度不同。只在资料或卡片尺寸变化时读取四个字段，提示按钮不占值列宽度。
+// 紧凑卡片按提示按钮出现前的可用宽度判断，避免切到较短内容后仍保留省略号。
 function checkClipping() {
   if (!fieldGrid.value) { return }
   const values = fieldGrid.value.querySelectorAll<HTMLElement>('.field-value')
   clipped.value = Array.from(values)
-    .filter(el => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)
+    .filter((el) => {
+      const width = props.compact && el.parentElement
+        ? el.parentElement.getBoundingClientRect().right - el.getBoundingClientRect().left
+        : el.clientWidth
+      return el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > width + 1
+    })
     .map(el => el.dataset.field!)
 }
 
 useResizeObserver(fieldGrid, checkClipping)
-watch(fields, checkClipping, { flush: 'post' })
+watch([fields, () => props.compact], checkClipping, { flush: 'post' })
 
 function toggleRecordNumber() {
   showShelfNumber.value = !showShelfNumber.value
@@ -59,8 +68,8 @@ function toggleRecordNumber() {
 </script>
 
 <template>
-  <section v-if="props.patient || loading || stateMessage" v-loading="loading" class="patient-card">
-    <div v-if="props.patient || loading" ref="fieldGrid" class="patient-card-body">
+  <section v-if="props.patient || loading || stateMessage || switching" v-loading="loading" class="patient-card" :class="{ 'patient-card--compact': compact }" :aria-busy="switching">
+    <div v-if="props.patient || loading || switching" ref="fieldGrid" class="patient-card-body">
       <div v-for="field in fields" :key="field.key" class="patient-field" :class="`patient-field--${field.key}`">
         <div class="field-heading">
           <button
@@ -87,10 +96,11 @@ function toggleRecordNumber() {
           :key="field.switchable ? (showShelfNumber ? 'sjh' : 'bah') : field.key"
           class="field-value"
           :data-field="field.key"
-          :class="{ 'mrr-content-enter': field.switchable }"
-          :title="field.value"
+          :class="{ 'mrr-content-enter': field.switchable, 'is-clipped': clipped.includes(field.key) }"
+          :title="field.key === 'admission-time' ? undefined : field.value"
         >
-          {{ field.value }}
+          <ArchiveAdmissionDate v-if="field.key === 'admission-time'" :value="field.value" />
+          <template v-else>{{ field.value }}</template>
         </span>
       </div>
     </div>
@@ -150,7 +160,7 @@ function toggleRecordNumber() {
 
 .field-label--switchable {
   display: inline-flex;
-  gap: 3px;
+  gap: var(--mrr-space-1);
   align-items: center;
   width: max-content;
   padding: 0;
@@ -201,10 +211,6 @@ function toggleRecordNumber() {
   white-space: normal;
 }
 
-.patient-field--name .field-value {
-  font-weight: var(--mrr-font-weight-heading);
-}
-
 .patient-field--record-number .field-value {
   font-family: var(--mrr-font-mono);
   font-variant-numeric: tabular-nums;
@@ -214,5 +220,42 @@ function toggleRecordNumber() {
 .patient-field--admission-time .field-value {
   font-size: var(--mrr-font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+
+.patient-card--compact .patient-card-body {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: var(--mrr-space-2) var(--mrr-space-3);
+}
+
+.patient-card--compact .patient-field {
+  position: relative;
+  flex-direction: row;
+  gap: var(--mrr-space-2);
+  align-items: center;
+}
+
+/* 切换图标前后平分标签间距，编号与下行的日期从同一位置起排。 */
+.patient-card--compact .patient-field--record-number {
+  gap: var(--mrr-space-1);
+}
+
+.patient-card--compact .field-heading {
+  flex: none;
+}
+
+.patient-card--compact .field-heading :deep(.mrr-info-tip-wrap) {
+  position: absolute;
+  inset-inline-end: 0;
+}
+
+.patient-card--compact .field-value.is-clipped {
+  margin-inline-end: var(--mrr-space-6);
+}
+
+.patient-card--compact .field-value {
+  display: block;
+  min-width: 0;
+  font-size: var(--mrr-font-size-md);
+  white-space: nowrap;
 }
 </style>

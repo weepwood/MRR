@@ -31,6 +31,8 @@ const issueStatus = ref('')
 const issueTypes = computed(() => [...new Set(issues.value.map(row => row.status).filter(Boolean))].sort())
 const visibleIssues = computed(() => issueStatus.value ? issues.value.filter(row => row.status === issueStatus.value) : issues.value)
 
+const userStore = useUserStore()
+let manageGeneration = 0
 let generation = 0
 let comparisonGeneration = 0
 let reportGeneration = 0
@@ -73,7 +75,7 @@ async function loadReport() {
   const archive = props.archiveId
   const observation = latest.value
   const version = observation?.version
-  if (version == null || observation?.snapshotCount == null || busy.value || reportBusy.value) { return }
+  if (!ownsContext() || version == null || observation?.snapshotCount == null || busy.value || reportBusy.value) { return }
   const handleDenial = captureDenialHandler(denyAccess)
   const current = ++reportGeneration
   reportBusy.value = true
@@ -81,7 +83,7 @@ async function loadReport() {
   report.value = null
   try {
     const data = (await getManifestReport(archive, version)).data
-    if (current !== reportGeneration) { return }
+    if (!ownsContext() || current !== reportGeneration) { return }
     if (!data || data.archiveId !== archive || data.version !== version || !Array.isArray(data.segments)
       || data.updatedAt !== observation.updatedAt || !validReport(data) || data.snapshotCount !== observation.snapshotCount
       || data.status !== observation.status || data.processed !== observation.processed
@@ -101,7 +103,7 @@ async function loadReport() {
 
 function exportReport() {
   const data = report.value
-  if (!data || data.archiveId !== props.archiveId || data.version !== latest.value?.version) { return }
+  if (!ownsContext() || !data || data.archiveId !== props.archiveId || data.version !== latest.value?.version) { return }
   downloadBlob(new Blob([JSON.stringify({ reportVersion: 1, ...data, scope: 'FIXED_MEMBERSHIP_OBSERVATION', limitation: '仅为已持久化观察与异常汇总，不代表当前文件完整；未处理成员不视为通过。' }, null, 2)], { type: 'application/json;charset=utf-8' }), `manifest-report-${data.version}.json`)
 }
 
@@ -124,7 +126,7 @@ async function compareVersions() {
   const base = compareBase.value
   const target = latest.value?.version
   const archive = props.archiveId
-  if (base == null || target == null || base === target || comparing.value || busy.value) { return }
+  if (!ownsContext() || base == null || target == null || base === target || comparing.value || busy.value) { return }
   const handleDenial = captureDenialHandler(denyAccess)
   const current = ++comparisonGeneration
   comparing.value = true
@@ -132,7 +134,7 @@ async function compareVersions() {
   comparisonFailed.value = false
   try {
     const result = (await getManifestComparison(archive, base, target)).data
-    if (current !== comparisonGeneration) { return }
+    if (!ownsContext() || current !== comparisonGeneration) { return }
     const source = compareOptions.value.find(row => row.version === base)
     if (!source || !result || result.archiveId !== archive || result.baseVersion !== base || result.targetVersion !== target
       || result.baseCount !== source.snapshotCount || result.targetCount !== latest.value?.snapshotCount
@@ -155,7 +157,7 @@ async function compareVersions() {
 
 function exportComparison() {
   const row = comparison.value
-  if (!row || row.archiveId !== props.archiveId || row.targetVersion !== latest.value?.version || row.baseVersion !== compareBase.value) { return }
+  if (!ownsContext() || !row || row.archiveId !== props.archiveId || row.targetVersion !== latest.value?.version || row.baseVersion !== compareBase.value) { return }
   downloadBlob(new Blob([JSON.stringify({ ...row, scope: 'FIXED_MEMBERSHIP_SUMMARY', limitation: '固定成员摘要，不代表当前文件完整或单文件内容变更。' }, null, 2)], { type: 'application/json;charset=utf-8' }), `manifest-comparison-${row.baseVersion}-${row.targetVersion}.json`)
 }
 
@@ -176,6 +178,10 @@ const canResume = computed(() => {
 const canRead = computed(() => hasPermission('system:read') && hasPermission('record:read'))
 const canManage = computed(() => canRead.value && hasPermission('system:manage'))
 const labels: Record<string, string> = { PENDING: '等待校验', RUNNING: '校验中', COMPLETED: '本次观察结束', PARTIAL: '达到处理上限', FAILED: '任务失败', CANCELLED: '已取消' }
+
+function ownsContext() {
+  return canRead.value && userStore.sharedSessionIsCurrent()
+}
 
 function clear() {
   generation++
@@ -213,7 +219,7 @@ function validateIssuePage(data: ManifestIssue[] | undefined, after: number, obs
 
 async function loadMoreIssues() {
   const observation = latest.value
-  if (!observation || !more.value || busy.value || moreBusy.value) { return }
+  if (!ownsContext() || !observation || !more.value || busy.value || moreBusy.value) { return }
   const handleDenial = captureDenialHandler(denyAccess)
   const current = generation
   const archive = props.archiveId
@@ -222,7 +228,7 @@ async function loadMoreIssues() {
   moreFailed.value = false
   try {
     const data = (await getManifestIssues(observation.version, after)).data
-    if (current !== generation || props.archiveId !== archive || latest.value?.version !== observation.version) { return }
+    if (!ownsContext() || current !== generation || props.archiveId !== archive || latest.value?.version !== observation.version) { return }
     validateIssuePage(data, after, observation, issues.value.length)
     issues.value = [...issues.value, ...data]
     more.value = data.length === 100 && issues.value.length < observation.anomalies
@@ -236,7 +242,7 @@ async function loadMoreIssues() {
 }
 
 async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' | 'version' = 'refresh') {
-  if (busy.value || !canRead.value) { return }
+  if (busy.value || !ownsContext()) { return }
   if (['start', 'cancel', 'resume'].includes(mode) && (!canManage.value || !viewingLatest.value)) { return }
   if (mode === 'start' && (!enabled.value || active.value)) { return }
   if (mode === 'cancel' && !active.value) { return }
@@ -247,6 +253,7 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
   issueStatus.value = ''
   scanPreview.value = null
   const handleDenial = captureDenialHandler(denyAccess)
+  const manageVersion = manageGeneration
   const current = ++generation
   const archiveId = props.archiveId
   const requestedVersion = typeof selectedVersion.value === 'number' ? selectedVersion.value : undefined
@@ -265,20 +272,20 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
         if (error instanceof ActionDialogCancelled) { return }
         throw error
       }
-      if (current !== generation || archiveId !== props.archiveId || !canManage.value) { return }
+      if (!ownsContext() || current !== generation || archiveId !== props.archiveId || manageGeneration !== manageVersion || !canManage.value) { return }
       await resumeManifest(archiveId, version)
     }
     if (mode === 'cancel' && newest.value?.version != null) {
       await cancelManifest(newest.value.version)
     }
-    if (current !== generation) {
+    if (!ownsContext() || current !== generation) {
       return
     }
     if (mode === 'start' || mode === 'cancel' || mode === 'resume') {
       selectedVersion.value = undefined
     }
     const response = await getLatestManifest(archiveId)
-    if (current !== generation) {
+    if (!ownsContext() || current !== generation) {
       return
     }
     if (!response.data || (response.data.latest && response.data.latest.archiveId !== archiveId)) {
@@ -290,7 +297,7 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
       const appendHistory = mode === 'history'
       const before = appendHistory ? history.value.at(-1)?.version : undefined
       const page = await getManifestHistory(archiveId, before)
-      if (current !== generation) {
+      if (!ownsContext() || current !== generation) {
         return
       }
       if (!Array.isArray(page.data) || page.data.length > 50) {
@@ -309,7 +316,7 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
     let observation = response.data.latest
     if (mode !== 'start' && mode !== 'cancel' && mode !== 'resume' && requestedVersion != null && requestedVersion !== observation?.version) {
       const historic = await getManifestVersion(requestedVersion)
-      if (current !== generation) {
+      if (!ownsContext() || current !== generation) {
         return
       }
       if (!historic.data || historic.data.archiveId !== archiveId || historic.data.version !== requestedVersion) {
@@ -322,7 +329,7 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
     more.value = false
     if (observation && observation.anomalies > 0) {
       const page = await getManifestIssues(observation.version, 0)
-      if (current !== generation) {
+      if (!ownsContext() || current !== generation) {
         return
       }
       validateIssuePage(page.data, 0, observation, 0)
@@ -341,7 +348,8 @@ async function load(mode: 'refresh' | 'start' | 'cancel' | 'resume' | 'history' 
 }
 
 watch(() => props.archiveId, () => { clear(); void load() }, { immediate: true })
-watch([() => useUserStore().token, () => useUserStore().sessionEpoch], clear, { flush: 'sync' })
+watch(canManage, () => { manageGeneration++ }, { flush: 'sync' })
+watch([() => userStore.token, () => userStore.sessionEpoch], clear, { flush: 'sync' })
 watch(canRead, (allowed) => {
   if (!allowed) { clear() }
   else { void load() }

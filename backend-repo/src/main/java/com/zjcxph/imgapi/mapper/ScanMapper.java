@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.mapper;
 
+import com.zjcxph.imgapi.repository.ArchiveClaimGuard;
 import com.zjcxph.imgapi.dto.req.ScanRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveExportSummary;
 import com.zjcxph.imgapi.entity.PathDO;
@@ -17,7 +18,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
-public interface ScanMapper {
+public interface ScanMapper extends ArchiveClaimGuard {
     String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
     String SJH_SEARCH_EXPRESSION = "app.numeric_code_key(SJH)";
     String VALID_SJH_EXPRESSION = "(NULLIF(BTRIM(SJH), '') IS NOT NULL " +
@@ -192,7 +193,7 @@ public interface ScanMapper {
 
     int update(Scan scan);
 
-    @Select("SELECT id, bah, sjh FROM mr_scan WHERE id = #{id} FOR UPDATE")
+    @Select("SELECT id, bah, sjh, archive_id AS archiveId FROM mr_scan WHERE id = #{id} FOR UPDATE")
     Scan lockCodes(@Param("id") Integer id);
 
     /**

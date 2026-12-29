@@ -5,6 +5,7 @@ import com.zjcxph.imgapi.dto.resp.BAHStatisticsDTO;
 import com.zjcxph.imgapi.dto.resp.DateStatisticsDTO;
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.dto.resp.PageResult;
+import com.zjcxph.imgapi.dto.req.StatisticsBatchRequest;
 import com.zjcxph.imgapi.entity.Statistics;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.service.StatisticsService;
@@ -14,11 +15,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -80,6 +84,22 @@ public class StatisticsController {
         return Result.success(statisticsService.getPageSnapshot(page, size, normalize(keyword), normalize(bah),
                 normalize(sjh), normalize(type), normalize(startDate), normalize(endDate),
                 normalizeSortBy(sortBy), normalizeSortOrder(sortOrder)));
+    }
+
+    @Operation(summary = "按一批编号精确筛选统计明细")
+    @PostMapping("/batch-query")
+    @RequirePermissions({"statistics:read"})
+    public Result<PageResult<Statistics>> queryBatch(@Valid @RequestBody StatisticsBatchRequest request) {
+        return Result.success(statisticsService.getBatchPage(request,
+                normalizeSortBy(request.sortBy()), normalizeSortOrder(request.sortOrder())));
+    }
+
+    @Operation(summary = "导出批量筛选的统计明细 CSV")
+    @PostMapping("/batch-query/export/csv")
+    @RequirePermissions({"statistics:read"})
+    public void exportBatchCsv(@Valid @RequestBody StatisticsBatchRequest request, HttpServletResponse response) {
+        writeCsv(statisticsService.getBatchExportCount(request),
+                () -> statisticsService.findBatchForExport(request), response);
     }
 
     @Operation(summary = "根据病案号查询统计数据")
@@ -225,21 +245,20 @@ public class StatisticsController {
         Long expectedCount = statisticsService.getExportCount(
                 normalizedKeyword, normalizedBah, normalizedSjh,
                 normalizedType, normalizedStartDate, normalizedEndDate);
+        writeCsv(expectedCount, () -> statisticsService.findWithConditionForExport(
+                EXPORT_LIMIT + 1, normalizedKeyword, normalizedBah, normalizedSjh,
+                normalizedType, normalizedStartDate, normalizedEndDate), response);
+    }
+
+    private void writeCsv(Long expectedCount, java.util.function.Supplier<List<Statistics>> readRows,
+                          HttpServletResponse response) {
         if (expectedCount == null) {
             throw new BusinessException(503, "暂时无法确认统计导出总量，请稍后重试");
         }
         if (expectedCount > EXPORT_LIMIT) {
             throw new BusinessException(413, "统计导出超过单次 100000 条上限，请缩小筛选范围");
         }
-        List<Statistics> list = statisticsService.findWithConditionForExport(
-                EXPORT_LIMIT + 1,
-                normalizedKeyword,
-                normalizedBah,
-                normalizedSjh,
-                normalizedType,
-                normalizedStartDate,
-                normalizedEndDate
-        );
+        List<Statistics> list = readRows.get();
         if (list.size() > EXPORT_LIMIT) {
             throw new BusinessException(413, "统计导出超过单次 100000 条上限，请缩小筛选范围");
         }

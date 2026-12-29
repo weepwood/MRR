@@ -6,7 +6,7 @@ import { clearListFilterCache } from '@/composables/useListFilterCache'
 import ArchiveData from './ArchiveData.vue'
 import Page from './index.vue'
 
-const { store, message } = vi.hoisted(() => ({ store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, allowed: boolean } }, message: { error: vi.fn(), success: vi.fn() } }))
+const { store, message } = vi.hoisted(() => ({ store: { current: undefined as unknown as { sessionEpoch: number, isSessionVerified: boolean, sharedSessionIsCurrent: () => boolean, allowed: boolean } }, message: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => store.current }))
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => store.current.allowed }) }))
 vi.mock('element-plus', async importOriginal => ({ ...await importOriginal<typeof import('element-plus')>(), ElMessage: message }))
@@ -62,7 +62,7 @@ beforeEach(() => {
     static revokeObjectURL = vi.fn()
   })
   clearListFilterCache()
-  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, allowed: true })
+  store.current = reactive({ sessionEpoch: 1, isSessionVerified: true, sharedSessionIsCurrent: () => true, allowed: true })
   vi.mocked(getTypeStatistics).mockReset().mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof getTypeStatistics>>)
   vi.mocked(getStatisticsSummary).mockReset().mockResolvedValue(summary(1))
   vi.mocked(getStatisticsDateSummary).mockReset().mockResolvedValue({ data: [] } as Awaited<ReturnType<typeof getStatisticsDateSummary>>)
@@ -242,6 +242,19 @@ describe('统计页请求归属', () => {
     await vm.handleExportTable()
     expect(exportStatisticsCsv).not.toHaveBeenCalled()
   })
+  it.each(['list', 'export'])('统计列表 %s 被拒绝后清除旧数据和未提交草稿', async (action) => {
+    const { vm } = await setup()
+    const denied = { response: { status: 403 } }
+    if (action === 'list') { vi.mocked(getStatisticsList).mockRejectedValueOnce(denied) }
+    else { vi.mocked(exportStatisticsCsv).mockRejectedValueOnce(denied) }
+    const task = action === 'list' ? vm.loadStatisticsList() : vm.handleExportTable()
+    vm.listSearchKeyword = 'draft'
+    await task
+    expect(vm.listError).toContain('权限')
+    expect(vm.listSearchKeyword).toBe('')
+    expect(vm.statisticsListData.list).toEqual([])
+    expect(vm.canExportList).toBe(false)
+  })
   it('下载触发异常也会移除链接和释放临时URL', async () => {
     const { vm } = await setup()
     vi.mocked(exportStatisticsCsv).mockResolvedValueOnce({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)
@@ -275,7 +288,7 @@ describe('统计页请求归属', () => {
     expect(vm.exportLoading).toBe(false)
     await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic'))
   })
-  it.each(['session', 'permission', 'unmount'])('归属失效 %s 后禁止迟到CSV下载', async (kind) => {
+  it.each(['session', 'shared', 'permission', 'unmount'])('归属失效 %s 后禁止迟到CSV下载', async (kind) => {
     const { wrapper, vm } = await setup()
     const pending = deferred<Awaited<ReturnType<typeof exportStatisticsCsv>>>()
     vi.mocked(exportStatisticsCsv).mockReturnValueOnce(pending.promise)
@@ -284,6 +297,7 @@ describe('统计页请求归属', () => {
     expect(exportStatisticsCsv).toHaveBeenCalledTimes(1)
     if (kind === 'session') { store.current.sessionEpoch++ }
     else if (kind === 'permission') { store.current.allowed = false }
+    else if (kind === 'shared') { store.current.sharedSessionIsCurrent = () => false }
     else { wrapper.unmount(); wrappers.splice(wrappers.indexOf(wrapper), 1) }
     pending.resolve({ data: new Blob(['synthetic']) } as Awaited<ReturnType<typeof exportStatisticsCsv>>)
     await task

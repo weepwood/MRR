@@ -2,6 +2,7 @@ export interface ExternalArchiveClientStatus {
   clientId: string
   enabled: boolean
   secretConfigured: boolean
+  historyEnabled?: boolean
   allowedIps: string[]
   requestIpAllowed: boolean
 }

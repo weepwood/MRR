@@ -31,6 +31,7 @@ import { compareArchiveTypeLabels } from '@/constants/archive-types'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { downloadBlob } from '@/utils/file-download'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'StatisticsArchiveDataPage' })
@@ -41,7 +42,7 @@ const pageSessionEpoch = userStore.sessionEpoch
 const canRead = computed(() => userStore.sessionEpoch === pageSessionEpoch && userStore.isSessionVerified && auth('statistics:read'))
 let disposed = false
 let exportRequestId = 0
-function isCurrentPage() { return !disposed && canRead.value }
+function isCurrentPage() { return !disposed && canRead.value && userStore.sharedSessionIsCurrent() }
 
 interface StatisticsListResult {
   total: number
@@ -203,6 +204,7 @@ function loadStatisticsList(filters = buildStatisticsFilters()) {
     loadedFilters.value = filters
   }, {
     onError(error) {
+      if (isSessionAccessDenied(error)) { denyStatistics(); return }
       const message = error instanceof Error ? error.message : '未知错误'
       listError.value = `加载病案列表失败：${message}`
     },
@@ -265,17 +267,17 @@ function handleSortChange({ prop, order }: { prop: string | null, order: ListSor
 
 async function handleExportTable() {
   const filters = loadedFilters.value
-  if (!filters || !canExportList.value || exportLoading.value) {
+  if (!isCurrentPage() || !filters || !canExportList.value || exportLoading.value) {
     return
   }
   const year = filters.startDate?.slice(0, 4)
   const scope = year && filters.startDate === `${year}-01-01` && filters.endDate === `${year}-12-31` ? year : 'all'
   const requestId = ++exportRequestId
-  const current = () => isCurrentPage() && requestId === exportRequestId && canExportList.value && filters === loadedFilters.value
+  const ownsExport = () => isCurrentPage() && requestId === exportRequestId && filters === loadedFilters.value
   exportLoading.value = true
   try {
     const response = await exportStatisticsCsv(filters)
-    if (!current()) { return }
+    if (!ownsExport() || !canExportList.value) { return }
     const payload: unknown = response instanceof Blob ? response : response.data
     if (!(payload instanceof Blob)) {
       throw new TypeError('导出接口未返回有效文件')
@@ -289,7 +291,9 @@ async function handleExportTable() {
     ElMessage.success('表格导出成功')
   }
   catch (error: unknown) {
-    if (current()) {
+    if (!ownsExport()) { return }
+    if (isSessionAccessDenied(error)) { denyStatistics(); return }
+    if (canExportList.value) {
       const message = error instanceof Error ? error.message : '未知错误'
       ElMessage.error(`导出失败：${message}`)
     }
@@ -309,8 +313,7 @@ function invalidateRequests() {
   loadedFilters.value = undefined
 }
 
-watch(canRead, (allowed) => {
-  if (allowed) { void refreshAll(); return }
+function clearStatistics() {
   invalidateRequests()
   filterCache.clear()
   submittedFilters.value = {}
@@ -322,6 +325,16 @@ watch(canRead, (allowed) => {
   listSearchType.value = ''
   listSearchDateRange.value = []
   tableSort.value = { prop: 'date', order: 'descending' }
+}
+
+function denyStatistics() {
+  clearStatistics()
+  listError.value = '统计访问权限已失效，请重新确认权限后重试'
+}
+
+watch(canRead, (allowed) => {
+  if (allowed) { void refreshAll(); return }
+  clearStatistics()
 }, { flush: 'sync' })
 onBeforeUnmount(() => { disposed = true; invalidateRequests() })
 onMounted(refreshAll)

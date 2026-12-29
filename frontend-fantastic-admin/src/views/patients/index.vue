@@ -24,6 +24,7 @@ import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { loadEffectiveSystemSettings, readLocalSystemSettings, SYSTEM_SETTINGS_STORAGE_KEY, SYSTEM_SETTINGS_UPDATED_EVENT } from '@/utils/system-settings'
 import { tableSequenceColumn } from '@/utils/table-sequence'
 import PatientAnalyticsPanel from './components/PatientAnalyticsPanel.vue'
@@ -58,9 +59,11 @@ const { auth } = useAuth()
 const canEditPatients = computed(() => auth('record:edit'))
 
 const userStore = useUserStore()
+const readDenied = ref(false)
 const canReadPatients = computed(() => userStore.isSessionVerified && auth('record:read'))
 const {
   list: tableData,
+  clearResults,
   total,
   loadedRowOffset,
   pageNum: page,
@@ -79,6 +82,7 @@ const {
     key: () => String(userStore.sessionEpoch),
     allowed: () => canReadPatients.value,
     onReset: () => {
+      readDenied.value = false
       keywordDraft.value = ''
       filterCache.clear()
       error.value = ''
@@ -88,15 +92,30 @@ const {
     },
   },
   fetchApi: async (params, { isCurrent, signal }) => {
-    if (isCurrent()) { error.value = '' }
+    if (isCurrent() && !readDenied.value) { error.value = '' }
     try {
       const res = await getPatients({ page: params.page, size: params.size, ...(params.keyword.trim() && { keyword: params.keyword.trim() }) }, signal)
-      if (isCurrent()) { revealedIdCards.value.clear() }
-      return requirePageResult(res.data, '患者列表')
+      const result = requirePageResult(res.data, '患者列表')
+      if (isCurrent()) {
+        revealedIdCards.value.clear()
+        if (readDenied.value) {
+          readDenied.value = false
+          error.value = ''
+          void loadIdCardSettings()
+        }
+      }
+      return result
     }
     catch (err: unknown) {
       if (isCurrent()) {
-        error.value = err instanceof Error ? err.message : '患者列表加载失败'
+        if (isSessionAccessDenied(err)) {
+          clearResults()
+          readDenied.value = true
+          error.value = '访问权限不足，请重新验证后重试'
+        }
+        else {
+          error.value = err instanceof Error ? err.message : '患者列表加载失败'
+        }
         revealedIdCards.value.clear()
       }
       return { list: [], total: 0, page: params.page, size: params.size }
@@ -116,7 +135,7 @@ if (cachedFilters) {
 }
 const draftChanged = computed(() => keywordDraft.value.trim() !== filters.keyword)
 watch([() => filters.keyword, keywordDraft, size], () => {
-  if (!canReadPatients.value || disposed) { return }
+  if (!canReadPatients.value || readDenied.value || disposed) { return }
   filterCache.save({ query: { keyword: filters.keyword }, draft: keywordDraft.value, pageSize: size.value })
 })
 watch(canEditPatients, (allowed) => {
@@ -155,7 +174,7 @@ function resetFilters() {
 }
 
 async function retryList() {
-  await loadData({ reuseSubmitted: true })
+  await loadData({ reuseSubmitted: !readDenied.value })
   await nextTick()
   if (!canReadPatients.value || disposed || loading.value || activeDetailTab.value !== 'patients') { return }
   focusRetryResult(listPanel.value?.$el, listFailure.value)
@@ -174,8 +193,12 @@ function updateDetailTabLabels(labels: { missing: string, multi: string }) {
   detailTabLabels.value = labels
 }
 
+function currentPatientAccess() {
+  return !disposed && !readDenied.value && canReadPatients.value && userStore.sharedSessionIsCurrent()
+}
+
 function handleEdit(row: PatientRecord) {
-  if (!canReadPatients.value || !canEditPatients.value) { return }
+  if (!currentPatientAccess() || !canEditPatients.value || loading.value || error.value || !tableData.value.includes(row)) { return }
   editingPatient.value = { ...row }
   editDialogVisible.value = true
 }
@@ -187,7 +210,7 @@ function handlePatientAction(action: string, row: PatientRecord) {
 }
 
 function handlePatientSaved(updated: PatientRecord) {
-  if (!canReadPatients.value || !canEditPatients.value || editingPatient.value?.id !== updated.id) { return }
+  if (!currentPatientAccess() || !canEditPatients.value || editingPatient.value?.id !== updated.id) { return }
   const index = tableData.value.findIndex(item => item.id === updated.id)
   if (index >= 0) {
     tableData.value[index] = updated
@@ -196,9 +219,8 @@ function handlePatientSaved(updated: PatientRecord) {
 }
 
 function maskIdCard(value?: string) {
-  if (!value || value.length <= 7) {
-    return value || '—'
-  }
+  if (!value) { return '—' }
+  if (value.length <= 7) { return '*'.repeat(value.length) }
   return `${value.slice(0, 3)}${'*'.repeat(value.length - 7)}${value.slice(-4)}`
 }
 
@@ -210,7 +232,7 @@ async function handleIdCardClick(value?: string) {
   // 点击号码只负责「查看 / 隐藏」这一个动作。
   // 复制是敏感动作：必须由独立的显式按钮发起（见模板中的复制按钮），
   // 静默把完整身份证号送进剪贴板（可被云剪贴板同步出内网）是隐私合规隐患。
-  if (disposed || !canReadPatients.value || !value || !patientIdCardRevealEnabled.value) {
+  if (!currentPatientAccess() || loading.value || error.value || !value || !tableData.value.some(row => row.idCard === value) || !patientIdCardRevealEnabled.value) {
     return
   }
   if (revealedIdCards.value.has(value)) {
@@ -222,7 +244,7 @@ async function handleIdCardClick(value?: string) {
 }
 
 async function handleIdCardCopy(value?: string) {
-  if (disposed || !canReadPatients.value || !value || !patientIdCardCopyEnabled.value) {
+  if (!currentPatientAccess() || loading.value || error.value || !value || !tableData.value.some(row => row.idCard === value) || !patientIdCardCopyEnabled.value) {
     return
   }
   await copyToClipboard(value, { success: '身份证号已复制' })
@@ -244,17 +266,17 @@ function invalidateIdCardSettings() {
 }
 
 async function loadIdCardSettings() {
-  if (disposed || !canReadPatients.value) { return }
+  if (disposed || readDenied.value || !canReadPatients.value) { return }
   const requestId = ++settingsRequestId
   const epoch = userStore.sessionEpoch
   const { settings } = await loadEffectiveSystemSettings()
-  if (!disposed && canReadPatients.value && userStore.sessionEpoch === epoch && requestId === settingsRequestId) {
+  if (!disposed && !readDenied.value && canReadPatients.value && userStore.sessionEpoch === epoch && requestId === settingsRequestId) {
     applyIdCardSettings(settings)
   }
 }
 
 function acceptSettingsUpdate(settings: EffectiveSystemSettings | null) {
-  if (disposed || !canReadPatients.value) { return }
+  if (disposed || readDenied.value || !canReadPatients.value) { return }
   settingsRequestId++
   if (settings) { applyIdCardSettings(settings) }
   else { invalidateIdCardSettings() }
@@ -291,7 +313,7 @@ onBeforeUnmount(() => {
       title="患者管理"
       description="查询和编辑患者基本信息，并查看身份证完整性与重复患者情况。"
     >
-      <template v-if="canReadPatients" #actions>
+      <template v-if="canReadPatients && !readDenied" #actions>
         <el-segmented
           :model-value="activeDetailTab"
           aria-label="患者分析视图"
@@ -303,8 +325,9 @@ onBeforeUnmount(() => {
       </template>
     </MrrPageHeader>
 
+    <AppError v-if="readDenied" :message="error" @retry="retryList" />
     <PatientAnalyticsPanel
-      v-if="canReadPatients"
+      v-else-if="canReadPatients"
       :key="userStore.sessionEpoch"
       :refresh-key="analyticsRefreshKey"
       :active-tab="activeDetailTab"
@@ -431,7 +454,7 @@ onBeforeUnmount(() => {
     </PatientAnalyticsPanel>
 
     <PatientEditDialog
-      v-if="canReadPatients && canEditPatients"
+      v-if="canReadPatients && !readDenied && canEditPatients"
       :key="userStore.sessionEpoch"
       v-model="editDialogVisible"
       :patient="editingPatient"

@@ -6,11 +6,20 @@ import subprocess
 import tempfile
 import time
 
+if __package__:
+    from .local_cache import postgres_temp_parent
+else:
+    from local_cache import postgres_temp_parent
+
 BIN = Path("/opt/homebrew/opt/postgresql@16/bin")
 USER = "mrr_ha_synthetic"
 ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "PGCONNECT_TIMEOUT": "2"}
 ROOT = None
 NODES = []
+
+
+def new_lab(prefix):
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=postgres_temp_parent())).resolve()
 
 
 def require(ok, message):
@@ -169,7 +178,7 @@ def main():
     global ROOT
     require(run("postgres", "--version")[0].startswith("postgres (PostgreSQL) 16."),
             "requires PG16")
-    ROOT = Path(tempfile.mkdtemp(prefix="mrr-ha-", dir="/tmp")).resolve()
+    ROOT = new_lab("mrr-ha-")
     print(f"private rehearsal: {ROOT}", flush=True)
     try:
         exercise()

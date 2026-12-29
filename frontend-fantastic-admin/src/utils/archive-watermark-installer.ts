@@ -1,6 +1,7 @@
 import type { Pinia } from 'pinia'
 import type { Router } from 'vue-router'
 import type { EffectiveSystemSettings } from './system-settings'
+import { externalArchiveSession } from '@/api/modules/external-archive'
 import { Z_INDEX } from '@/constants/z-index'
 import { useUserStore } from '@/store/modules/user'
 import { archiveAccessMode } from './archive-access-mode'
@@ -11,6 +12,7 @@ import {
   resolveArchiveWatermarkUserId,
 } from './archive-watermark'
 import {
+  createDefaultSystemSettings,
   loadEffectiveSystemSettings,
   readLocalSystemSettings,
   SYSTEM_SETTINGS_STORAGE_KEY,
@@ -87,8 +89,10 @@ export function installArchiveWatermark(router: Router, pinia: Pinia): void {
       return
     }
 
-    const userId = routeUserId(router)
-      || resolveArchiveWatermarkUserId(userStore.profile, userStore.account)
+    // A ticket belongs to the signed HIS operator, independent of URL fields and local accounts.
+    const userId = archiveAccessMode.value === 'external-ticket'
+      ? externalArchiveSession.value?.externalUserId?.trim() || '外部调阅'
+      : routeUserId(router) || resolveArchiveWatermarkUserId(userStore.profile, userStore.account)
     const time = formatArchiveWatermarkTime(new Date())
     const darkMode = document.documentElement.classList.contains('dark')
     const dataUrl = createArchiveWatermarkDataUrl(userId, time, darkMode, currentOpacity)
@@ -115,6 +119,11 @@ export function installArchiveWatermark(router: Router, pinia: Pinia): void {
       return
     }
 
+    // HIS 身份只来自票据。外调不读取内部账号的系统设置，也不继承本机关闭水印的偏好。
+    if (archiveAccessMode.value === 'external-ticket') {
+      applyWatermarkSettings(path, createDefaultSystemSettings())
+      return
+    }
     const { settings } = await loadEffectiveSystemSettings()
     if (version !== syncVersion || !isArchiveRoute(router.currentRoute.value.path)) {
       return
@@ -147,6 +156,7 @@ export function installArchiveWatermark(router: Router, pinia: Pinia): void {
   })
 
   window.addEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, (event) => {
+    if (archiveAccessMode.value === 'external-ticket') { return }
     const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
     if (settings) {
       applyWatermarkSettings(router.currentRoute.value.path, settings)
@@ -154,7 +164,7 @@ export function installArchiveWatermark(router: Router, pinia: Pinia): void {
   })
 
   window.addEventListener('storage', (event) => {
-    if (event.key !== SYSTEM_SETTINGS_STORAGE_KEY) {
+    if (archiveAccessMode.value === 'external-ticket' || event.key !== SYSTEM_SETTINGS_STORAGE_KEY) {
       return
     }
     const settings = readLocalSystemSettings()

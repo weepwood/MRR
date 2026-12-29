@@ -25,6 +25,7 @@ class ExternalArchiveIntegrationStatusControllerTest {
 
         IntegrationProperties.Client client = new IntegrationProperties.Client();
         client.setClientId("his-system");
+        client.setHistoryEnabled(true);
         client.setSecret("super-secret-value-that-must-not-be-returned");
         client.setEnabled(true);
         client.setAllowedIps(List.of("10.10.20.15"));
@@ -44,6 +45,7 @@ class ExternalArchiveIntegrationStatusControllerTest {
         assertThat(result.getData().clients()).singleElement().satisfies(status -> {
             assertThat(status.clientId()).isEqualTo("his-system");
             assertThat(status.secretConfigured()).isTrue();
+            assertThat(status.historyEnabled()).isTrue();
             assertThat(status.requestIpAllowed()).isTrue();
         });
         assertThat(result.getData().toString()).doesNotContain("super-secret-value-that-must-not-be-returned");

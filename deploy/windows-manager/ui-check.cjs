@@ -27,7 +27,12 @@ async function check(engine,name,live=false) {
   window.runtime={EventsOn:()=>()=>{},Quit:()=>{}}
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
     picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
-  }},Live:{Upgrades:async()=>[],Backups:async()=>[{id:'fake',time:'11:12',valid:true,state:'完整'}],PreviewRestore:async()=>({token:'checked',rows:[{title:'全局日志',before:'WARN',after:'INFO'}]}),Restore:async(r,t)=>{window.restore=[r,t];return '恢复完成'},Status:read,LoadRoot:async path=>{
+  }},Live:{
+    Workload:async()=>({state:'clear',time:'11:18',items:[]}),Exceptions:async()=>[],
+    Incident:async()=>({title:'网关已停止',action:'MRR-Gateway',items:[]}),
+    RecoverService:async(r,id)=>{window.recovered=[r,id];return '单项恢复完成'},
+    Archives:async()=>[],ArchiveAction:async(r,op,id,digest)=>{window.archive=[r,op,id,digest];return '整库备份成功'},
+    Upgrades:async()=>[],Backups:async()=>[{id:'fake',time:'11:12',valid:true,state:'完整'}],PreviewRestore:async()=>({token:'checked',rows:[{title:'全局日志',before:'WARN',after:'INFO'}]}),Restore:async(r,t)=>{window.restore=[r,t];return '恢复完成'},Status:read,LoadRoot:async path=>{
    current.root=path;current.admin=true;current.fresh=path.endsWith('New');picked=false
    return read()
   },Edit:async()=>({token:'session',base:{'spring.datasource.username':'fixture'}}),
@@ -83,7 +88,12 @@ async function check(engine,name,live=false) {
   await p.getByLabel('搜索配置').fill('')
   assert.ok(await p.getByRole('button',{name:'编辑配置'}).isDisabled())
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
-  await click('停止 MRR');await seen('操作已确认')
+  await click('业务任务');await click('检查任务');await seen('已核对的任务均空闲')
+  await click('故障恢复');await click('仅启动网关');await seen('单项恢复完成')
+  assert.deepEqual(await p.evaluate(()=>window.recovered),['C:/Existing','MRR-Gateway'])
+  await click('数据库备份');await click('立即备份');await seen('整库备份成功')
+  assert.deepEqual(await p.evaluate(()=>window.archive),['C:/Existing','create','',''])
+  await click('运维概览');await click('停止 MRR');await seen('操作已确认')
   await click('配置管理')
   assert.equal(await p.locator('td:last-child').getByText('可编辑',{exact:true}).count(),19)
   await click('编辑配置')
@@ -117,7 +127,7 @@ async function check(engine,name,live=false) {
  await seen('服务运行正常')
  for (const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:width<1000?634:792})
-  for (const [index,tab] of ['运维概览','配置管理','安装与部署','检查与诊断','操作记录'].entries()) {
+  for (const [index,tab] of ['运维概览','业务任务','配置管理','数据库备份','故障恢复','安装与部署','检查与诊断','操作记录'].entries()) {
    await click(tab)
    const overflow=await p.evaluate(()=>[...document.querySelectorAll('main,article,.summary,table,.controls')].filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>el.tagName))
    assert.deepEqual(overflow,[],name+' '+tab+' '+width)
@@ -161,6 +171,27 @@ async function check(engine,name,live=false) {
  assert.equal(await p.getByText('已模拟验证',{exact:false}).count(),0)
  await action('一键安装演练','模拟安装');await seen('服务运行正常')
  await scene('readonly');assert(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
+ await scene('interrupted');await seen('首装中断 · 网关注册未完成')
+ assert.equal(await p.locator('.decision .primary').count(),0)
+ await scene('single');await action('仅启动后端','确认继续');await seen('维护中，等待验收')
+ await click('运维概览');await seen('恢复访问')
+ await scene('unknownTasks');await click('检查任务');await seen('任务状态未知')
+ await click('运维概览');await click('停止 MRR');await click('停止');await click('取消并保留维护')
+ await seen('恢复访问');await click('停止 MRR');await click('停止');await click('已人工核实排空');await click('确认并记录例外')
+ await p.locator('.overlay').waitFor({state:'detached'})
+ await click('业务任务');await seen('管理员已人工确认')
+ await scene('dbdemo');await seen('尚未通过演练')
+ assert.equal(await p.locator('.archive').count(),3)
+ assert(await p.locator('.archive').last().getByRole('button',{name:'恢复演练'}).isDisabled())
+ await action('立即备份','确认继续');await action('登记外部备份','确认继续')
+ assert.equal(await p.locator('.archive').count(),5)
+ await action('重新校验','确认继续')
+ await p.locator('.archive').nth(1).getByRole('button',{name:'恢复演练'}).click()
+ await click('确认继续')
+ assert.equal(await p.getByText('演练通过',{exact:true}).count(),2)
+ await scene('busy');await click('业务任务');await click('检查任务');await seen('仍有任务，暂缓停机')
+ assert.equal(await p.locator('.jobs tbody tr').count(),8)
+ await click('运维概览')
  await scene('busy');assert(await p.getByRole('button',{name:'重启 MRR'}).isDisabled())
  await scene('running');await click('部署新版本');await click('使用演练包')
  for(const width of [908,1152]){
@@ -181,7 +212,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed 4 sizes, 5 routes, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed 4 sizes, 8 routes, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})

@@ -167,3 +167,18 @@ dd code,td,.headline h2{overflow-wrap:anywhere}
 .db-check{display:flex;align-items:center;gap:15px;padding:0 22px 18px}
 .db-check p{border-radius:6px;padding:5px 9px}
 @media(max-height:670px){.brand{padding:16px 10px 20px}.sandbox{padding:10px;margin-bottom:6px}nav button{height:39px}}
+
+/* Keep all operational routes reachable on a compact server desktop. */
+aside .brand{padding-bottom:19px}
+aside nav{gap:3px;overflow:auto;min-height:0;grid-auto-rows:max-content}
+nav .nav-group{font-size:11.5px;color:#647891;padding:14px 15px 4px;letter-spacing:.6px}
+nav button{height:40px;justify-content:flex-start}
+aside .sandbox{margin-top:12px}
+@media(max-height:710px){
+ aside .brand{padding:10px 8px 12px}
+ aside nav{gap:2px}
+ aside nav button{height:35px}
+ nav .nav-group{padding-top:7px}
+ aside .sandbox{padding:9px 10px;margin:8px 0}
+ aside .help{min-height:38px;height:42px}
+}

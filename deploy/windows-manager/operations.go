@@ -19,13 +19,15 @@ const (
 )
 
 type task struct {
-	upgrade *journal
-	pc      machine
-	root    string
-	chosen  candidate
-	log     emit
-	confirm func(string) bool
-	wait    time.Duration
+	pg       pgTools
+	workload func(task) TaskCheck
+	upgrade  *journal
+	pc       machine
+	root     string
+	chosen   candidate
+	log      emit
+	confirm  func(string) bool
+	wait     time.Duration
 }
 
 func (t task) ready(s snapshot, action string) error {
@@ -235,6 +237,12 @@ func (t task) applyLocked(action, staged string) error {
 		}
 	}
 	if s.running() {
+		if e = t.drainCheck(action, s, false); e != nil {
+			return e
+		}
+		if !unchanged(s, inspect(t.pc, t.root)) {
+			return errors.New("核对任务期间状态已变化，未进入维护")
+		}
 		t.log("阻断新业务请求并验证网关维护响应")
 		if e = t.maintenance(c, true, true); e != nil {
 			return e
@@ -249,6 +257,13 @@ func (t task) applyLocked(action, staged string) error {
 		before := inspect(t.pc, t.root)
 		if t.verifyContext(before.current) != nil || before.config.maintenance != "开启" || before.entry != "维护响应 503" || before.health != "UP" || before.identity != "一致" || before.current.Commit != s.current.Commit || before.back != s.back || before.gate != s.gate || !before.config.ready() {
 			return errors.New("维护期间状态已变化，拒绝停止服务")
+		}
+		if e = t.drainCheck(action, before, true); e != nil {
+			return fmt.Errorf("%w 已保留维护。", e)
+		}
+		final := inspect(t.pc, t.root)
+		if !unchanged(before, final) || t.verifyContext(final.current) != nil || !t.pc.admin() {
+			return errors.New("停机前最后核对失败，保留维护")
 		}
 		t.log("等待 MRR-Backend 和原工作进程退出")
 		if e = t.pc.control(t.root, backend, s.back, false); e != nil {

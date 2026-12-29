@@ -57,6 +57,9 @@ func (l *Live) Upgrades(root string) ([]UpgradeRecord, error) {
 	if e != nil {
 		return nil, e
 	}
+	return readUpgrades(dir)
+}
+func readUpgrades(dir string) ([]UpgradeRecord, error) {
 	ids, e := recordIDs(dir, releasePrefix, ".json")
 	if e != nil {
 		return nil, e

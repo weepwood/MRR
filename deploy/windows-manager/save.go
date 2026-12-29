@@ -88,6 +88,12 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 	if err != nil && !os.IsNotExist(err) {
 		return errors.New("无法读取待重启记录")
 	}
+	if os.IsNotExist(err) {
+		// Keep the original target across multiple edits until a verified restart.
+		if storeRecord(dir, "manager-before-restart.txt", id) != nil {
+			return errors.New("无法记录变更前的配置编号")
+		}
+	}
 	if storeRecord(dir, pendingName, fingerprint(after)) != nil {
 		return errors.New("无法记录待重启状态，未写入配置")
 	}

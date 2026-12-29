@@ -83,11 +83,17 @@ func (t task) install(v values) error {
 	if e = prepareInstance(prepared, t.root, stage, v[javaKey], change); e != nil {
 		return e
 	}
+	if e = markSetup(prepared, setupSteps[0]); e != nil {
+		return e
+	}
 	if !noServices(t.pc) || !freshTarget(t.root) || os.Rename(prepared, t.root) != nil {
 		return errors.New("目标目录或服务发生变化，未注册服务")
 	}
 	t.log("已创建安装目录，后续若中断请保留现场，勿重复执行首装")
-	for _, id := range []string{backend, gateway} {
+	for n, id := range []string{backend, gateway} {
+		if e = markSetup(t.root, setupSteps[n+1]); e != nil {
+			return e
+		}
 		if t.pc.service(id).state != "未安装" {
 			return errors.New("检测到并发服务注册，已中断")
 		}
@@ -100,13 +106,22 @@ func (t task) install(v values) error {
 			return errors.New("新服务状态或归属未核实，未启动")
 		}
 	}
+	if e = markSetup(t.root, setupSteps[3]); e != nil {
+		return e
+	}
 	if e = inst.rotation(t.root); e != nil {
 		return e
 	}
 	t.log("已注册入口日志轮转任务，正在执行首次部署")
 	// The verified tree is already on the destination volume.
 	t.chosen.Size = 0
-	return t.applyLocked(deploy, stage)
+	if e = markSetup(t.root, setupSteps[4]); e != nil {
+		return e
+	}
+	if e = t.applyLocked(deploy, stage); e != nil {
+		return e
+	}
+	return markSetup(t.root, setupSteps[5])
 }
 
 const managerCopyLimit = 512 << 20

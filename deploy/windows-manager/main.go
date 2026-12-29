@@ -66,6 +66,11 @@ func main() {
 		result, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog, Title: "确认本机运维操作", Message: msg, DefaultButton: "No", CancelButton: "No"})
 		return err == nil && result == "Yes"
 	})
+	if d.live != nil {
+		d.live.pickArchive = func() (string, error) {
+			return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{Title: "选择受保护的 PostgreSQL 归档", Filters: []runtime.FileFilter{{DisplayName: "数据库自定义归档", Pattern: "*.dump"}}})
+		}
+	}
 	if err := wails.Run(app); err != nil {
 		os.Exit(20)
 	}

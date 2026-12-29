@@ -7,7 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [Windows 单文件管理器](deploy/windows-manager/README.md) · [决策草案](docs/adr/0013-windows-manager.md) | 0.6.0 统一 Wails + Vue 3 界面，移除独立 Win32 窗口。Windows 本机管理支持空库首装、配置编辑、服务控制及升级，内置 WebView2 x64 安装程序，启动前检测，缺失或不兼容时离线补装。支持首装预检、运行巡检、数据库只读验证、脱敏报告、配置差异和受限备份恢复。待重启时阻止升级。升级核对摘要、迁移范围，保存阶段记录，验收后手动开放入口。Mac 演练支持真实 ZIP 校验和手动保存演练报告。完整发布流程构建 EXE，回读 ZIP 并在 Windows 上自检。待实际 CI、隔离 Windows 服务与恢复验证，院内验收归 #350。 |
+| P1 | [Windows 单文件管理器](deploy/windows-manager/README.md) · [决策草案](docs/adr/0013-windows-manager.md) | 0.7.0 统一 Wails + Vue 3 界面，移除独立 Win32 窗口。Windows 本机管理支持空库首装、配置编辑、服务控制及升级，内置 WebView2 x64 安装程序，启动前检测，缺失或不兼容时离线补装。支持首装预检、运行巡检、数据库只读验证、脱敏报告、配置差异和受限备份恢复。增加单项恢复、首装中断定位、任务核对与人工排空例外、本机备份、外部归档登记及临时独立实例恢复演练。待重启时阻止升级。升级核对摘要、迁移范围，保存阶段记录，验收后手动开放入口。Mac 演练支持真实 ZIP 校验和手动保存演练报告。完整发布流程构建 EXE，回读 ZIP 并在 Windows 上自检。待实际 CI、隔离 Windows 服务与恢复验证，院内验收归 #350。 |
 | P1 | [登记一致性与大档案阅片](docs/engineering/consistency-viewer-followup.md) | 已用隔离库、Chromium 和嵌入式应用核对登记、2,000 张阅片、打印与设置。千张全景已验证卡片虚拟化、逐屏、快速往返和连续换档，另抽查一万张。逐屏模拟 P95 下降，键盘和滚轮慢页、返回首页重取及内存仍需在低配实机复核。现场另查并发锁等待、无 Web Locks 的终端及实际出纸。出现错档、重复送印或旧设置覆盖时暂停相关操作。 |
 | P1 | [设置、阅片和数据交换复核](docs/engineering/workflow-review-after-settings.md) | 本地静态审查与修复，尚未运行测试。优先补验缺列整批退回、跨档选页、预设冲突和导出失效。 |
 | P1 | [系统设置第二阶段](docs/engineering/settings-phase-two.md) | 核对全院阅片与打印模板、已有个人覆盖、真实打印机方向和边距。 |

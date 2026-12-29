@@ -58,14 +58,15 @@ func (d *Desktop) PickZIP() Result {
 // Only the Windows application registers this binding. All mutable state is
 // protected by the same lock, including during confirmation and revalidation.
 type Live struct {
-	busy     *sync.Mutex
-	job      task
-	local    func(string) bool
-	elevate  func() bool
-	editing  editSession
-	restore  selection
-	dbResult Finding
-	token    string
+	pickArchive func() (string, error)
+	busy        *sync.Mutex
+	job         task
+	local       func(string) bool
+	elevate     func() bool
+	editing     editSession
+	restore     selection
+	dbResult    Finding
+	token       string
 }
 type StatusView struct {
 	Pending     string            `json:"pending"`
@@ -270,6 +271,9 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 			msg += "\n\n目标版本 v" + t.chosen.Manifest.Version + "\n请确认已从可信渠道核对摘要和迁移兼容性。"
 		}
 		msg += "\nSHA-256\n" + hash + "\n启动应用可能执行不可逆迁移，失败不自动回滚。"
+	}
+	if id == "stop" || id == "restart" || id == "deploy" {
+		msg += "\n运行中将使用独立只读授权复查后台任务。检测到未完成任务时不停止服务。"
 	}
 	if id == "stop" {
 		msg += "\n将停止后端和网关，保留 PostgreSQL。"

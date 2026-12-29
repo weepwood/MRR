@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fixture(t *testing.T, v string) manifest {
@@ -241,7 +242,9 @@ spring.datasource.username=dummy`)
 	original := localClient
 	localClient = &http.Client{Transport: pc}
 	t.Cleanup(func() { localClient = original })
-	q := task{pc: pc, root: root, log: func(msg string) {
+	q := task{pc: pc, root: root, workload: func(task) TaskCheck {
+		return TaskCheck{State: "clear", sampled: time.Now(), Items: make([]WorkItem, len(workSources))}
+	}, log: func(msg string) {
 		if strings.Contains(msg, "synthetic") {
 			t.Error("secret in output")
 		}

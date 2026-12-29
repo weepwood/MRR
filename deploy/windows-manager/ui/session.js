@@ -1,7 +1,8 @@
+import { demoField } from './demoField'
 import { ref, reactive, computed } from 'vue'
 
 export const now = () => new Date().toTimeString().slice(0, 8)
-export const scenarios = {running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败'}
+export const scenarios = {running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
 export const actions = {
  start:["启动 MRR","依次模拟后端启动、版本核对和网关启动。","启动"],
  stop:["停止 MRR","先阻断入口并等待任务排空，再模拟关闭后端和网关。PostgreSQL 保持运行。","停止"],
@@ -15,6 +16,7 @@ export const actions = {
 export function useSession(){
  const page=ref('home'),scenario=ref('running'),history=ref([]),stamp=ref(now())
  const state=reactive({installed:true,running:true,paused:false,version:'1.2.17',commit:'e7f041bc',pending:false})
+ const field=demoField(state,scenario)
  const copies=ref([]), releases=ref([])
  let sequence=0,preview=null,fields=[]
  const config=ref({}), pkg=ref(null), error=ref(''),busy=ref(''),zipBusy=ref(false),notice=ref('')
@@ -31,8 +33,8 @@ export function useSession(){
  function reset(list){
   fields=list;sequence=0;copies.value=[];releases.value=[];preview=null
   const scene=scenario.value,fresh=scene==='fresh'||scene==='conflict'
-  Object.assign(state,{installed:!fresh,running:!fresh&&scene!=='stopped',paused:scene==='maintenance',version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false,upgradeFault:false,fault:scene==='fault',conflict:scene==='conflict'})
-  pkg.value=null;error.value='';notice.value='';config.value={}
+  Object.assign(state,{session:(state.session||0)+1,exceptions:[],single:scene==='single',interrupted:scene==='interrupted',installed:!fresh,running:!fresh&&scene!=='stopped',paused:['maintenance','single'].includes(scene),version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false,upgradeFault:false,fault:['fault','single','interrupted'].includes(scene),conflict:scene==='conflict'})
+  field.reset();pkg.value=null;error.value='';notice.value='';config.value={}
   state.schema=2;state.database='20260715113552 – 20261211120000';state.fullCommit=state.commit
   for(const f of fields)if(f.key!=='@jdk')config.value[f.key]=f.masked?!f.key.startsWith('oss.'):f.initial
   if(!fresh){
@@ -48,6 +50,9 @@ export function useSession(){
   ]
   log(fresh?'首次检查':'刷新服务状态',fresh?'未发现已有 MRR 服务':badge.value+' · 已核对两项服务')
   if(scene==='upgrade'||scene==='upgradeFail'){sample();go('deploy');return}
+  if(['single','interrupted'].includes(scene))return go('incident')
+  if(scene==='dbdemo')return go('archives')
+  if(scene==='unknownTasks')return go('tasks')
   go(['fault','conflict'].includes(scene)?'diagnostics':fresh?'deploy':'home')
  }
  function refresh(){log('刷新服务状态',badge.value+' · 演练数据已更新');toast('已刷新演练状态')}
@@ -150,5 +155,5 @@ export function useSession(){
   pkg.value={name:'MRR-v1.2.18.zip',version:'1.2.18',commit:'a182c730',database:'20260715113552 – 20261225142500',hash:'4d6c40b0'.repeat(8),real:false,manager:'含 Windows x64 管理器',schema:2}
   log('选择演练包','内置示例，不代表真实 ZIP 校验结果')
  }
- return {backups,upgrades,record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
+ return {field,backups,upgrades,record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
 }

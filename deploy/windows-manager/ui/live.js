@@ -135,6 +135,11 @@ export function useSession(){
   restore:token=>manage('恢复配置',()=>backend().Restore(status.value.root,token))
  }
  const upgrades=()=>backend().Upgrades(status.value.root)
- return {stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
+ const field={
+  incident:r=>backend().Incident(r), recover:(r,id)=>backend().RecoverService(r,id),
+  tasks:r=>backend().Workload(r), exceptions:r=>backend().Exceptions(r),
+  archives:r=>backend().Archives(r), action:(r,op,id,sha)=>backend().ArchiveAction(r,op,id,sha)
+ }
+ return {field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
   status,base,rootInput,progress,init,load,elevate,begin,denied,hint}
 }

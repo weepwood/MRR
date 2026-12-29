@@ -53,6 +53,9 @@ func fixtureZip(t *testing.T, m manifest, defect string) string {
 		"frontend/index.html":     "home", "manifest.json": string(mf), "release-baseline.json": string(base), "VERSION": m.Version + "\n", "docs/user/index.html": "demo", "docs/internal/index.html": "demo",
 		"runtime/nginx/nginx.exe": "fixture", "runtime/winsw/WinSW-x64.exe": "fixture", "runtime/SHA256SUMS": "test", "runtime/versions.json": "{}", "release-notes.md": "notes", "deploy/windows/install.ps1": "fixture",
 	}
+	if defect == "setup" || defect == "runtime" {
+		addInstallFiles(t, data, defect)
+	}
 	switch defect {
 	case "jar":
 		data["backend/mrr-backend.jar"] = zipOf(t, map[string]string{"test": "a"})
@@ -207,7 +210,11 @@ func (p *fakePC) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 func environment(t *testing.T) (*fakePC, task) {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "中文 测试目录")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "中文 测试目录")
 	for _, d := range []string{"config/nginx", "staging", "releases", "current", "ops/services", "runtime/nginx"} {
 		if e := os.MkdirAll(filepath.Join(root, d), 0700); e != nil {
 			t.Fatal(e)

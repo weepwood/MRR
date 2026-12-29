@@ -50,3 +50,16 @@ func TestIdentity(t *testing.T) {
 		t.Fatal("version mismatch")
 	}
 }
+
+func TestManagerIdentity(t *testing.T) {
+	old := bundleRelease
+	defer func() { bundleRelease = old }()
+	bundleRelease = "1.2.18@" + strings.Repeat("a", 40)
+	if !strings.Contains(managerTitle(), "v1.2.18  aaaaaaaa") {
+		t.Fatal("release origin missing")
+	}
+	bundleRelease = ""
+	if strings.Contains(managerTitle(), "随包") {
+		t.Fatal("standalone build claims an application release")
+	}
+}

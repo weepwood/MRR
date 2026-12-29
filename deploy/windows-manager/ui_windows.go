@@ -33,6 +33,15 @@ const (
 	fileID
 	deployID
 	infoID
+	editID
+	installID
+	editorHeading
+	saveID
+	cancelID
+	sectionMain
+	sectionNodes
+	sectionStorage
+	fieldStart = 300
 )
 
 var actions = map[int]string{startID: start, stopID: stop, restartID: restart}
@@ -48,6 +57,7 @@ type window struct {
 	snap                           snapshot
 	zip                            candidate
 	history                        []string
+	editor                         *editorState
 }
 
 func discover() string {
@@ -96,6 +106,9 @@ func (u *window) create() {
 	button(maintenanceID, pause)
 	button(fileID, "选择 ZIP 并预检")
 	button(deployID, "一键部署")
+	button(editID, "编辑配置")
+	button(installID, "全新安装")
+	u.createEditor(normal, medium)
 	add(bodyBox, "EDIT", "", 0xA10844, normal)
 	static(noteID, "读取本机服务与配置…", normal)
 	send.Call(app.widgets[bodyBox], 0xC5, 0x400000, 0)
@@ -123,13 +136,16 @@ func (u *window) layout() {
 	move(refreshID, width-x-102, 146, 102, 32)
 	top := 190
 	move(queryLabel, x, top, 76, 32)
-	move(queryBox, x+78, top, area-189, 32)
-	move(clearID, width-x-102, top, 102, 32)
+	move(queryBox, x+78, top, area-304, 32)
+	move(clearID, width-x-217, top, 102, 32)
+	move(editID, width-x-104, top, 104, 32)
 	for j := 0; j < 4; j++ {
 		move(startID+j, x+j*span, top, span-5, 34)
 	}
 	move(fileID, x, top, 190, 34)
 	move(deployID, x+200, top, 140, 34)
+	move(installID, x+350, top, 140, 34)
+	u.layoutEditor(x, area, height)
 	if u.page != tabLog {
 		top += 46
 	}
@@ -138,6 +154,12 @@ func (u *window) layout() {
 }
 func (u *window) selectPage(id int) {
 	u.page = id
+	show(editID, id == tabConfig)
+	show(installID, id == tabDeploy)
+	show(bodyBox, true)
+	show(stateID, true)
+	show(refreshID, true)
+	u.showEditor(false)
 	for j := tabHome; j <= tabLog; j++ {
 		send.Call(u.widgets[j], 0xf1, num(id == j), 0)
 	}
@@ -170,12 +192,12 @@ func (u *window) renderBody() {
 		}
 	case tabConfig:
 		c := u.snap.config
-		result = fmt.Sprintf("只读文件值，敏感信息已隐藏。另有 %d 个未登记的键，原值不显示。\r\n\r\n", c.unknown) + c.text(get(queryBox))
+		result = fmt.Sprintf("配置摘要，敏感信息已隐藏。点击“编辑配置”修改常用项。另有 %d 个未登记的键，原值不显示。\r\n\r\n", c.unknown) + c.text(get(queryBox))
 	case tabLog:
 		result = "本次会话  ·  仅显示管理器操作摘要，关闭后清除。\r\n\r\n" + strings.Join(u.history, "\r\n")
 	case tabDeploy:
 		if u.zip.Hash == "" {
-			result = "部署 Windows 完整离线包\r\n\r\n1. 确认服务器已初始化，准备好 JDK 21、PostgreSQL 16、配置和备份。\r\n2. 选择官方 MRR-vX.Y.Z.zip，核对摘要、配置结构与迁移范围。\r\n3. 确认获批的维护窗口，核实后台任务已结束，再部署。\r\n\r\n仅安装应用版本，不覆盖配置、密钥、运行时或管理工具。" + "\r\n\r\n" + u.zipState
+			result = "部署 Windows 完整离线包\r\n\r\n1. 新机先载入尚不存在的目录，准备 JDK 21、PostgreSQL 16 空库和影像账号。\r\n2. 选择官方 MRR-vX.Y.Z.zip，核对摘要、配置结构与迁移范围。\r\n3. 新服务器点击“全新安装”填写配置。已有实例确认任务排空后点击“一键部署”。\r\n\r\n升级仅安装应用版本，保留原有配置、密钥、运行时和管理器。" + "\r\n\r\n" + u.zipState
 		} else {
 			z := u.zip
 			m := z.Manifest
@@ -192,7 +214,13 @@ func (u *window) allowed(a string) bool {
 	return !u.busy && same(get(rootBox), u.root) && !u.snap.updated.IsZero() && t.ready(u.snap, a) == nil
 }
 func (u *window) update() {
+	if u.editor != nil {
+		return
+	}
 	s := u.snap
+	matched := same(get(rootBox), u.root) && !u.busy && !u.reading
+	enabled(editID, matched && pc.admin() && s.belongs())
+	enabled(installID, matched && pc.admin() && s.back.state == "未安装" && s.gate.state == "未安装" && u.zip.Hash != "")
 	if !s.updated.IsZero() {
 		set(stateID, s.summary())
 	} else {
@@ -225,7 +253,12 @@ func (u *window) update() {
 		if !pc.admin() {
 			note = "只读模式   ·   查看受限配置状态和执行操作需要管理员权限。"
 		}
-		if u.page == tabDeploy && u.zip.Hash != "" {
+		if u.page == tabDeploy && pc.admin() && s.back.state == "未安装" && s.gate.state == "未安装" {
+			note = "全新服务器  ·  指定尚不存在的安装目录，选择完整 ZIP 并预检。"
+			if u.zip.Hash != "" {
+				note = "全新服务器  ·  请核对上方摘要，再点击“全新安装”。"
+			}
+		} else if u.page == tabDeploy && u.zip.Hash != "" {
 			if err := (task{pc: pc, chosen: u.zip}).ready(s, deploy); err != nil {
 				note = "部署不可用   ·   " + err.Error()
 			}
@@ -238,7 +271,7 @@ func (u *window) update() {
 	u.renderBody()
 }
 func (u *window) refresh(explicit bool) {
-	if u.busy || u.reading || !same(get(rootBox), u.root) {
+	if u.editor != nil || u.busy || u.reading || !same(get(rootBox), u.root) {
 		return
 	}
 	u.reading = true
@@ -255,7 +288,11 @@ func (u *window) refresh(explicit bool) {
 		dispatch(func() {
 			u.reading = false
 			if !u.busy && same(root, u.root) {
+				first := u.snap.updated.IsZero()
 				u.snap = snap
+				if first && u.page == tabHome && snap.back.state == "未安装" && snap.gate.state == "未安装" {
+					u.selectPage(tabDeploy)
+				}
 				if explicit {
 					u.record("刷新状态   ·   " + snap.summary())
 				}
@@ -291,13 +328,25 @@ func (u *window) execute(action string) {
 	if !question("确认操作", msg+"\n\n继续吗？") {
 		return
 	}
+	u.runAction(action, editSession{}, nil)
+}
+func (u *window) runAction(action string, session editSession, input values) {
 	u.busy = true
 	u.progress = action + "   ·   准备中"
 	u.record(u.progress)
 	u.update()
 	t := task{pc: pc, root: u.root, chosen: u.zip, log: u.printProgress, confirm: u.confirmDrain, wait: 120 * time.Second}
 	go func() {
-		e := t.apply(action)
+		var e error
+		switch action {
+		case firstInstall:
+			e = t.install(input)
+		case saveConfig:
+			e = t.save(session, input)
+		default:
+			e = t.apply(action)
+		}
+		clear(input)
 		snap := inspect(pc, t.root)
 		dispatch(func() {
 			u.busy = false
@@ -308,12 +357,22 @@ func (u *window) execute(action string) {
 				done = action + "未完成   ·   " + e.Error()
 				style = 0x30
 			}
+			if e == nil && action == firstInstall {
+				done += "。请在受保护的 secrets 目录查看 initial-admin-password.txt，用 br_admin 首次登录并立即改密，验证后安全删除临时口令文件。"
+			}
+			if e == nil && action == saveConfig {
+				done += "。备份位于 secrets 下的 config-backup-* 目录。请在批准窗口重启 MRR 使改动生效。"
+			}
 			u.record(done)
-			if action == deploy {
+			if action == deploy || action == firstInstall {
 				u.zip = candidate{}
 				u.zipState = done
 			}
-			u.selectPage(tabHome)
+			if action == saveConfig {
+				u.selectPage(tabConfig)
+			} else {
+				u.selectPage(tabHome)
+			}
 			alert(u.hwnd, "MRR 部署管理中心", done+"\n\n当前检查    "+snap.summary()+"\n网关维护    "+snap.config.maintenance+"\n\n详见本次操作记录。", style)
 		})
 	}()
@@ -363,6 +422,10 @@ func (u *window) click(id int) {
 	if u.busy {
 		return
 	}
+	if u.editor != nil {
+		u.editorClick(id)
+		return
+	}
 	if id >= tabHome && id <= tabLog {
 		u.selectPage(id)
 		return
@@ -372,6 +435,8 @@ func (u *window) click(id int) {
 		return
 	}
 	switch id {
+	case installID, editID:
+		u.beginEdit(id == installID)
 	case adminID:
 		if adminOpen() {
 			call("DestroyWindow", u.hwnd)
@@ -379,13 +444,13 @@ func (u *window) click(id int) {
 			alert(u.hwnd, "仍为只读模式", "未获得管理员权限。", 0x40)
 		}
 	case infoID:
-		alert(u.hwnd, "MRR 管理中心  "+version,
-			"默认按 Windows 服务自动定位安装目录。未安装时默认 C:\\MRR。变更目录请点击“载入目录”。\n\n服务操作仅适用于标准 WinSW 和 Nginx 部署。数据库、在途任务和现场备份需单独核实。\n\n“暂停访问”仅控制网关维护。退出程序不会关闭 MRR。\n\n无法确认实例归属、运行身份或健康状态时，请使用原运维流程人工核查。", 0x40)
+		alert(u.hwnd, managerTitle(),
+			"新服务器在“版本部署”预检 ZIP 后选择“全新安装”。已有实例在“配置清单”中编辑，保存后需按计划重启。\n\n默认按 Windows 服务自动定位安装目录。未安装时默认 C:\\MRR。变更目录请点击“载入目录”。\n\n服务操作仅适用于标准 WinSW 和 Nginx 部署。数据库、在途任务和现场备份需单独核实。\n\n“暂停访问”仅控制网关维护。退出程序不会关闭 MRR。\n\n无法确认实例归属、运行身份或健康状态时，请使用原运维流程人工核查。", 0x40)
 	case rootLoad:
 		path := filepath.Clean(strings.TrimSpace(get(rootBox)))
-		if !localPath(path) || !plainDir(path) {
+		if !localPath(path) || !plainDir(path) && !freshTarget(path) {
 			set(rootBox, u.root)
-			alert(u.hwnd, "无法载入", "请填写本机现有的普通安装目录。", 0x30)
+			alert(u.hwnd, "无法载入", "请填写本机普通安装目录。首装时选择尚不存在的目录，父目录必须存在。", 0x30)
 			return
 		}
 		u.snap = snapshot{}

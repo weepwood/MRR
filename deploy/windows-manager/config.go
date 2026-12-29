@@ -52,10 +52,14 @@ var propKey = regexp.MustCompile(`^[a-zA-Z0-9_.\[\]-]+$`)
 
 func readProps(path string) properties {
 	text, err := smallFile(path)
-	p := properties{map[string]string{}, reason(err)}
 	if err != nil {
-		return p
+		return properties{map[string]string{}, reason(err)}
 	}
+	return parseProps(text)
+}
+func parseProps(text string) properties {
+	p := properties{map[string]string{}, ""}
+	text = strings.TrimPrefix(text, "\ufeff")
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {

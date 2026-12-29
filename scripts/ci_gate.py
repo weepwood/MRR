@@ -89,7 +89,7 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
                  candidate_required=mode in ('pr', 'draft') and needs_release_build(paths),
                  pages_demo_smoke=pages_demo_smoke,
                  integration=live,
-                 live=live, windows=any(p.startswith('deploy/windows/') or p in ('scripts/dev.ps1', 'scripts/dev.py') for p in paths),
+                 live=live, windows=any(p.startswith(('deploy/windows/', 'deploy/windows-manager/')) or p in ('scripts/dev.ps1', 'scripts/dev.py') for p in paths),
                  recovery=recovery, release=needs_release_build(paths),
                  tooling=any(p.startswith(('scripts/', '.github/', 'quality/')) for p in paths))
     if mode in ('main', 'integration'):
@@ -126,7 +126,8 @@ def classify_paths(paths, mode='pr') -> dict[str, bool]:
     if scope['release']:
         # Full candidate validation already covers all application and Windows checks.
         # Native development lifecycle checks are additional to the production candidate.
-        native_windows = any(p in ('scripts/dev.py', 'scripts/dev.ps1', 'scripts/tests/test_dev.py') for p in paths)
+        native_windows = any(p in ('scripts/dev.py', 'scripts/dev.ps1', 'scripts/tests/test_dev.py')
+                             or p.startswith('deploy/windows-manager/') for p in paths)
         scope.update(frontend=False, backend=False, integration=False, integration_frontend=False,
                      windows=native_windows, recovery=False, e2e=False, docs=False)
     return scope

@@ -155,7 +155,7 @@ func (ui *window) proc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case 0x113:
-		if wp == 77 && ui.page == tabHome && ui.created && !ui.reading && !ui.busy {
+		if wp == 77 && ui.editor == nil && ui.page == tabHome && ui.created && !ui.reading && !ui.busy {
 			ui.refresh(false)
 		}
 		return 0
@@ -183,6 +183,9 @@ func (ui *window) proc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			return brush
 		}
 	case 0x10:
+		if ui.editor != nil && !question("关闭管理器", "放弃未保存的表单内容并退出？") {
+			return 0
+		}
 		if ui.busy {
 			alert(hwnd, "操作进行中", "为避免操作中断，请等待本次命令返回。", 0x40)
 			return 0
@@ -216,7 +219,7 @@ func winMain(smoke bool) int {
 	}
 	app.bg, _, _ = gdi.NewProc("CreateSolidBrush").Call(0xFAF6F3)
 	app.white, _, _ = gdi.NewProc("CreateSolidBrush").Call(0xffffff)
-	title := "MRR 部署管理中心   ·   " + version
+	title := managerTitle()
 	icon := call("LoadIconW", app.instance, 1)
 	if icon == 0 {
 		icon = call("LoadIconW", 0, 32512)
@@ -245,7 +248,24 @@ func winMain(smoke bool) int {
 		for _, id := range []int{tabConfig, tabDeploy, tabLog, tabHome} {
 			app.selectPage(id)
 		}
-		if len(app.widgets) < 20 || get(titleID) == "" {
+		app.openForm(&editorState{fresh: true})
+		for i, f := range formFields {
+			if f.masked() {
+				ch, _, _ := send.Call(app.widgets[inputID(i)], 0xd2, 0, 0)
+				if ch == 0 || get(inputID(i)) != "" {
+					return 15
+				}
+			}
+		}
+		app.editorClick(sectionNodes)
+		app.editorClick(sectionStorage)
+		app.leaveForm()
+		app.openForm(&editorState{session: editSession{visible: values{dbUser: "account-fixture", dbPass: "never-display"}}})
+		if get(inputID(2)) != "account-fixture" || get(inputID(3)) != "" {
+			return 16
+		}
+		app.leaveForm()
+		if len(app.widgets) < 60 || get(titleID) == "" || get(inputID(2)) != "" {
 			return 14
 		}
 		call("DestroyWindow", app.hwnd)

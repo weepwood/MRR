@@ -281,3 +281,41 @@ func hasFrontend(jar string) bool {
 	}
 	return index && asset
 }
+
+// The runtime list uses names relative to runtime/, independently of the
+// top-level ZIP checksums. Check exact coverage before running any wrapper.
+func verifyRuntime(stage string) error {
+	dir := filepath.Join(stage, "runtime")
+	sums := map[string]string{}
+	bad := errors.New("Nginx 或 WinSW 运行时文件清单不完整")
+	e := filepath.WalkDir(dir, func(p string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return bad
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel, e := filepath.Rel(dir, p)
+		if e != nil || !entry.Type().IsRegular() {
+			return bad
+		}
+		if rel == "SHA256SUMS" {
+			return nil
+		}
+		f, e := os.Open(p)
+		if e != nil {
+			return bad
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, e = io.Copy(h, f); e != nil {
+			return bad
+		}
+		sums[filepath.ToSlash(rel)] = hex.EncodeToString(h.Sum(nil))
+		return nil
+	})
+	if e != nil || sums["nginx/conf/mime.types"] == "" || sums["nginx/nginx.exe"] == "" || sums["winsw/WinSW-x64.exe"] == "" || verifyFiles(dir, sums) != nil {
+		return bad
+	}
+	return nil
+}

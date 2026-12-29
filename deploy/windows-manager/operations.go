@@ -166,6 +166,10 @@ func (t task) apply(action string) error {
 		return e
 	}
 	defer unlock()
+	return t.applyLocked(action, "")
+}
+func (t task) applyLocked(action, staged string) error {
+	var e error
 	t.log("核实服务注册、安装路径和现场状态")
 	s := inspect(t.pc, t.root)
 	if e = t.ready(s, action); e != nil {
@@ -185,9 +189,11 @@ func (t task) apply(action string) error {
 		}
 		return t.maintenance(c, false, true)
 	}
-	var stage string
+	stage := staged
 	m := s.current
-	if action == deploy {
+	if stage != "" {
+		m = t.chosen.Manifest
+	} else if action == deploy {
 		stage, e = os.MkdirTemp(filepath.Join(t.root, "staging"), "go-manager-")
 		if e != nil {
 			return errors.New("无法建立独立暂存目录")

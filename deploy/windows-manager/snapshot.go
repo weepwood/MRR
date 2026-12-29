@@ -18,7 +18,19 @@ const backend = "MRR-Backend"
 const gateway = "MRR-Gateway"
 const running = "运行中"
 const stopped = "已停止"
-const version = "0.1.0"
+const version = "0.2.0"
+
+// Populated by the release job. This is the origin of the tool, not the
+// running application's identity (which comes from the service probes).
+var bundleRelease string
+
+func managerTitle() string {
+	title := "MRR 部署管理中心   ·   " + version
+	if v, id, ok := strings.Cut(bundleRelease, "@"); ok && semver.MatchString(v) && len(id) == 40 && revision.MatchString(id) {
+		title += "   /   随包 v" + v + "  " + id[:8]
+	}
+	return title
+}
 
 type service struct {
 	state, root string
@@ -49,7 +61,7 @@ func same(a, b string) bool {
 }
 func plainDir(p string) bool {
 	f, e := os.Lstat(p)
-	return e == nil && f.IsDir() && f.Mode()&os.ModeSymlink == 0
+	return e == nil && f.IsDir() && f.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0
 }
 func currentPath(root, link string) (string, error) {
 	p := filepath.Join(root, link)
@@ -248,7 +260,7 @@ func (s snapshot) belongs() bool { return same(s.root, s.back.root) && same(s.ro
 func (s snapshot) summary() string {
 	switch {
 	case s.back.state == "未安装" && s.gate.state == "未安装":
-		return "未注册 MRR 服务，请先完成服务器初始化"
+		return "未注册 MRR 服务  ·  在「版本部署」选择全新安装"
 	case !s.belongs():
 		return "服务归属或查询权限待核实"
 	case s.linkError != "":
@@ -272,6 +284,9 @@ func (s snapshot) summary() string {
 	}
 }
 func (s snapshot) overview() string {
+	if s.back.state == "未安装" && s.gate.state == "未安装" {
+		return "开始部署 MRR\r\n\r\n1. 请使用管理员身份，在上方载入尚不存在的本机安装目录。\r\n2. 准备 JDK 21、PostgreSQL 16 专用空库和影像账号。\r\n3. 打开「版本部署」，选择完整 ZIP 并核对摘要，点击「全新安装」。\r\n\r\n已有数据或迁移自旧服务器时请按恢复规程操作，切勿使用首装生成新的主密钥。"
+	}
 	c := s.config
 	disk := "未核实"
 	if s.disk > 0 {

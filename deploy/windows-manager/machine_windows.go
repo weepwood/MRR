@@ -16,6 +16,8 @@ import (
 
 type windowsPC struct{}
 
+func hideCommand(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+
 func ptr(s string) *uint16 { p, _ := w.UTF16PtrFromString(s); return p }
 func (windowsPC) disk(root string) uint64 {
 	var n uint64

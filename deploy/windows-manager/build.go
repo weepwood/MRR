@@ -18,11 +18,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 )
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
- <assemblyIdentity type="win32" version="0.1.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
+ <assemblyIdentity type="win32" version="0.2.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
  <description>MRR Windows Deployment Manager</description>
  <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
@@ -165,7 +166,14 @@ func main() {
 	if _, e := os.Stat("vendor/modules.txt"); e == nil {
 		mode = "-mod=vendor"
 	}
-	command := exec.Command("go", "build", mode, "-buildvcs=false", "-trimpath", "-ldflags=-s -w -H=windowsgui -buildid=", "-o", out, ".")
+	flags := "-ldflags=-s -w -H=windowsgui -buildid="
+	if id := os.Getenv("MRR_MANAGER_RELEASE"); id != "" {
+		if !regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+@[0-9a-f]{40}$`).MatchString(id) {
+			panic("invalid package identity")
+		}
+		flags += " -X main.bundleRelease=" + id
+	}
+	command := exec.Command("go", "build", mode, "-buildvcs=false", "-trimpath", flags, "-o", out, ".")
 	command.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr

@@ -135,6 +135,8 @@ tr:hover td{background:#f8faff}
 .formGrid small{color:var(--muted)}
 .problem{margin:0 22px 16px}
 dialog{width:430px;padding:26px;border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 65px #0d234836;color:inherit}
+dialog.reviewSave{width:min(740px,88vw);max-height:85vh}
+.reviewSave table{margin-top:18px}
 dialog::backdrop,.overlay{background:#11274550}
 dialog p{font-size:14px;margin-top:14px}
 dialog .close{position:absolute;right:14px;top:14px}
@@ -155,6 +157,9 @@ dialog .end{justify-content:flex-end;margin-top:22px}
 .root{width:clamp(170px,27vw,400px);padding:8px 12px;border-radius:7px;border:1px solid var(--line);color:inherit;font:inherit}
 header strong{max-width:34%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .result{background:#eaf1ff;color:#244c91;overflow-wrap:anywhere}
+.busyStep{display:grid;gap:7px;min-width:215px}
+.busyStep progress{width:100%;height:9px;accent-color:var(--blue)}
+.busyStep small{color:var(--muted)}
 .overlay div{max-width:85%;overflow-wrap:anywhere}
 .session{padding:16px 20px 0;font-size:13px;color:var(--muted)}
 dd code,td,.headline h2{overflow-wrap:anywhere}

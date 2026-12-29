@@ -63,10 +63,14 @@ type Live struct {
 	local    func(string) bool
 	elevate  func() bool
 	editing  editSession
+	restore  selection
 	dbResult Finding
 	token    string
 }
 type StatusView struct {
+	Pending     string            `json:"pending"`
+	Schema      int               `json:"schema"`
+	Database    string            `json:"database"`
 	Root        string            `json:"root"`
 	Host        string            `json:"host"`
 	Admin       bool              `json:"admin"`
@@ -117,6 +121,13 @@ func (l *Live) status() StatusView {
 		Maintenance: c.maintenance, Entry: s.entry, Frontend: c.frontend, Business: c.app, Web: c.web, Management: c.management,
 		Version: s.current.Version, Commit: s.current.Commit, Summary: s.summary(), Free: "未核实", Settings: c.display,
 		Issues: c.issues, Unknown: c.unknown, Denied: map[string]string{}}
+	if s.current.valid() {
+		v.Schema = s.current.Config.Schema
+		v.Database = s.current.Database.Min + " – " + s.current.Database.Max
+	}
+	if t.editAllowed() {
+		v.Pending = pendingState(t.root)
+	}
 	if s.disk != 0 {
 		v.Free = fmt.Sprintf("%.1f GiB", float64(s.disk)/(1<<30))
 	}
@@ -171,7 +182,7 @@ func (l *Live) Elevate() error {
 	}
 	return nil
 }
-func (l *Live) clearEditor() { l.token = ""; l.editing = editSession{} }
+func (l *Live) clearEditor() { l.token = ""; l.editing = editSession{}; l.restore = selection{} }
 func (l *Live) Edit() (FormData, error) {
 	if !l.busy.TryLock() {
 		return FormData{}, errBusy
@@ -232,14 +243,33 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 		} else {
 			msg += "\n\nJDK 目录    " + input[javaKey] + "\n数据库    " + input[jdbcKey] + "\n请确认专用空库、影像配置、独占及密钥策略。将注册两项服务和日志轮转任务。"
 		}
-	} else if len(input) > 0 {
+	} else if id != "deploy" && len(input) > 0 {
 		return "", errors.New("此操作不接受配置参数")
 	}
 	if id == "deploy" || id == "install" {
 		if hash == "" || hash != t.chosen.Hash {
 			return "", errors.New("预检信息已失效，请重新选择 ZIP")
 		}
-		msg += "\n\n目标版本 v" + t.chosen.Manifest.Version + "\nSHA-256\n" + hash + "\n\n请确认已从可信渠道核对摘要和迁移兼容性。启动应用可能执行不可逆迁移，失败不自动回滚。"
+		if id == "deploy" {
+			j, e := t.reviewUpgrade(input)
+			if e == errReviewCancelled {
+				return "cancelled", nil
+			}
+			if e != nil {
+				return "", e
+			}
+			t.upgrade = j
+			msg += "\n\n当前版本 v" + j.From + " → 目标版本 v" + j.Target
+			if j.Manual {
+				msg += "\n未取得外部摘要，已选择人工核验。"
+			} else {
+				msg += "\n独立 SHA-256 一致。"
+			}
+			msg += "\n请再次确认备份、维护窗口与迁移兼容性。成功后保持维护，验收后手动恢复访问。"
+		} else {
+			msg += "\n\n目标版本 v" + t.chosen.Manifest.Version + "\n请确认已从可信渠道核对摘要和迁移兼容性。"
+		}
+		msg += "\nSHA-256\n" + hash + "\n启动应用可能执行不可逆迁移，失败不自动回滚。"
 	}
 	if id == "stop" {
 		msg += "\n将停止后端和网关，保留 PostgreSQL。"
@@ -273,6 +303,9 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 	}
 	if id == "save" {
 		return "配置已保存，备份位于 secrets 下的 config-backup-*。请在获批窗口重启 MRR。", nil
+	}
+	if id == "deploy" {
+		return "升级完成，已核实版本和健康，入口保持维护。请验收后手动恢复访问。", nil
 	}
 	return action + "完成", nil
 }

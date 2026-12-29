@@ -7,8 +7,8 @@ const backend = () => window.go.main.Live
 const message = e => typeof e === 'string' ? e : '无法读取操作结果，请检查本机状态后再继续。'
 
 export function useSession(){
- const page=ref('home'),stamp=ref('—'),history=ref([]),pkg=ref(null),error=ref(''),busy=ref(''),notice=ref('')
- const status=ref({denied:{}}),rootInput=ref(''),base=ref({}),progress=ref(''),fault=ref(''),pending=ref(false)
+ const stage=ref(''),page=ref('home'),stamp=ref('—'),history=ref([]),pkg=ref(null),error=ref(''),busy=ref(''),notice=ref('')
+ const status=ref({denied:{}}),rootInput=ref(''),base=ref({}),progress=ref(''),fault=ref('')
  let timer,unlisten,token='',checking=false
  const readOnly=computed(()=>!status.value.admin)
  const dirty=computed(()=>rootInput.value!==status.value.root)
@@ -16,6 +16,10 @@ export function useSession(){
  const blocked=computed(()=>!!denied('save'))
  const badge=computed(()=>fault.value?'状态未更新':status.value.summary)
  const state=reactive({
+  pending:computed(()=>status.value.pending),
+  schema:computed(()=>status.value.schema),
+  database:computed(()=>status.value.database),
+  fullCommit:computed(()=>status.value.commit),
   installed:computed(()=>!!status.value.root&&!status.value.fresh),
   running:computed(()=>status.value.running),
   paused:computed(()=>status.value.maintenance==='开启'),
@@ -29,7 +33,7 @@ export function useSession(){
   if(!s.admin)return '当前仅可查看和校验离线包。如需操作，请以管理员身份重新打开。'
   if(s.fresh)return s.denied.install && !s.denied.install.includes('ZIP') ? s.denied.install : ''
   if(page.value==='config' && s.issues?.length)return s.issues.join(' · ')
-  return denied(s.stopped?'start':'stop') || (pending.value?'配置已保存，请在获批窗口重启。':'')
+  return denied(s.stopped?'start':'stop') || ''
  })
  function record(task,note,ok=true){
   history.value.unshift({time:now(),task,note,ok})
@@ -47,14 +51,14 @@ export function useSession(){
  async function task(label,fn){
   if(busy.value)return false
   if(checking){notice.value='正在刷新状态，请稍后再试。';return false}
-  busy.value=label;progress.value='';notice.value=''
+  busy.value=label;stage.value='';progress.value='';notice.value=''
   try{return await fn()}
   catch(e){notice.value=message(e);record(label,notice.value,false);return false}
-  finally{busy.value=''}
+  finally{busy.value='';stage.value=''}
  }
  async function refresh(){return task('读取本机状态',()=>read())}
  async function init(){
-  unlisten=window.runtime.EventsOn('progress',s=>{progress.value=s})
+  unlisten=window.runtime.EventsOn('progress',s=>{progress.value=s;if(/^第 \d\/7 步/.test(s))stage.value=s})
   await refresh()
   timer=setInterval(async()=>{
    if(page.value!=='home'||busy.value||checking||dirty.value||document.hidden)return
@@ -66,7 +70,7 @@ export function useSession(){
  function load(){
   return task('载入安装目录',async()=>{
    if(!await read(rootInput.value))return false
-   pkg.value=null;error.value='';pending.value=false;go('home')
+   pkg.value=null;error.value='';go('home')
    return true
   })
  }
@@ -110,12 +114,27 @@ export function useSession(){
     if(result==='cancelled')return false
     record(labels[id],result)
     if(useZip)pkg.value=null
-    if(['restart','start','deploy','install','save'].includes(id))pending.value=id==='save'
-    go(id==='save'?'config':'home');notice.value=result
+    go(id==='save'?'config':id==='deploy'?'deploy':'home');notice.value=result
     return true
+   }finally{if(id==='deploy')pkg.value=null;await read()}
+  })
+ }
+ async function manage(label,call){
+  return task(label,async()=>{
+   try{
+    const result=await call()
+    if(result==='cancelled')return false
+    record(label,result);notice.value=result;return true
    }finally{await read()}
   })
  }
- return {record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
+ const backups={
+  list:()=>backend().Backups(status.value.root),
+  preview:(id,include)=>backend().PreviewRestore(status.value.root,id,include),
+  create:()=>manage('备份配置',()=>backend().BackupNow(status.value.root)),
+  restore:token=>manage('恢复配置',()=>backend().Restore(status.value.root,token))
+ }
+ const upgrades=()=>backend().Upgrades(status.value.root)
+ return {stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
   status,base,rootInput,progress,init,load,elevate,begin,denied,hint}
 }

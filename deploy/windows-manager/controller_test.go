@@ -56,7 +56,7 @@ func TestDesktopControls(t *testing.T) {
 	if _, err = l.Run("deploy", q.root, "wrong", "", nil); err == nil {
 		t.Fatal("bad digest")
 	}
-	if _, err = l.Run("deploy", q.root, l.job.chosen.Hash, "", nil); err != nil {
+	if _, err = l.Run("deploy", q.root, l.job.chosen.Hash, "", approval(t, q, l.job.chosen.Hash)); err != nil {
 		t.Fatal(err)
 	}
 	if l.job.chosen.Hash != "" || inspect(pc, q.root).current.Version != "1.2.18" {

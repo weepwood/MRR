@@ -19,6 +19,7 @@ const (
 )
 
 type task struct {
+	upgrade *journal
 	pc      machine
 	root    string
 	chosen  candidate
@@ -56,6 +57,9 @@ func (t task) ready(s snapshot, action string) error {
 	}
 	switch action {
 	case deploy:
+		if s.current.Version != "" && pendingState(t.root) != "" {
+			return errors.New("请先单独重启或启动并核实配置，再升级版本")
+		}
 		if !s.stopped() && !s.running() {
 			return errors.New("服务处于部分运行状态，不能切换版本")
 		}
@@ -166,6 +170,9 @@ func (t task) apply(action string) error {
 		return e
 	}
 	defer unlock()
+	if t.upgrade != nil {
+		return t.runUpgrade()
+	}
 	return t.applyLocked(action, "")
 }
 func (t task) applyLocked(action, staged string) error {
@@ -175,11 +182,14 @@ func (t task) applyLocked(action, staged string) error {
 	if e = t.ready(s, action); e != nil {
 		return e
 	}
+	if e = t.verifyContext(s.current); e != nil {
+		return e
+	}
 	if e = t.pc.reload(t.root, false); e != nil {
 		return e
 	}
 	c := s.config
-	manual := c.maintenance == "开启"
+	manual := c.maintenance == "开启" || t.upgrade != nil
 	if action == pause {
 		return t.maintenance(c, true, true)
 	}
@@ -188,6 +198,9 @@ func (t task) applyLocked(action, staged string) error {
 			return errors.New("健康或版本不一致，保持维护")
 		}
 		return t.maintenance(c, false, true)
+	}
+	if e = t.phase(2); e != nil {
+		return e
 	}
 	stage := staged
 	m := s.current
@@ -212,17 +225,29 @@ func (t task) applyLocked(action, staged string) error {
 			return errors.New("解压时现场状态已变化，未进入维护")
 		}
 	}
+	if e = t.phase(3); e != nil {
+		return e
+	}
+	if t.upgrade != nil {
+		now := inspect(t.pc, t.root)
+		if !unchanged(s, now) || t.verifyContext(now.current) != nil {
+			return errors.New("解压后现场已变化，未进入维护")
+		}
+	}
 	if s.running() {
 		t.log("阻断新业务请求并验证网关维护响应")
 		if e = t.maintenance(c, true, true); e != nil {
 			return e
 		}
+		if e = t.phase(4); e != nil {
+			return e
+		}
 		if !t.confirm("已核实网关维护响应。请核实在途请求、导出、迁移、OCR 和其他写入均已结束，计划任务和其他管理工具不会同时操作。" +
 			"\n\n只有确认独占后才可停止原服务。选择“否”将保留维护状态，不停止服务。") {
-			return errors.New("操作已取消，保留维护状态")
+			return errDrainCancelled
 		}
 		before := inspect(t.pc, t.root)
-		if before.config.maintenance != "开启" || before.entry != "维护响应 503" || before.health != "UP" || before.identity != "一致" || before.current.Commit != s.current.Commit || before.back != s.back || before.gate != s.gate || !before.config.ready() {
+		if t.verifyContext(before.current) != nil || before.config.maintenance != "开启" || before.entry != "维护响应 503" || before.health != "UP" || before.identity != "一致" || before.current.Commit != s.current.Commit || before.back != s.back || before.gate != s.gate || !before.config.ready() {
 			return errors.New("维护期间状态已变化，拒绝停止服务")
 		}
 		t.log("等待 MRR-Backend 和原工作进程退出")
@@ -237,6 +262,9 @@ func (t task) applyLocked(action, staged string) error {
 		}
 	} else {
 		if e = t.maintenance(c, true, false); e != nil {
+			return e
+		}
+		if e = t.phase(4); e != nil {
 			return e
 		}
 	}
@@ -261,6 +289,12 @@ func (t task) applyLocked(action, staged string) error {
 		return errors.New("原版本已变化，未切换")
 	}
 	if action == deploy {
+		if e = t.verifyContext(old); e != nil {
+			return e
+		}
+		if e = t.phase(5); e != nil {
+			return e
+		}
 		t.log("保留旧版本并切换 current 目录")
 		target := filepath.Join(t.root, "releases", m.dir())
 		if _, e := os.Lstat(target); !errors.Is(e, os.ErrNotExist) || os.Rename(stage, target) != nil {
@@ -279,6 +313,13 @@ func (t task) applyLocked(action, staged string) error {
 			return e
 		}
 	}
+	if e = t.phase(6); e != nil {
+		return e
+	}
+	loaded, loadErr := readPair(t.root)
+	if t.upgrade != nil && (loadErr != nil || loaded != t.upgrade.original) {
+		return errors.New("配置发生变化，保留维护，请核对后再启动")
+	}
 	t.log("启动唯一后端并核对健康、版本和 Git 提交")
 	if e = t.pc.control(t.root, backend, b, true); e != nil {
 		return e
@@ -288,6 +329,9 @@ func (t task) applyLocked(action, staged string) error {
 	}
 	if identity(c.management, m) != "一致" {
 		return errors.New("运行版本或提交不匹配，保留维护")
+	}
+	if e = t.phase(7); e != nil {
+		return e
 	}
 	if g.state == stopped {
 		t.log("启动 MRR-Gateway 并验证入口")
@@ -305,11 +349,16 @@ func (t task) applyLocked(action, staged string) error {
 		}
 	}
 	after := inspect(t.pc, t.root)
-	if !after.running() || !after.belongs() || after.health != "UP" || after.identity != "一致" || after.current.Commit != m.Commit || after.config.maintenance != c.maintenance || (!manual && after.entry != "首页及探针可达") || (manual && after.entry != "维护响应 503") {
+	if !after.running() || !after.belongs() || after.health != "UP" || after.identity != "一致" || after.current.Commit != m.Commit || after.config.maintenance != map[bool]string{true: "开启", false: "关闭"}[manual] || (!manual && after.entry != "首页及探针可达") || (manual && after.entry != "维护响应 503") {
 		if !manual && after.gate.state == running && after.belongs() {
 			_ = t.maintenance(c, true, true)
 		}
 		return errors.New("最终检查失败，请人工核实网关维护和业务状态")
+	}
+	if staged == "" && loadErr == nil {
+		if e = acknowledgeRestart(t.root, loaded); e != nil {
+			return e
+		}
 	}
 	return nil
 }

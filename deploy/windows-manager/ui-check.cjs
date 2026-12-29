@@ -26,8 +26,8 @@ async function check(engine,name,live=false) {
   const read=async()=>({...current,denied:!current.admin?{save:'只读',stop:'只读'}:picked?{}:{install:'选择 ZIP',deploy:'选择 ZIP'}})
   window.runtime={EventsOn:()=>()=>{},Quit:()=>{}}
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
-    picked=true;return {version:'2.0.2',hash:'1234',name:'fixture.zip',size:1048576,files:12}
-  }},Live:{Status:read,LoadRoot:async path=>{
+    picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
+  }},Live:{Upgrades:async()=>[],Backups:async()=>[{id:'fake',time:'11:12',valid:true,state:'完整'}],PreviewRestore:async()=>({token:'checked',rows:[{title:'全局日志',before:'WARN',after:'INFO'}]}),Restore:async(r,t)=>{window.restore=[r,t];return '恢复完成'},Status:read,LoadRoot:async path=>{
    current.root=path;current.admin=true;current.fresh=path.endsWith('New');picked=false
    return read()
   },Edit:async()=>({token:'session',base:{'spring.datasource.username':'fixture'}}),
@@ -43,7 +43,7 @@ async function check(engine,name,live=false) {
  await p.addInitScript(()=>{
   window.addEventListener('DOMContentLoaded',()=>{
    Object.assign(window.go.main.Desktop,{
-    Diagnose:async q=>({id:'safe',time:'10:11',demo:!q.root,fresh:q.root==='C:/New'||q.scenario==='conflict',text:'脱敏报告正文',items:[
+    Diagnose:async q=>({scenario:window.scanScene=q.scenario,id:'safe',time:'10:11',demo:!q.root,fresh:q.root==='C:/New'||q.scenario==='conflict',text:'脱敏报告正文',items:[
      {level:'ok',code:'ENV-01',name:'运行权限',detail:'核实成功'},
      {level:'fail',code:'NET-01',name:'入口端口',detail:'端口被占用',advice:'排查冲突',page:'deploy'}
     ]}),
@@ -88,21 +88,27 @@ async function check(engine,name,live=false) {
   assert.equal(await p.locator('td:last-child').getByText('可编辑',{exact:true}).count(),19)
   await click('编辑配置')
   await p.locator('input[id="field-spring.datasource.password"]').fill('secret-fixture')
-  await click('保存配置');await seen('编辑配置')
+  await click('保存配置');await seen('核对配置变更');await click('确认保存');await seen('编辑配置')
   assert.ok(!(await p.locator('body').innerText()).includes('secret-fixture'))
-  await click('安装与部署');await click('选择 ZIP 并校验');await click('一键部署')
-  await seen('服务已核实')
+  await click('备份与恢复');await p.locator('.backup-list button').first().click();await click('恢复 1 项');await seen('恢复完成')
+  assert.deepEqual(await p.evaluate(()=>window.restore),['C:/Existing','checked'])
+  await click('安装与部署');await click('选择 ZIP 并校验')
+  await p.fill('#expected','e'.repeat(64));await seen('禁止升级')
+  await p.fill('#expected','a'.repeat(64))
+  for(const box of await p.locator('.prechecks input').all())await box.check()
+  await click('一键部署')
+  await seen('操作已确认')
   await p.fill('#root','C:/New');await click('载入');await click('进入首装向导')
   await click('选择 ZIP 并校验');await click('填写首装配置')
   await p.locator('input[id="field-spring.datasource.password"]').fill('dummy-only')
   await click('验证数据库')
   await seen('只读验证已完成')
-  assert.deepEqual(await p.evaluate(()=>window.probed),['C:/New','1234',['@jdk','spring.datasource.password','spring.datasource.url','spring.datasource.username']])
+  assert.deepEqual(await p.evaluate(()=>window.probed),['C:/New','a'.repeat(64),['@jdk','spring.datasource.password','spring.datasource.url','spring.datasource.username']])
   await click('一键安装')
   await seen('操作已确认')
   assert.deepEqual(await p.evaluate(()=>window.calls),[
    ['stop','C:/Existing','','',false],['save','C:/Existing','','session',true],
-   ['deploy','C:/Existing','1234','',false],['install','C:/New','1234','',false]
+   ['deploy','C:/Existing','a'.repeat(64),'',false],['install','C:/New','a'.repeat(64),'',false]
   ])
   assert.deepEqual(errors,[])
   console.log(name,'Windows view passed with isolated bridge, read-only, root, stop, edit, deploy, first install')
@@ -128,6 +134,25 @@ async function check(engine,name,live=false) {
  await p.locator('input[id="field-spring.datasource.password"]').fill('dummy-secret-test')
  await action('保存演练配置','确认保存'); await seen('test_account')
  assert.ok(!(await p.locator('body').innerText()).includes('dummy-secret-test'))
+ await seen('配置待重启')
+ await click('备份与恢复')
+ await p.locator('.backup-list button').first().click()
+ await seen('test_account')
+ await click('恢复 1 项');await click('确认')
+ await seen('配置待重启')
+ await scene('recovery');await p.locator('.backup-list button').first().click()
+ await seen('保留当前凭据')
+ for(const width of [908,1152]){
+  await p.setViewportSize({width,height:width<1000?634:792})
+  assert.equal(await p.evaluate(()=>[...document.querySelectorAll('main,article,table,.diff,.recovery')].some(el=>el.scrollWidth>el.clientWidth+2)),false)
+ }
+ await p.getByLabel('含可编辑凭据').check()
+ await seen('将更新')
+ await click('恢复 4 项');await click('确认');await click('确认恢复凭据')
+ await seen('配置待重启')
+ await click('安装与部署');await click('使用演练包')
+ assert.ok(await p.getByRole('button',{name:'模拟部署'}).isDisabled())
+ await action('重启 MRR','重启')
  await scene('fresh');await click('选择 ZIP 并校验');await seen('摘要不匹配')
  await click('使用演练包');await click('填写首装配置');await click('一键安装演练');await seen('缺少演练口令')
  await click('填入演练凭据')
@@ -137,10 +162,26 @@ async function check(engine,name,live=false) {
  await action('一键安装演练','模拟安装');await seen('服务运行正常')
  await scene('readonly');assert(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
  await scene('busy');assert(await p.getByRole('button',{name:'重启 MRR'}).isDisabled())
- await scene('running');await click('部署新版本');await click('使用演练包');await action('模拟部署','模拟部署')
- await seen('v1.2.18')
+ await scene('running');await click('部署新版本');await click('使用演练包')
+ for(const width of [908,1152]){
+  await p.setViewportSize({width,height:width<1000?634:792})
+  assert.equal(await p.evaluate(()=>[...document.querySelectorAll('main,article,table,.metadata,.versions,.upgrade')].some(el=>el.scrollWidth>el.clientWidth+2)),false)
+ }
+ await click('填入演练摘要')
+ for(const box of await p.locator('.prechecks input').all())await box.check()
+ await action('模拟部署','模拟部署')
+ await seen('升级完成')
+ await action('恢复访问','恢复访问')
+ await scene('upgradeFail');await p.locator('.exception input').check()
+ for(const box of await p.locator('.prechecks input').all())await box.check()
+ await click('模拟部署');await click('已人工核验')
+ await p.locator('dialog[open]').getByRole('button',{name:'模拟部署'}).click()
+ await seen('最后记录在')
+ await seen('启动与健康检查')
+ await click('检查与诊断')
+ assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed 4 sizes, 5 routes, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed 4 sizes, 5 routes, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})

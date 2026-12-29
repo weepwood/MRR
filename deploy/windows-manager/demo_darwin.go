@@ -41,6 +41,10 @@ func simulateScan(r *Scan, in ScanRequest) {
 		s.config.maintenance = "开启"
 		s.entry = "维护响应 503"
 	}
+	if in.Scenario == "upgradeFail" && in.Paused {
+		s.health = "未就绪"
+		s.identity = "未核实"
+	}
 	if in.Scenario == "fault" {
 		s.identity = "不一致"
 		s.entry = "探针未通过"

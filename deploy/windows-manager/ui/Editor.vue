@@ -62,6 +62,9 @@ async function submit(){
   for(const f of props.fields)if(f.key.startsWith('logging.level.')){if(changes[f.key])changes[f.key]=changes[f.key].toUpperCase()}
   if(changes['image.basePath'])changes['image.basePath']=changes['image.basePath'].replaceAll('\\','/')
   problem.value=''
+  if(live&&!props.fresh){
+   for(const key of Object.keys(changes))if(changes[key]!==true)input[key]=changes[key]
+  }
   emit('submit',live?input:changes)
  }catch{problem.value='配置校验组件没有响应，请重试。'}finally{saving.value=false}
 }

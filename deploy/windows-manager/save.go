@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 func randomText(n int) string {
@@ -44,8 +43,8 @@ func exactFile(path, text string) bool {
 }
 
 func commitChanges(root string, before configPair, changed map[string]string, replace func(string, string) error) error {
-	id := time.Now().UTC().Format("20060102T150405Z") + "-" + randomText(6)
-	backup := filepath.Join(root, "secrets", "config-backup-"+id)
+	id := newID()
+	backup := filepath.Join(root, "secrets", backupPrefix+id)
 	if newPrivateDir(backup) != nil {
 		return errors.New("无法创建受限备份目录，未写入配置")
 	}
@@ -64,8 +63,33 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 			defer os.Remove(temp[key])
 		}
 	}
+	if sealBackup(backup, id, before) != nil {
+		return errors.New("备份完整性记录失败，未写入配置")
+	}
+	if _, b := verifyBackup(root, id); !b.Valid {
+		return errors.New("备份未通过复核，未写入配置")
+	}
 	if now, e := readPair(root); e != nil || before != now {
 		return errors.New("备份时配置已被修改，拒绝覆盖")
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	after := before
+	if v, ok := changed[prodFile]; ok {
+		after.prod = v
+	}
+	if v, ok := changed[secretFile]; ok {
+		after.secret = v
+	}
+	dir := filepath.Dir(backup)
+	marker := filepath.Join(dir, pendingName)
+	prior, err := readRegular(marker, 128)
+	if err != nil && !os.IsNotExist(err) {
+		return errors.New("无法读取待重启记录")
+	}
+	if storeRecord(dir, pendingName, fingerprint(after)) != nil {
+		return errors.New("无法记录待重启状态，未写入配置")
 	}
 	var done []string
 	restore := func() error {
@@ -75,6 +99,11 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 			if !exactFile(path, changed[key]) || writeNew(temp[key], old[key]) != nil || os.Rename(temp[key], path) != nil || !exactFile(path, old[key]) {
 				return errors.New("配置写入中断，需人工核对 secrets 下的备份 " + filepath.Base(backup))
 			}
+		}
+		if err == nil {
+			_ = storeRecord(dir, pendingName, prior)
+		} else {
+			_ = os.Remove(marker)
 		}
 		return errors.New("保存中断，已撤销本次替换，请核对配置占用及文件版本")
 	}
@@ -90,6 +119,9 @@ func commitChanges(root string, before configPair, changed map[string]string, re
 		if !exactFile(path, changed[key]) {
 			return restore()
 		}
+	}
+	if pair, e := readPair(root); e != nil || pair != after {
+		return errors.New("落盘后配置与预期不符，请人工核对文件与备份")
 	}
 	return nil
 }

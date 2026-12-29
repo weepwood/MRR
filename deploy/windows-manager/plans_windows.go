@@ -15,6 +15,8 @@ type planJob struct{ mode, name, home string }
 func locatePlan(mode string, create bool) (planJob, error) {
 	j := planJob{mode: mode}
 	switch mode {
+	case localMode:
+		j.name = "MRR-Manager-LocalWAL"
 	case vaultMode:
 		j.name = "MRR-Manager-Vault"
 	case dailyMode:
@@ -106,7 +108,7 @@ func (l *Live) ReadPlan(mode, root string) (view PlanView, err error) {
 		return PlanView{}, errBusy
 	}
 	defer l.busy.Unlock()
-	if mode == vaultMode || !l.job.pc.admin() || mode == dailyMode && !same(root, l.job.root) {
+	if mode == localMode || mode == vaultMode || !l.job.pc.admin() || mode == dailyMode && !same(root, l.job.root) {
 		return PlanView{}, planErr
 	}
 	if mode == dailyMode && l.job.editAllowed() {
@@ -169,7 +171,7 @@ func (l *Live) ChangePlan(mode, op, root, revision, input string) (PlanView, err
 	defer l.busy.Unlock()
 	t := l.job
 	who := dutyActor()
-	if mode == vaultMode || !t.pc.admin() || who == "" || mode == dailyMode && (!same(root, t.root) || !isWatchLocal(root)) {
+	if mode == localMode || mode == vaultMode || !t.pc.admin() || who == "" || mode == dailyMode && (!same(root, t.root) || !isWatchLocal(root)) {
 		return empty, planErr
 	}
 	j, e := locatePlan(mode, false)
@@ -334,7 +336,7 @@ func revokeDaily(root string) error {
 }
 
 func planCLI() bool {
-	if len(os.Args) != 2 || os.Args[1] != dailyMode && os.Args[1] != peerMode && os.Args[1] != vaultMode {
+	if len(os.Args) != 2 || os.Args[1] != dailyMode && os.Args[1] != peerMode && os.Args[1] != vaultMode && os.Args[1] != localMode {
 		return false
 	}
 	token, e := w.GetCurrentProcessToken().GetTokenUser()
@@ -346,7 +348,7 @@ func planCLI() bool {
 	if e != nil || j.home == "" || ex != nil || !same(exe, j.exe()) || !privatePath(exe, false) {
 		os.Exit(51)
 	}
-	if j.mode == vaultMode {
+	if j.mode == vaultMode || j.mode == localMode {
 		if j.runVault() != nil {
 			os.Exit(53)
 		}
@@ -388,7 +390,7 @@ func (j planJob) run() error {
 			return planErr
 		}
 		t := task{root: p.Root, pc: windowsPC{}, log: func(string) {}}
-		t.pg.bin = filepath.Join(filepath.Dir(j.home), "PostgreSQL", "16", "bin")
+		t.pg.bin = pgBin(filepath.Dir(j.home))
 		e = p.daily(now, func() error { return p.save(j.home) }, func() error { return p.scheduledDump(t) })
 	} else {
 		if p.Last != "" && elapsed(now, p.Last) < 4*time.Minute {

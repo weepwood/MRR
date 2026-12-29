@@ -28,6 +28,9 @@ async function check(engine,name,live=false) {
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
     picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
   }},Live:{
+    LocalDatabase:async(root,op,token)=>({database:'imgapi',port:'5432',checked:op!=='identify',token:op==='check'?'ok':'',ready:op==='authorize'&&token==='ok',version:'16.16',sessions:5,max:100,bytes:10000}),
+    ReadLocalVault:async()=>({attached:true,spec:{host:'127.0.0.1',database:'imgapi',port:'5432',drive:'D',clock:'02:00',weekday:7,keep:0}}),
+    LocalVaultAction:async(root,op,id,spec)=>({id:'sample',spec,attached:true,ready:op==='check',enabled:op==='enable',stream:true,covered:true,copies:[{time:'12:00',bytes:32000}]}),
     ReadVault:async()=>window.vaultState||{},
     VaultAction:async(op,id,spec)=>{
      window.vaultCalls??=[]
@@ -257,6 +260,11 @@ async function check(engine,name,live=false) {
   assert.equal(await p.locator('#entryURL').count(),0)
   await click('运行')
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('配置');await click('数据库管理');await seen('imgapi');await click('检查现有数据库');await click('配置专用账号')
+  await p.locator('.single input[type=password]').fill('test-fixture');await click('核对并授权')
+  await click('本机物理备份');await seen('本机数据库与备份位置')
+  assert.equal(await p.locator('#vaultHost').count(),0)
+  await click('检查连接');await click('启用本机物理备份');await seen('本机物理备份运行中')
   await click('备份');await click('异机备份')
   await p.fill('#vaultHost','192.168.1.18');await click('准备目录');await click('检查连接');await click('启用异机备份')
   await seen('异机备份运行中');await click('停用计划');await seen('已撤销授权')
@@ -325,6 +333,9 @@ async function check(engine,name,live=false) {
   await click('重新预检');await seen('请重填 JDK')
   assert.ok(await button('填写首装配置').isDisabled())
   await jdk.fill(oldJDK);await click('重新预检');await click('填写首装配置')
+  await click('离线新建 PostgreSQL 16')
+  assert.equal(await p.locator('input[id="field-spring.datasource.password"]').count(),0)
+  await click('连接已有空库')
   await p.locator('input[id="field-spring.datasource.password"]').fill('dummy-only')
   await click('验证数据库')
   await seen('只读验证已完成')
@@ -341,6 +352,11 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
+ await click('备份');await click('本机物理备份');await click('数据库管理');await click('检查现有数据库')
+ await click('配置专用账号');await click('模拟授权');await click('本机物理备份')
+ assert.equal(await p.locator('#vaultHost').count(),0)
+ await p.check('#vaultRetain');await click('检查连接');await action('启用本机物理备份','确认演练');await seen('本机物理备份运行中')
+ await click('模拟中断');await seen('备份需要检查');await click('模拟重连');await seen('本机物理备份运行中')
  await click('备份');await click('异机备份');await seen('在独立备份机上设置')
  await p.fill('#vaultHost','127.0.0.1');assert.ok(await button('检查连接').isDisabled())
  await p.fill('#vaultHost','192.168.20.15')

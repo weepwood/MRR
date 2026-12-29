@@ -5,6 +5,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"debug/pe"
@@ -16,18 +17,20 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"mrr.local/manager/internal/pgdist"
 	"mrr.local/manager/internal/webview2"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
- <assemblyIdentity type="win32" version="0.13.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
+ <assemblyIdentity type="win32" version="0.14.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
  <description>MRR Windows Deployment Manager</description>
  <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
@@ -197,11 +200,19 @@ func prepareInstaller(path string) error {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--prepare-postgres" {
+		check(preparePostgres())
+		return
+	}
 	installer := filepath.Join("build", webview2.Name)
 	if len(os.Args) == 2 && os.Args[1] == "--prepare-webview2" {
 		check(prepareInstaller(installer))
 		fmt.Println("Verified Microsoft WebView2 x64 offline installer", webview2.Version, webview2.Digest)
 		return
+	}
+	pg, e := os.ReadFile("build/pg16.zip")
+	if e != nil || fmt.Sprintf("%x", sha256.Sum256(pg)) != pgdist.Payload {
+		panic("prepare verified PG16 with go run build.go --prepare-postgres")
 	}
 	if err := webview2.Check(installer); err != nil {
 		panic(fmt.Errorf("prepare verified offline payload with go run build.go --prepare-webview2: %w", err))
@@ -241,4 +252,84 @@ func main() {
 	_, e = io.Copy(h, exe)
 	check(e)
 	fmt.Println(hex.EncodeToString(h.Sum(nil)) + "  " + filepath.Base(out))
+}
+
+// Keep the vendor's compressed bytes to make this independent of deflater versions.
+func preparePostgres() error {
+	path := "build/pg16-source.zip"
+	if e := os.MkdirAll("build", 0755); e != nil {
+		return e
+	}
+	if _, e := os.Lstat(path); os.IsNotExist(e) {
+		client := http.Client{Timeout: 12 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, e := client.Get(pgdist.Source)
+		if e != nil {
+			return e
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			return fmt.Errorf("EDB HTTP %d", res.StatusCode)
+		}
+		f, e := os.CreateTemp("build", "edb-*")
+		if e != nil {
+			return e
+		}
+		defer os.Remove(f.Name())
+		h := sha256.New()
+		n, e := io.Copy(io.MultiWriter(f, h), io.LimitReader(res.Body, pgdist.Size+1))
+		if f.Close() != nil || e != nil || n != pgdist.Size || hex.EncodeToString(h.Sum(nil)) != pgdist.Digest {
+			return errors.New("invalid EDB download")
+		}
+		if e = os.Rename(f.Name(), path); e != nil {
+			return e
+		}
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, e := io.Copy(h, io.LimitReader(f, pgdist.Size+1))
+	if n != pgdist.Size || e != nil || hex.EncodeToString(h.Sum(nil)) != pgdist.Digest {
+		return errors.New("unexpected PostgreSQL 16 source archive")
+	}
+	z, e := zip.NewReader(f, n)
+	if e != nil {
+		return e
+	}
+	var b bytes.Buffer
+	out := zip.NewWriter(&b)
+	for _, entry := range z.File {
+		name, ok := strings.CutPrefix(entry.Name, "pgsql/")
+		if !ok || !entry.Mode().IsRegular() {
+			continue
+		}
+		if !strings.HasPrefix(name, "bin/") && !strings.HasPrefix(name, "share/") && !strings.HasPrefix(name, "lib/") && name != "server_license.txt" && name != "commandlinetools_3rd_party_licenses.txt" {
+			continue
+		}
+		if !filepath.IsLocal(name) || strings.ContainsAny(name, ":\\") {
+			return errors.New("invalid EDB path")
+		}
+		r, e := entry.OpenRaw()
+		if e != nil {
+			return e
+		}
+		raw, e := out.CreateRaw(&zip.FileHeader{Name: name, Method: entry.Method, CRC32: entry.CRC32, CompressedSize64: entry.CompressedSize64, UncompressedSize64: entry.UncompressedSize64, CompressedSize: entry.CompressedSize, UncompressedSize: entry.UncompressedSize})
+		if e != nil {
+			return e
+		}
+		if _, e = io.Copy(raw, r); e != nil {
+			return e
+		}
+	}
+	if e = out.Close(); e != nil {
+		return e
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(b.Bytes()))
+	fmt.Println("PostgreSQL 16.16 runtime", digest, b.Len())
+	if digest != pgdist.Payload {
+		return errors.New("unrecognized runtime")
+	}
+	return os.WriteFile("build/pg16.zip", b.Bytes(), 0644)
 }

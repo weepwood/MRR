@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 
@@ -29,6 +30,9 @@ def notices(target):
         if not found:
             raise RuntimeError("Missing license for " + name)
     if target == "windows":
+        with zipfile.ZipFile(HERE / "build/pg16.zip") as runtime:
+            for name in ("server_license.txt", "commandlinetools_3rd_party_licenses.txt"):
+                result.append("PostgreSQL 16.16 · " + name + "\n" + runtime.read(name).decode("utf-8", errors="replace"))
         result.append("Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64)\n"
                       "Copyright Microsoft Corporation. Distributed as an unmodified installer.\n"
                       "https://developer.microsoft.com/microsoft-edge/webview2/")

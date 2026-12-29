@@ -21,7 +21,7 @@ import (
 
 // This is Microsoft's full x64 standalone installer, never its web bootstrapper.
 //
-//go:embed build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+//go:embed build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe build/pg16.zip
 var setupAssets embed.FS
 
 const elevatedBoot = "--webview2-elevated"
@@ -138,3 +138,5 @@ func beforeWindow(smoke bool) bool {
 	}
 	return proceed
 }
+
+func init(){singlePayload=func()([]byte,error){return setupAssets.ReadFile("build/pg16.zip")}}

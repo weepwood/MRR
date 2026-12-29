@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"debug/pe"
 	"errors"
+	"fmt"
 	"io"
+	"mrr.local/manager/internal/pgdist"
 	"mrr.local/manager/internal/webview2"
 	"os"
 	"path/filepath"
@@ -55,6 +57,11 @@ func TestReleaseArchive(t *testing.T) {
 	if e := verifyBundledInstaller(actual, filepath.Join("build", webview2.Name)); e != nil {
 		t.Fatal(e)
 	}
+	payload, err := os.ReadFile("build/pg16.zip")
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(payload)) != pgdist.Payload || !bytes.Contains(actual, payload) {
+		t.Fatal("missing or unverified PG16 runtime")
+	}
+	t.Log("Verified embedded PostgreSQL 16.16", pgdist.Payload)
 	t.Log("Verified embedded Microsoft WebView2 x64", webview2.Version, webview2.Digest)
 	if !bytes.Contains(actual, []byte(pkg.Manifest.Version+"@"+pkg.Manifest.Commit)) {
 		t.Fatal("manager build and package manifest identify different releases")

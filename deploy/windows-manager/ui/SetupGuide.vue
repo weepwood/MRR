@@ -70,7 +70,7 @@ async function inspect(){
    <div class="row"><strong>服务器准备</strong><span class="spacer"/>
     <button v-if="pkg" class="text" :disabled="blocked||working" @click="inspect"><RefreshCw/>重新预检</button>
    </div>
-   <p v-if="!pkg">准备 JDK 21、PostgreSQL 16 专用空库和影像账号。安装目录由程序创建。</p>
+   <p v-if="!pkg">准备 JDK 21 和影像账号。可选择离线新建 PostgreSQL 16，或连接专用空库。安装目录由程序创建。</p>
    <p v-if="blocked||reason&&!allowed&&pkg" class="warn">{{changed?'请先在顶部载入正确的安装目录。':limited?'请先以管理员身份打开。':reason}}</p>
    <p role="alert" v-else-if="problem" class="warn">{{problem}}</p>
    <p v-else-if="pkg&&!scan" class="warn">当前设置尚未核实，请重新预检。</p>

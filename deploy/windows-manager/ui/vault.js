@@ -45,3 +45,32 @@ export function createVault(){
   }
  }
 }
+
+export function localDatabase(root){
+ const simulated=createVault()
+ let data
+ const reset=()=>{
+  data={database:'imgapi',port:'5432'}
+  simulated.reset?.()
+ }
+ reset()
+ const inspect=async(path,op,token,user,pass)=>{
+  if(__LIVE__)return window.go.main.Live.LocalDatabase(path,op,token,user,pass)
+  if(op==='authorize'&&data.checked)Object.assign(data,{ready:true,token:'',drive:'D'})
+  if(op==='check')Object.assign(data,{checked:true,token:data.ready?'':'demo',version:'16.16',bytes:92*GiB,sessions:12,max:100})
+  return {...data}
+ }
+ const read=async()=>{
+  if(__LIVE__)return window.go.main.Live.ReadLocalVault(root())
+  const r=await simulated.read()
+  if(!r.enabled)r.spec={...defaults(),host:'127.0.0.1',port:'5432',drive:'E',database:'imgapi'}
+  r.attached=!!data.ready
+  return r
+ }
+ return {inspect,read,reset,
+  async run(op,id,spec){
+   if(__LIVE__)return window.go.main.Live.LocalVaultAction(root(),op,id,spec)
+   return {...await simulated.run(op,id,spec),attached:true,storageNote:spec.drive==='D'?'数据库与备份位于同一磁盘，请另存离线副本。':'系统显示为不同磁盘，仍请另存离线副本。'}
+  }
+ }
+}

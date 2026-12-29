@@ -3,16 +3,18 @@ import {computed,ref,onMounted,onBeforeUnmount} from 'vue'
 import {ArrowLeft,ArrowRight,RefreshCw,HardDrive,Server,DatabaseBackup,RadioTower,ShieldCheck,TriangleAlert,Play,FolderPlus,CheckCircle2} from 'lucide-vue-next'
 import {defaults} from './vault'
 import {days,scheduleLabel} from './plans'
-const props=defineProps(['api','limited'])
+const props=defineProps(['api','limited','local'])
 const emit=defineEmits(['go','activity','record'])
 const live=!!__LIVE__
 const state=ref({}),form=ref(defaults()),retain=ref(false),quantity=ref('2')
 const error=ref(''),info=ref(''),busy=ref(false),loaded=ref(false),checked=ref(''),modal=ref(),pending=ref('')
+const caption=computed(()=>props.local?'本机物理备份':'异机备份')
+const folder=computed(()=>props.local?'MRR-LocalVault':'MRR-Vault')
 const spec=computed(()=>({...form.value,keep:retain.value?Number(quantity.value):0}))
 const validDrive=computed(()=>/^[C-Z]$/.test(form.value.drive))
 const valid=computed(()=>{
  const {host,database,port,clock}=form.value
- return validDrive.value&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)&&host.split('.').length===4&&host.split('.').every(x=>/^(0|[1-9]\d{0,2})$/.test(x)&&Number(x)<256)&&/^[1-9]\d{0,4}$/.test(port)&&Number(port)<65536&&/^[a-zA-Z_][a-zA-Z_0-9]{0,62}$/.test(database)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)&&(!retain.value||/^[2-8]$/.test(quantity.value))
+ return validDrive.value&&(props.local?host==='127.0.0.1':/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)&&host.split('.').length===4&&host.split('.').every(x=>/^(0|[1-9]\d{0,2})$/.test(x)&&Number(x)<256))&&/^[1-9]\d{0,4}$/.test(port)&&Number(port)<65536&&/^[a-zA-Z_][a-zA-Z_0-9]{0,62}$/.test(database)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)&&(!retain.value||/^[2-8]$/.test(quantity.value))
 })
 const verified=computed(()=>valid.value&&checked.value===JSON.stringify(spec.value))
 const problem=computed(()=>state.value.warning||state.value.problem)
@@ -41,7 +43,7 @@ async function read(silent=false){
  }catch(e){
   if(current!==seq)return
   loaded.value=false;checked.value=''
-  error.value=typeof e==='string'?e:'无法核对异机备份状态，请刷新。'
+  error.value=typeof e==='string'?e:'无法核对备份状态，请刷新。'
  }
 }
 onMounted(()=>{read();if(live)timer=setInterval(()=>{if(!document.hidden&&state.value.enabled)read(true)},20000)})
@@ -63,7 +65,7 @@ async function execute(op){
   if(op==='prepare')info.value='目录已就绪。请 DBA 放好凭据文件和根证书，再检查连接。'
   if(op==='full')info.value=live?'已请求全量备份，请等待后台任务接收并核验。':'补做全量已完成，清单与归档核对通过。'
   if(op==='disable')info.value='已撤销授权，原备份组全部保留。'
-  emit('record','异机备份',names[op],true)
+  emit('record',caption.value,names[op],true)
  }catch(e){
   checked.value=''
   error.value=typeof e==='string'?e:'操作未完成，请核实计划和权限。'
@@ -77,11 +79,11 @@ async function execute(op){
 <section class="vault">
  <div class="heading">
   <button class="btn back icon" aria-label="返回备份" @click="emit('go','archives')"><ArrowLeft/></button>
-  <h1>异机备份</h1>
+  <h1>{{caption}}</h1>
   <span v-if="!live">本地演练 · 示例数据，不连接数据库</span>
   <button class="btn" :disabled="busy||limited" @click="read()"><RefreshCw/>刷新</button>
  </div>
- <div v-if="limited" class="hint">请在独立的 Windows 备份机上，以管理员身份打开。</div>
+ <div v-if="limited" class="hint">请以管理员身份载入正确的本机目录。</div>
  <div v-if="error" class="problem" role="alert">{{error}}</div>
  <div v-if="info" class="hint result" role="status">{{info}}</div>
  <template v-if="loaded&&!limited">
@@ -89,7 +91,7 @@ async function execute(op){
    <article class="vaultSummary">
     <div class="vtop">
      <div class="statusIcon" :class="{warn:problem,pending:!problem&&!protectedNow}"><component :is="problem?TriangleAlert:protectedNow?ShieldCheck:RefreshCw"/></div>
-     <div><h2>{{problem?'备份需要检查':state.running?'正在接收全量备份':protectedNow?'异机备份运行中':'等待备份机接收'}}</h2>
+     <div><h2>{{problem?'备份需要检查':state.running?'正在接收全量备份':protectedNow?caption+'运行中':'等待首次备份'}}</h2>
       <p>{{state.beat?'最近检查 '+state.beat:'等待首次心跳'}} · {{frequency}} 全量备份</p>
      </div>
      <button class="btn primary" :disabled="busy||!state.stream||state.running" @click="choose('full')"><DatabaseBackup/>立即全量备份</button>
@@ -97,7 +99,7 @@ async function execute(op){
     <div class="route">
      <div><Server/><div><small>数据库服务器</small><b>{{form.host}}:{{form.port}}</b></div></div>
      <div class="to"><ArrowRight/></div>
-     <div><HardDrive/><div><small>本机备份目录</small><b>{{form.drive}}:\MRR-Vault</b></div></div>
+     <div><HardDrive/><div><small>本机备份目录</small><b>{{form.drive}}:\{{folder}}</b></div></div>
      <div class="free"><small>磁盘可用</small><b>{{size(state.free)}}</b></div>
     </div>
     <div class="issue" v-if="state.warning">{{state.warning}}</div>
@@ -120,11 +122,18 @@ async function execute(op){
    <div class="vfoot"><button v-if="!live" class="btn" @click="choose(state.stream?'gap':'resume')">{{state.stream?'模拟中断':'模拟重连'}}</button><p>更改计划需先停用。旧组会保留，不会继续轮换。</p><button class="btn" @click="choose('disable')">停用计划</button></div>
   </template>
   <template v-else>
+   <article v-if="local&&!state.attached" class="connectLocal">
+    <h3><ShieldCheck/>接入已有 MRR 数据库</h3>
+    <div class="formArea"><p>先检查正在使用的数据库并配置专用账号。无需重新安装，不改动现有数据。</p>
+    <button class="btn primary" @click="emit('go','single')">数据库管理<ArrowRight/></button></div>
+   </article>
+   <template v-else>
    <article>
-    <h3><HardDrive/>在独立备份机上设置<span class="pill dim">未启用</span></h3>
+    <h3><HardDrive/>{{local?'本机数据库与备份位置':'在独立备份机上设置'}}<span class="pill dim">未启用</span></h3>
     <div class="formArea">
-     <p>用另一台常开的 Windows 电脑接收整个 PostgreSQL 16 集群。首次立即全量，以后每周全量，同时持续接收日志。</p>
-     <div class="grid">
+     <p v-if="local">当前 MRR · <b>{{form.database}}</b> · {{form.host}}:{{form.port}}　使用已保存的本机连接</p>
+     <p v-else>用另一台常开的 Windows 电脑接收整个 PostgreSQL 16 集群。首次立即全量，以后每周全量，同时持续接收日志。</p>
+     <div v-if="!local" class="grid">
       <label>数据库服务器 IP<input id="vaultHost" autocomplete="off" placeholder="例如 192.168.20.15" v-model.trim="form.host"/></label>
       <label>端口<input id="vaultPort" inputmode="numeric" v-model.trim="form.port"/></label>
       <label>MRR 数据库名<input id="vaultDB" v-model.trim="form.database"/></label>
@@ -132,10 +141,11 @@ async function execute(op){
      <div class="policy">
       <b>本机备份盘</b>
       <input id="vaultDrive" aria-label="盘符" maxlength="1" :value="form.drive" @input="form.drive=$event.target.value.toUpperCase()"/>
-      <span>:\MRR-Vault</span>
-      <button class="btn" :disabled="!validDrive" @click="choose('prepare')"><FolderPlus/>准备目录</button>
+      <span>:\{{folder}}</span>
+      <button v-if="!local" class="btn" :disabled="!validDrive" @click="choose('prepare')"><FolderPlus/>准备目录</button>
      </div>
-     <p>请用已加密的固定盘。首次准备目录后，由 DBA 放入 replica.pgpass 与 root.crt。无需在界面填写口令。</p>
+     <p v-if="local">{{verified&&state.storageNote?state.storageNote:'请使用独立加密盘，检查时会自动准备目录。不同盘符也可能属于同一块硬盘。'}}</p>
+     <p v-else>请用已加密的固定盘。首次准备目录后，由 DBA 放入 replica.pgpass 与 root.crt。无需在界面填写口令。</p>
     </div>
    </article>
    <article>
@@ -149,14 +159,15 @@ async function execute(op){
       <span v-else>保留全部备份及日志</span>
      </div>
      <p>全量和日志均压缩保存。建议保留 2 份。仅在核实剩余全量和日志连续后清理过期备份。</p>
-     <p v-if="!valid" class="invalid">请核对内网 IP、端口、库名、盘符、时间和保留份数。</p>
+     <p v-if="!valid" class="invalid">{{local?'请核对盘符、时间和保留份数。':'请核对内网 IP、端口、库名、盘符、时间和保留份数。'}}</p>
      <div class="buttons">
       <div><strong>{{verified?'连接与权限检查通过':'先检查连接，再确认启用'}}</strong><p>{{verified?'本机可用 '+size(state.free)+' · 数据库约 '+size(state.databaseBytes):'仅用于已授权的 MRR 专用集群。'}}</p></div>
       <button class="btn" :class="{primary:!verified}" :disabled="!valid" @click="choose('check')">检查连接</button>
-      <button class="btn primary" v-if="verified" @click="choose('enable')"><Play/>启用异机备份</button>
+      <button class="btn primary" v-if="verified" @click="choose('enable')"><Play/>启用{{caption}}</button>
      </div>
     </div>
    </article>
+   </template>
   </template>
  </template>
  <dialog ref="modal" aria-labelledby="vaultQuestion"><h2 id="vaultQuestion">{{names[pending]}}演练</h2>

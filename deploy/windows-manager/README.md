@@ -1,11 +1,46 @@
-# MRR 部署管理中心 0.13.0
+# MRR 部署管理中心 0.14.0
 
 Windows 与 Mac 共用 Wails、Vue 3 和 Go。Windows 正式管理入口为单个 `MRR-Manager.exe`，已移除独立 Win32 窗口。当前管理器尚未签名，供隔离验收。打开程序会按需安装 WebView2，不会自动安装、启停或升级 MRR 业务服务。
 
-- **Windows Server 2022 x64 桌面体验版**。管理器内嵌界面和 [Microsoft WebView2 Evergreen Standalone Installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#offline-deployment)。文件约 295 MiB，院内安装不依赖外网，无须先装 Go、Node.js 或 WebView2。请勿在压缩包预览中直接启动。
+- **Windows Server 2022 x64 桌面体验版**。管理器内嵌界面和 [Microsoft WebView2 Evergreen Standalone Installer](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#offline-deployment)。文件约 340 MiB，院内安装不依赖外网，无须先装 Go、Node.js 或 WebView2。请勿在压缩包预览中直接启动。
 - **macOS 13+ 本地演练**。打开 `MRR-Manager.app`，右上角切换正常运行、全新服务器、已停止、维护中、任务未排空、只读等状态。可使用演练包和虚构账号。「配置管理」演练跨组修改，「配置验收」演练重启后的逐项核对，「运维交接」演练查记录、看备份和另存摘要。手动另存 TXT 会在本机创建新文件。手选的本地 ZIP 会真实读取，在临时目录校验后清理，绝不执行包内程序。不连接真实服务或写现场配置。切换场景、重置或关闭窗口清空演练数据。应用为本地临时签名，未公证。
 
-## 0.13.0 异机物理备份与持续 WAL
+## 0.14.0 接入已有数据库
+
+**已经在使用 MRR，库里有业务数据，请走本节。不要点击全新安装，不要卸载原数据库或覆盖数据目录。** 本机管理器不连接外网。先在隔离副本完成验收，并准备一份独立、已验证可恢复的备份。
+
+### 第一次怎么用
+
+1. 在原服务器上，以 Windows 本机管理员身份运行管理器，核实已识别的 MRR 安装目录、服务和版本。若误识别为新服务器，请载入原目录。未能核对服务归属时停止，不要新装。
+2. 点「配置 → 数据库管理 → 检查现有数据库」。只使用已保存的本机 JDBC 地址和业务账号，先核实监听进程属于 Windows PostgreSQL 服务。首次会校验并释放管理器自带的 PG16 工具。检查仅查询版本、主库、关键表、库大小、客户端连接和复制条件，不读病案内容。不会改业务表、原账号、端口、监听或防火墙，不执行迁移或重启。检查时可能产生磁盘读取。
+3. 若已核实本机复制授权，直接进入备份。否则在 5 分钟内选「配置专用账号」。当前仅支持单个 MRR 业务库的专用 PostgreSQL 16 主库及标准 app 架构。确认整个集群（含系统库）允许备份，核对窗口中显示的库名和端口。在本机输入 PostgreSQL 管理员账号及密码，经再次确认后才会创建角色。Windows 登录密码、MRR 网页管理员密码与数据库管理员密码用途不同。没有相应凭据时保留原配置，联系原部署方核实。不要在聊天、截图或工单中传递口令。
+4. 进入「备份 → 本机物理备份」，选择一个空间充足的加密固定 NTFS 盘。工具优先推荐不同磁盘。请确认物理位置，多个分区、虚拟盘或 RAID 显示的盘号不能证明故障相互隔离。选择周日 02:00，建议勾选滚动保留 2 份，范围 2 至 8 份。不勾选就保留全部，避免误删。点「检查连接」，核对可用空间和来源再启用。如需调整设置，请重新检查。
+5. **首次启用立即开始**，请选低峰时间。关闭窗口后，由 Windows 可见的 SYSTEM 任务 `MRR-Manager-LocalWAL` 持续接收。每分钟触发一次，运行中忽略重复启动。指定盘的 `MRR-LocalVault` 下按启用批次分别存放压缩全量与共享日志。原定时逻辑备份、手动备份、异机任务互相独立，不自动停掉或删除。
+6. 在本机物理备份页检查最近心跳、最近全量、已完成日志段和延迟。文件校验通过后，仍需在独立隔离环境恢复测试，核对能否读到备份之后的变更。恢复流程见下文「恢复验收」。全量和 WAL 覆盖数据库集群。影像文件、应用配置和密钥等另行加密保管。
+
+### 空间与中断
+
+- 在选择保留 2 份时，轮换前会同时存在 3 份压缩全量。还要计算这段时间内的 WAL、失败残留及增长。全量开始前检查的可用空间下限为当前业务库大小加 2 GiB，无法保证整个集群一定放得下。运行时仍巡查可用空间。只有新全量完成、各组清单及配套连续日志复核通过后才清理过期副本。每次停用再启用会建立新组，旧组不会自动清理。
+- 这里使用本机流式接收 WAL。没有开启服务端 archive_command，也不会创建永久复制槽或自动调大既有库的 WAL 保留。已完成的连续日志才计入恢复检查。系统故障、磁盘满、长期中断或主库回收日志会造成缺口，不保证零丢失。过期、断流时先检查 Windows 任务、可用空间和服务。必要时确认来源后补做全量或停用并新建备份组。留存旧组，禁止手工清空数据库 pg_wal。
+- 单台服务器的所有本机磁盘都可能同时损坏。请定期将已校验的整组备份及必要日志另存到院方许可的加密离线介质。仅复制最近一份压缩文件不足以恢复后续变化。
+
+### 需要授权的内容
+
+- 仅接受已保存的 127.0.0.1 或 localhost，实际管理连接限定 IPv4 回环和 SCRAM。既有数据库须由 Windows 服务运行，服务名称或显示名包含 postgres。参数须满足物理复制，需本机 replication 登录、至少 3 个 WAL 发送进程、无同步等待、默认表空间。若存在其他业务库、角色冲突、不匹配的凭据、宽泛的远程访问规则、待验收的配置、版本或认证不符合要求，先核实原因。禁止为通过检查而开放远程数据库、设置免密或重装。
+- 授权时使用固定角色和事务。`mrr_local_replica` 具备 LOGIN、REPLICATION、pg_read_all_stats、控制信息读取和目标库 CONNECT、app USAGE，可读取整个集群。无旧运维角色和凭据时，一并创建仅可读任务列的 `mrr_ops_read` 及可读所有数据的导出角色 `mrr_ops_backup`。两者均已存在且精确凭据齐全时沿用。不会接管或重置同名账号。只存新角色的 SCRAM 校验记录到数据库。
+- Windows 本机专用凭据文件属于敏感明文，存放在仅 Administrators 与 SYSTEM 可读的 `secrets` 目录中。`local-replica.pgpass` 用于物理复制，`manager.pgpass` 用于巡检和单库导出。`local-pg16.json` 记录绑定实例、库标识、时间和操作人。检查或授权所需的临时登录文件在操作结束时清除。意外进程崩溃后请核实受限目录有无残留 login-*.tmp。不要把这些文件放入安装包、公开分享或导出报告。
+- 授权事务异常时不会自动删除账号或替换文件。请核实专用账号、授权记录和受限文件后再处理。停用计划会中止正在执行的备份，保留已有文件和账号。退回旧版前先停用本机计划并核实任务已撤销。回收权限需确认无其他调用者，另行处理。禁用备份不等于注销数据库账号。
+
+### 仅适用于没有数据库的新服务器
+
+全新部署仍需受信任的 MRR 业务离线 ZIP、JDK 21 和影像配置。安装与升级 → 首装预检 → 填写首装配置 →「离线新建 PostgreSQL 16」。选数据盘和可用数据库端口，确认后才初始化。检测到已有 PostgreSQL 服务、相关目录、MRR 服务或端口冲突将停止创建。若已自行准备专用空库，可用「连接已有空库」。两条路径都不能用于已在运行的业务库。
+
+- 管理器包含 EDB Windows x64 PostgreSQL 16.16 的 bin、share、lib 和许可证，不安装 pgAdmin、StackBuilder 或修改系统 PATH。首次在 Program Files 下展开到 `MRR-PostgreSQL-16.16`，保留原厂安装。只使用获准的可信管理员账号操作。
+- 机器另需能运行微软 VC++ x64 运行库。受发行许可约束，管理器未打包该安装程序。若缺失，可在联网准备机按院方许可取得[微软官方固定版本运行库](https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe)，核实微软签名与 SHA-256 `cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b`，在管理员受控目录与管理器同放。仅工具启动失败时提示，明确确认后离线运行，不自动重启。参见[微软运行库说明](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files)。
+- 仅新建的 `MRR-PostgreSQL16` 服务使用独立虚拟服务账号、`盘符:\MRR-Data\data`，仅监听本机 127.0.0.1。创建 imgapi 和 mrr_app，预置 pg_stat_statements 与 pg_trgm，再经原 JDBC 空库检查与 MRR 首次迁移。业务健康后才创建运维角色，启用物理计划仍需单独确认。初始化操作员、系统、管理员和数据库服务有数据目录权限。
+- 新建集群的 postgres 恢复口令位于 Program Files 下管理员受限的 `MRR-PG16-Access\postgres-recovery.txt`。按院方规定离线托管并管理访问权限。既有库不生成或重置此口令。初始化失败时保留服务、文件和日志，不覆盖原目录、不自动回滚数据库。禁止直接重复首装。
+
+## 0.14.0 异机物理备份与持续 WAL
 
 ### 先选对入口
 
@@ -53,13 +88,13 @@ Windows 与 Mac 共用 Wails、Vue 3 和 Go。Windows 正式管理入口为单�
 参考 [PostgreSQL 16 物理全量](https://www.postgresql.org/docs/16/app-pgbasebackup.html)、[持续接收 WAL](https://www.postgresql.org/docs/16/app-pgreceivewal.html)、[连续归档与时间点恢复](https://www.postgresql.org/docs/16/continuous-archiving.html)、[TLS 证书核验](https://www.postgresql.org/docs/16/libpq-ssl.html)、[复制参数](https://www.postgresql.org/docs/16/runtime-config-replication.html)和[口令文件](https://www.postgresql.org/docs/16/libpq-pgpass.html)。
 
 
-## 0.13.0 定时备份和异机提醒
+## 0.14.0 定时备份和异机提醒
 
 两台电脑共用一个 EXE。本机逻辑备份与观察端提醒两个计划默认关闭，分别在各自的 Windows 电脑上由管理员启用。使用服务器本机的「运行」查看备份状态，在另一台常开的 Windows 电脑上打开「客户端检测」查看外部访问。两台电脑不互相同步记录。Mac 可走完整个演练流程，示例地址只产生模拟数据。
 
 ### 服务器按周或按日备份
 
-1. 请 DBA 先完成下文「业务任务和数据库备份的准备」。用 `mrr_ops_backup` 和 `secrets\manager.pgpass` 在「备份」手动成功一次，确认空间和异机保管方式，完成重启与配置、端口验收。
+1. 本机实例先完成「配置 → 数据库管理」的检查授权。手工管理的数据库另见下文「业务任务和数据库备份的准备」。用 `mrr_ops_backup` 和 `secrets\manager.pgpass` 在「备份」手动成功一次，确认空间和异机保管方式，完成重启与配置、端口验收。
 2. 用新版 EXE 打开「备份 → 定时备份」。旧版每日计划沿用原规则，不会自动改为按周或清理。需要修改时先点「停用计划」。选「每天」或一个星期几，填写服务器本地时间。新建预选周日 02:00，默认不自动删除。勾选「滚动保留」可填 1 至 52 份，示例为 4。确认现场恢复点要求和独立副本，再点「启用定时备份」并核对目标、周期和删除范围。
 3. 从下一个计划时间执行。只有计划日当天两小时内可以补跑，每天最多自动尝试一次。停机错过、超窗、配置待验收、操作占用或空间不足时，请检查任务、剩余空间和归档。确认无重复或未完成的操作后手动补备份。未见记录会提示。下次按原周期执行。
 4. 检查「最近成功」、备份清单和清理记录。新归档会在 `secrets\database-archives` 完成 SHA-256 与归档目录核查。`.partial` 需人工核实。启用轮换后，只计算同一实例及数据库目标、创建时就标为「滚动」的归档（含之前的轮换计划）。新归档写入成功且有记录后，超量时先复核该组文件摘要，再从最旧的一份开始永久删除，保留 `retired-*.json` 元数据。降低份数要到下一次成功备份时才生效。清理异常或中断后核实全部剩余文件和记录，再决定如何处理。
@@ -111,7 +146,7 @@ Windows 任务计划程序显示 `MRR-Manager-DailyBackup` 和 `MRR-Manager-Clie
 ### Windows 首次登记
 
 1. 管理器独立包仅供本机管理。全新安装还需可信的 MRR 业务离线包。核对来源、摘要和维护窗口，使用受信任的本机管理员账号完成首装。先检查「服务控制」里的安装目录、网关、后端和版本。
-2. 进入「后台值守」，选择「启用后台值守」。默认只检查本机。可改为每 10 或 15 分钟。影像 TCP 和数据库只读检查分别授权，仅对确认窗口列出的已保存目标生效。影像授权按一组已保存节点确认，变更目标后需要重新核对。数据库由 DBA 配置 PostgreSQL 16 客户端、专用只读角色和受限的精确口令条目。
+2. 进入「后台值守」，选择「启用后台值守」。默认只检查本机。可改为每 10 或 15 分钟。影像 TCP 和数据库只读检查分别授权，仅对确认窗口列出的已保存目标生效。影像授权按一组已保存节点确认，变更目标后需要重新核对。本机数据库可由管理器配置 PostgreSQL 16 客户端、专用只读角色和受限的精确口令条目。
 3. 获得院方确认后才勾选容量和时效规则。可用空间低于 15%、可信本机备份超过 24 小时（单独启用按周提醒时为 7 天 2 小时）、隔离演练超过 30 天或缺失可信证据时提示。未勾选只报告数据。
 4. 检查原生确认框。程序将在 Program Files 下建立受限的 MRR-LocalWatch 目录，复制当前 EXE，固定一个实例，登记两个可见 SYSTEM 计划任务。遇到同名任务时先核实，不强行覆盖。关闭窗口后不依赖前台程序或 WebView2 界面运行。
 5. 核对任务计划程序中的 MRR-Manager-Collector 和 MRR-Manager-Reminder。两者每分钟检查一次是否需要工作，采集按所选间隔执行。等待两项心跳，点击「测试本机提醒」，选择确认并返回查看「管理员已确认」。通用汇总提示的确认对该批提醒生效，不会自动认领或关闭故障。
@@ -309,14 +344,17 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run build
 go mod verify
 go run build.go --prepare-webview2
+go run build.go --prepare-postgres
 go test ./...
 go run build.go
 python3 licenses.py MRR-Manager-LICENSES.txt
 ```
 
+`--prepare-postgres` 仅供构建机使用。按 `internal/pgdist/pin.go` 固定 EDB 源包摘要，构建时校验 `build/pg16-source.zip` 并生成固定摘要的 `build/pg16.zip`。两个发布门禁都会准备 PG16。
+
 `--prepare-webview2` 只供构建机使用。缺少安装文件时按 `internal/webview2/pin.go` 从固定 Microsoft HTTPS 地址下载并核对摘要，缓存命中时重新验证。地址失效或内容不符会让构建失败，禁止换用在线引导程序或跳过校验。更新时在联网构建机复核官方 x64 包、签名、版本、大小和摘要，同步更新固定值、本文及验收记录。不要向 Git 提交安装文件。
 
-如需离线编译，请提前准备好源码、已构建页面、Go vendor 依赖、`build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe` 和许可说明。仅重编 Windows 可直接运行 `go run build.go`。修改界面后须先重建前端。若要生成通用 Mac 应用与 ZIP，在 Mac 上安装 Xcode 命令行工具及上述依赖，运行 `python3 -B build_mac.py`。可在安装 Playwright 的 WebKit 和 Chromium 后追加下列测试。
+如需离线编译，请提前准备好源码、已构建页面、Go vendor 依赖、`build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe`、`build/pg16.zip` 和许可说明。仅重编 Windows 可直接运行 `go run build.go`。修改界面后须先重建前端。若要生成通用 Mac 应用与 ZIP，在 Mac 上安装 Xcode 命令行工具及上述依赖，运行 `python3 -B build_mac.py`。可在安装 Playwright 的 WebKit 和 Chromium 后追加下列测试。
 
 ```sh
 npm run build:mac
@@ -337,7 +375,7 @@ echo %ERRORLEVEL%
 
 ## 发布和验收
 
-0.13.0 隔离验收应覆盖普通账号和管理员切换、受限目录 ACL、WebView2 断网补装、配置冲突与并发覆盖拒绝、只读数据库目标复核、旧目标停机核对、验收清单跨重启保存、未验收阻止升级、操作中断和脱敏交接。不要用真实病案或真实凭据在 Mac 演练。
+0.14.0 隔离验收应覆盖普通账号和管理员切换、受限目录 ACL、WebView2 断网补装、配置冲突与并发覆盖拒绝、只读数据库目标复核、旧目标停机核对、验收清单跨重启保存、未验收阻止升级、操作中断和脱敏交接。不要用真实病案或真实凭据在 Mac 演练。
 
 随包程序在标题栏显示打包时的 MRR 版本与提交号前八位，当前部署版本另见「服务控制」。独立试用 EXE 仅标注管理器版本。完整 Windows 发布流程在构建机安装锁定的前端依赖、编译 Windows 页面并测试 Go 模块、生成 Windows x64 GUI 和许可说明，将 EXE、本文与许可证加入 ZIP 根目录及 `SHA256SUMS`。创建候选清单前，重新打开实际 ZIP 校验文件、PE 格式、图标资源、JDBC 驱动与模板，核对当次 EXE 的长度与 SHA-256，定位并重新校验所有内嵌 WebView2 安装数据。保留完整候选的发布在 Windows 作业中取出该 EXE 执行 `--self-test`。普通快速校验与单独 JAR 构建不创建离线包。旧实例升级时不替换正在运行的管理器，核实新包后退出旧程序，再使用新包中的新 EXE。
 

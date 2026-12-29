@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -14,14 +15,14 @@ import (
 
 func vaultEngineFor(j planJob, cfg vaultConfig) (vaultEngine, error) {
 	s := cfg.Spec
-	if !s.valid() || j.home == "" || recordTime(cfg.ID) == "" {
+	if !vaultAllowed(j.mode, cfg) || j.home == "" || recordTime(cfg.ID) == "" {
 		return vaultEngine{}, vaultAccess
 	}
-	root := s.Drive + `:\MRR-Vault`
+	root := s.Drive + vaultFolder(j.mode)
 	if !isWatchLocal(root) || !normalTree(filepath.Dir(root)) {
 		return vaultEngine{}, vaultAccess
 	}
-	return vaultEngine{cfg: cfg, root: root, tools: pgTools{bin: filepath.Join(filepath.Dir(j.home), "PostgreSQL", "16", "bin")}, free: func() uint64 { return (windowsPC{}).disk(root) }}, nil
+	return vaultEngine{cfg: cfg, root: root, tools: pgTools{bin: pgBin(filepath.Dir(j.home))}, free: func() uint64 { return (windowsPC{}).disk(root) }}, nil
 }
 func localVaultTarget(s VaultSpec) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -29,7 +30,9 @@ func localVaultTarget(s VaultSpec) bool {
 	ip, e := destination(ctx, s.Host)
 	return e == nil && ip == s.Host
 }
-func (l *Live) ReadVault() (VaultView, error) {
+func (l *Live) ReadVault() (VaultView, error)                 { return l.readVault(vaultMode, "") }
+func (l *Live) ReadLocalVault(root string) (VaultView, error) { return l.readVault(localMode, root) }
+func (l *Live) readVault(mode, root string) (VaultView, error) {
 	var out VaultView
 	if !l.busy.TryLock() {
 		return out, errBusy
@@ -38,7 +41,19 @@ func (l *Live) ReadVault() (VaultView, error) {
 	if !l.job.pc.admin() {
 		return out, vaultAccess
 	}
-	j, e := locatePlan(vaultMode, false)
+	if mode == localMode && !same(root, l.job.root) {
+		return out, pgRefused
+	}
+	if mode == localMode {
+		root = l.job.root
+		if db, err := localTarget(root); err == nil {
+			if b, err := localBindingFor(db); err == nil {
+				out.Attached = true
+				out.Spec = VaultSpec{Host: localDB, Database: db.db, Port: db.port, Clock: "02:00", Weekday: 7, Drive: recommendVolume(b.Volume)}
+			}
+		}
+	}
+	j, e := locatePlan(mode, false)
 	if e != nil || j.home == "" {
 		return out, e
 	}
@@ -48,13 +63,29 @@ func (l *Live) ReadVault() (VaultView, error) {
 	} else if e != nil {
 		return out, e
 	}
+	if cfg.Instance != root {
+		return out, pgRefused
+	}
+	if mode == localMode && !cfg.Enabled {
+		return out, nil
+	}
 	v, e := vaultEngineFor(j, cfg)
 	if e != nil {
-		return VaultView{Spec: cfg.Spec, Enabled: cfg.Enabled, VaultStatus: VaultStatus{ID: cfg.ID, Warning: "磁盘不可用，请检查备份盘"}}, nil
+		return VaultView{Spec: cfg.Spec, Enabled: cfg.Enabled, VaultStatus: VaultStatus{ID: cfg.ID, Warning: "请检查实例归属、数据库配置和备份盘"}}, nil
 	}
-	return v.status(j.home, !cfg.Enabled || j.registered())
+	view, e := v.status(j.home, !cfg.Enabled || j.registered())
+	if mode == localMode {
+		view.Attached = out.Attached
+	}
+	return view, e
 }
 func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
+	return l.vaultAction(vaultMode, "", op, id, s)
+}
+func (l *Live) LocalVaultAction(root, op, id string, s VaultSpec) (VaultView, error) {
+	return l.vaultAction(localMode, root, op, id, s)
+}
+func (l *Live) vaultAction(mode, instance, op, id string, s VaultSpec) (VaultView, error) {
 	var out VaultView
 	if !l.busy.TryLock() {
 		return out, errBusy
@@ -64,17 +95,47 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 	if !l.job.pc.admin() || actor == "" {
 		return out, vaultAccess
 	}
+	kind := "异机"
+	local := mode == localMode
+	var binding localBinding
+	if local {
+		kind = "本机"
+		if !same(instance, l.job.root) {
+			return out, pgRefused
+		}
+		instance = l.job.root
+		if op != "disable" {
+			if !l.job.editAllowed() {
+				return out, pgRefused
+			}
+			db, e := localTarget(instance)
+			if e != nil {
+				return out, e
+			}
+			if binding, e = localBindingFor(db); e != nil {
+				return out, errors.New("请先在配置 → 数据库管理中完成本机检查和授权")
+			}
+			if op == "check" || op == "enable" {
+				if s.Host != localDB || s.Port != db.port || s.Database != db.db || !localSpec(s) {
+					return out, pgRefused
+				}
+				if _, ok := pgListener(s.Port); !ok {
+					return out, pgRefused
+				}
+			}
+		}
+	}
 	message := ""
 	switch op {
 	case "prepare":
 		if len(s.Drive) != 1 || s.Drive[0] < 'C' || s.Drive[0] > 'Z' {
 			return out, vaultAccess
 		}
-		root := s.Drive + `:\MRR-Vault`
+		root := s.Drive + vaultFolder(mode)
 		if !isWatchLocal(root) || !normalTree(filepath.Dir(root)) {
 			return out, vaultAccess
 		}
-		if !l.job.confirm("在这台异机备份电脑上准备受限目录 " + root + "？仅供管理员与 SYSTEM 访问。不改已有目录权限，不会连接数据库。") {
+		if !l.job.confirm("在" + kind + "准备受限目录 " + root + "？仅供管理员与 SYSTEM 访问。不改已有目录权限，不会连接数据库。") {
 			return out, errors.New("操作已取消")
 		}
 		if _, e := os.Lstat(root); os.IsNotExist(e) {
@@ -89,7 +150,7 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 		out.Free = l.job.pc.disk(root)
 		return out, nil
 	case "check", "enable":
-		if !s.valid() || !localVaultTarget(s) {
+		if !local && (!s.valid() || !localVaultTarget(s)) {
 			return out, errors.New("请在独立备份电脑使用另一台服务器的内网 IPv4、有效端口、库名和本机固定盘")
 		}
 		target := fmt.Sprintf("%s:%s/%s", s.Host, s.Port, s.Database)
@@ -99,7 +160,7 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 		} else {
 			proof := l.vaultProof
 			age := time.Since(l.vaultAt)
-			if proof.Spec != s || age < 0 || age > 5*time.Minute {
+			if proof.Instance != instance || proof.Spec != s || age < 0 || age > 5*time.Minute {
 				return out, errors.New("请先检查同一套配置，并在五分钟内启用")
 			}
 			keep := "所有归档均保留。"
@@ -115,10 +176,22 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 	default:
 		return out, vaultAccess
 	}
+	if local {
+		if op == "check" {
+			message += "\n同时准备受限目录 " + s.Drive + vaultFolder(mode) + "。"
+		}
+		message = strings.ReplaceAll(message, "MRR-Manager-Vault", "MRR-Manager-LocalWAL")
+		message = strings.ReplaceAll(message, "MRR-Vault", "MRR-LocalVault")
+		message = strings.ReplaceAll(message, "专用账号和 TLS", "本机专用账号")
+		if op == "enable" {
+			message += "\n" + volumeNote(binding.Volume, s.Drive)
+			message += "\n这是本机备份，无法防范整机损坏。请确认另有离线副本。"
+		}
+	}
 	if !l.job.confirm(message) {
 		return out, errors.New("操作已取消")
 	}
-	j, e := locatePlan(vaultMode, op == "check")
+	j, e := locatePlan(mode, op == "check")
 	if e != nil || j.home == "" {
 		return out, vaultAccess
 	}
@@ -132,7 +205,7 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 		return out, e
 	}
 	if op == "disable" || op == "full" {
-		if !old.Enabled || old.ID != id {
+		if old.Instance != instance || !old.Enabled || old.ID != id {
 			return out, errors.New("备份计划已变更，请刷新")
 		}
 		if op == "disable" {
@@ -140,7 +213,7 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 			if saveVault(j.home, "vault.json", old) != nil {
 				return out, vaultAccess
 			}
-			if saveVault(j.home, "stop-"+newID()+".json", PlanEvent{time.Now().Format(time.DateTime), "已停用异机保护", actor}) != nil {
+			if saveVault(j.home, "stop-"+newID()+".json", PlanEvent{time.Now().Format(time.DateTime), "已停用" + kind + "保护", actor}) != nil {
 				return out, errors.New("授权已撤销，请核实停用记录和残留任务")
 			}
 			if !ownedJob(j.name, j.mode, j.exe()) {
@@ -149,7 +222,7 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 			if _, e = scheduler("/Delete", "/TN", j.name, "/F"); e != nil {
 				return out, errors.New("已撤销授权，请检查残留计划任务")
 			}
-			return VaultView{Spec: old.Spec}, nil
+			return VaultView{Spec: old.Spec, Attached: local}, nil
 		}
 		v, e := vaultEngineFor(j, old)
 		if e != nil || !v.authorized(j.home) || !j.registered() {
@@ -167,7 +240,10 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 	if old.Enabled {
 		return out, errors.New("已有活动授权，请先刷新核对")
 	}
-	cfg := vaultConfig{Spec: s, ID: newID(), Actor: actor}
+	cfg := vaultConfig{Spec: s, ID: newID(), Actor: actor, Instance: instance}
+	if local {
+		cfg.System = binding.System
+	}
 	if op == "enable" {
 		cfg = l.vaultProof
 		l.vaultProof = vaultConfig{}
@@ -175,6 +251,27 @@ func (l *Live) VaultAction(op, id string, s VaultSpec) (VaultView, error) {
 	v, e := vaultEngineFor(j, cfg)
 	if e != nil {
 		return out, e
+	}
+	if local && op == "check" && absentLocal(v.root) {
+		if !fixedNTFS(v.root) || newPrivateDir(v.root) != nil {
+			return out, vaultAccess
+		}
+	}
+	if local {
+		out.Attached = true
+		out.StorageNote = volumeNote(binding.Volume, s.Drive)
+		if _, ok := pgListener(s.Port); !ok {
+			return out, pgRefused
+		}
+		if e = v.tools.identifyStream(v.target(), binding.System); e != nil {
+			return out, e
+		}
+		if !fixedNTFS(v.root) {
+			return out, vaultAccess
+		}
+		if _, ok := pgListener(s.Port); !ok {
+			return out, pgRefused
+		}
 	}
 	if e = v.prepare(); e != nil {
 		return out, e
@@ -211,7 +308,7 @@ func (j planJob) startVault(v vaultEngine) error {
 	if _, e := scheduler("/Query", "/TN", j.name, "/XML"); e == nil {
 		return errors.New("同名任务已存在，请先核实，未覆盖")
 	}
-	if putWatchBinary(j.home) != nil || v.initChain() != nil || v.record("已授权异机全量及 WAL", v.cfg.Actor) != nil {
+	if putWatchBinary(j.home) != nil || v.initChain() != nil || v.record("已授权全量及 WAL", v.cfg.Actor) != nil {
 		return vaultAccess
 	}
 	file := filepath.Join(j.home, "task-"+newID()+".xml")
@@ -257,12 +354,17 @@ func (j planJob) runVault() error {
 	}
 	defer unlock()
 	var cfg vaultConfig
-	if loadVault(j.home, "vault.json", &cfg) != nil || !cfg.Enabled || !j.registered() || !localVaultTarget(cfg.Spec) || !vaultJobScope() {
+	if loadVault(j.home, "vault.json", &cfg) != nil || !cfg.Enabled || !j.registered() || !vaultAllowed(j.mode, cfg) || !vaultJobScope() {
 		return vaultAccess
 	}
 	v, e := vaultEngineFor(j, cfg)
 	if e != nil {
 		return e
+	}
+	if j.mode == localMode {
+		if _, ok := pgListener(cfg.Spec.Port); !ok {
+			return pgRefused
+		}
 	}
 	notify := func() {
 		var last string
@@ -273,5 +375,26 @@ func (j planJob) runVault() error {
 			_ = saveVault(j.home, "reminder.json", time.Now().Format(time.DateTime))
 		}
 	}
-	return v.monitor(j.home, func() bool { return v.authorized(j.home) && localVaultTarget(cfg.Spec) }, notify)
+	return v.monitor(j.home, func() bool { return v.authorized(j.home) && vaultAllowed(j.mode, cfg) }, notify)
+}
+
+func vaultFolder(mode string) string {
+	if mode == localMode {
+		return `:\MRR-LocalVault`
+	}
+	return `:\MRR-Vault`
+}
+func vaultAllowed(mode string, cfg vaultConfig) bool {
+	if mode == vaultMode {
+		return cfg.Instance == "" && cfg.Spec.valid() && localVaultTarget(cfg.Spec)
+	}
+	if mode != localMode || !localSpec(cfg.Spec) || !localPath(cfg.Instance) {
+		return false
+	}
+	db, e := localTarget(cfg.Instance)
+	if e != nil || db.port != cfg.Spec.Port || db.db != cfg.Spec.Database {
+		return false
+	}
+	b, e := localBindingFor(db)
+	return e == nil && b.System == cfg.System
 }

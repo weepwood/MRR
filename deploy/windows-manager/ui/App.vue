@@ -1,6 +1,7 @@
 <script setup>
+import SingleDB from './SingleDB.vue'
 import Vault from './Vault.vue'
-import {createVault} from './vault'
+import {createVault,localDatabase} from './vault'
 import PlanPanel from './PlanPanel.vue'
 import {createPlans,peerMode} from './plans'
 import MenuSelect from './MenuSelect.vue'
@@ -25,6 +26,7 @@ const live=!!__LIVE__
 const {manage,track,fault,duty,center,field,stage,backups,upgrades,record,verifyDatabase,status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
 const plans=createPlans()
 const vault=createVault()
+const local=localDatabase(()=>live?status.value.root:"")
 const pendingAlerts=ref(0)
 const menu=[
  ['duty','运维概览',LayoutDashboard,'运行值守'],
@@ -52,7 +54,7 @@ const freshOnly=computed(()=>!state.installed&&(!live||status.value.fresh))
 const pages=[['run','运行',Activity],['config','配置',SlidersHorizontal],['archives','备份',DatabaseBackup],['deploy','安装与升级',Package]]
 const navigation=[...pages,['tools','更多工具',Settings2],['client','客户端检测',Monitor]]
 const tools=ref(),portDialog=ref(false),toolsOpen=ref(false)
-const selected=computed(()=>toolsOpen.value?'tools':['config','deploy','archives','client','run'].includes(page.value)?page.value:['storage','daily','vault'].includes(page.value)?'archives':'tools')
+const selected=computed(()=>toolsOpen.value?'tools':page.value==='single'?'config':page.value==='localVault'?'archives':['config','deploy','archives','client','run'].includes(page.value)?page.value:['storage','daily','vault'].includes(page.value)?'archives':'tools')
 const extras=computed(()=>menu.filter(([id])=>!['config','archives','deploy','client','daily'].includes(id)&&(!freshOnly.value||['home','incident','diagnostics','logs','client'].includes(id))))
 const activeChange=computed(()=>live?status.value.portChange:state.portChange)
 const previous=computed(()=>live?status.value.previousPorts:state.previousPorts)
@@ -144,7 +146,7 @@ function switchTo(p,key=''){
 }
 function startOver(scene=scenario.value){
  guarded(()=>{
-  vault.reset();plans.reset();scenario.value=scene;focusKey.value=focusId.value=''
+  local.reset();vault.reset();plans.reset();scenario.value=scene;focusKey.value=focusId.value=''
   resetChecks();recovery.value=scene==='recovery';editing.value='';reset(schema.value.fields)
   if(recovery.value)go('config')
   document.querySelector('main')?.scrollTo(0,0)
@@ -208,6 +210,7 @@ onMounted(async()=>{
    if(data.startLogs)go('logs')
    if(data.startClient)go('client')
    if(data.startBackup)go('daily')
+   if(data.startSingle){await local.inspect('','check');go('single')}
    if(data.startVault){vault.demo();go('vault')}
   }
   schema.value=data;resetChecks()
@@ -252,6 +255,8 @@ onMounted(async()=>{
     <span class="spacer"/><button v-if="previous" class="text" :disabled="!!portBlock" @click="portDialog=true">还原原端口</button>
    </div>
    <Run :plans="plans" :exam="lastExam" :installed-now="afterInstall" v-if="!editing&&page==='run'" :state="state" :status="status" :stamp="stamp" :duty="duty" :limited="readOnly" :blocked="blocked" :ports="ports" :denied="denied" :history="history" :changed="unverified" @refresh="refresh" @tools="tools.showModal()" @info="toast" @go="switchTo" @confirm="confirm"/>
+   <SingleDB v-else-if="!editing&&page==='single'" :key="live?status.root:state.session" :root="live?status.root:''" :api="local" :limited="readOnly||unverified" @go="switchTo" @activity="activity"/>
+   <Vault v-else-if="!editing&&page==='localVault'" :key="'local'+(live?status.root:state.session)" :local="true" :api="local" :limited="readOnly||unverified" @go="switchTo" @activity="activity" @record="record"/>
    <Vault v-else-if="!editing&&page==='vault'" :api="vault" :limited="readOnly" @go="switchTo" @activity="activity" @record="record"/>
    <PlanPanel v-else-if="!editing&&['daily','client'].includes(page)" :key="page+(live?status.root:state.session)" :api="plans" :page="page" :root="live?status.root:''" :limited="readOnly" :changed="unverified" :installed="state.installed" @go="switchTo" @activity="activity" @record="record"/>
    <Duty v-else-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
@@ -267,8 +272,10 @@ onMounted(async()=>{
       <button class="btn primary" @click="switchTo('deploy')"><CloudUpload/>{{state.installed?'部署新版本':'全新安装'}}</button>
      </template>
      <button v-if="page==='deploy'" class="btn" @click="switchTo('diagnostics')"><Activity/>{{state.installed?'运行巡检':'环境预检'}}</button>
+     <button v-if="page==='config'&&state.installed" class="btn singleLink" :disabled="blocked||unverified" @click="switchTo('single')"><Database/>数据库管理</button>
+     <button v-if="page==='archives'&&state.installed" class="btn primary localLink" @click="switchTo('localVault')"><ShieldCheck/>本机物理备份</button>
      <button v-if="page==='archives'" class="btn vaultLink" :class="{primary:!state.installed}" @click="switchTo('vault')"><HardDrive/>异机备份</button>
-     <button v-if="page==='archives'&&state.installed" class="btn primary dailyLink" @click="switchTo('daily')"><DatabaseBackup/>定时备份</button>
+     <button v-if="page==='archives'&&state.installed" class="btn dailyLink" @click="switchTo('daily')"><DatabaseBackup/>定时备份</button>
      <button v-if="page==='archives'&&state.installed" class="btn" @click="switchTo('storage')">容量与备份</button>
      <button v-if="page==='config'&&state.installed&&!activeChange" class="btn changePortBtn" :disabled="!!portBlock" :title="portBlock" @click="portDialog=true"><Network/>更换端口</button>
      <button class="btn" v-if="page==='config'&&state.installed" :disabled="blocked" @click="showBackups(true)"><History/>备份与恢复</button>

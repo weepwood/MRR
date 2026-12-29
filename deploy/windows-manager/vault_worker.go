@@ -29,6 +29,8 @@ type VaultStatus struct {
 	Copies   []VaultCopy `json:"copies"`
 }
 type VaultView struct {
+	Attached    bool   `json:"attached"`
+	StorageNote string `json:"storageNote"`
 	VaultStatus
 	Spec          VaultSpec `json:"spec"`
 	Enabled       bool      `json:"enabled"`

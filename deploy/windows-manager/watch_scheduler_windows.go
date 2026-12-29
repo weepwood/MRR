@@ -279,7 +279,7 @@ func runDuty(root string, remind bool) error {
 	}
 	job := task{root: root, pc: windowsPC{}}
 	if base, err := w.KnownFolderPath(w.FOLDERID_ProgramFiles, 0); err == nil {
-		job.pg = pgTools{bin: filepath.Join(base, "PostgreSQL", "16", "bin")}
+		job.pg = pgTools{bin: pgBin(base)}
 	}
 	d.collect(job, true, now)
 	return d.save(dir)

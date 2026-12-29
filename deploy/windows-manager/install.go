@@ -77,6 +77,20 @@ func (t task) install(v values) (err error) {
 	if e = t.verifyInstallPackage(tmp); e != nil {
 		return e
 	}
+	var finishDB func() error
+	if v[managedDB] == "yes" {
+		pc, ok := t.pc.(interface {
+			provision16(task, values) (func() error, error)
+		})
+		if !ok {
+			return pgRefused
+		}
+		t.log("仅新服务器 · 检查服务与目录，核实离线 PostgreSQL 16")
+		finishDB, e = pc.provision16(t, v)
+		if e != nil {
+			return e
+		}
+	}
 	t.log("使用包内 JDBC 驱动核验 PostgreSQL 16、空库和 app 架构权限")
 	if e = inst.database(v[javaKey], stage, tmp, v); e != nil {
 		return e
@@ -146,7 +160,16 @@ func (t task) install(v values) (err error) {
 	if e = t.applyLocked(deploy, stage); e != nil {
 		return e
 	}
-	return markSetup(t.root, setupSteps[5])
+	if e = markSetup(t.root, setupSteps[5]); e != nil {
+		return e
+	}
+	if finishDB != nil {
+		t.log("校验已创建的 MRR 表并配置本机专用运维账号")
+		if e = finishDB(); e != nil {
+			return errors.New("业务安装已完成。请在配置 → 数据库管理中核对本机授权，勿再次安装。" + e.Error())
+		}
+	}
+	return nil
 }
 
 const managerCopyLimit = 512 << 20

@@ -123,6 +123,14 @@ func validateEdits(input, base values, fresh bool) (edits, error) {
 	out := edits{values{}, values{}}
 	seen := map[string]bool{}
 	if fresh {
+		if input[managedDB] != "" {
+			if err := freshInputs(input); err != nil {
+				return out, err
+			}
+			seen[managedDB] = true
+			seen[newPort] = true
+			seen[dataVolume] = true
+		}
 		if _, err := installPorts(input); err != nil {
 			return out, err
 		}

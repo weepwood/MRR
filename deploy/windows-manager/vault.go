@@ -41,7 +41,10 @@ type VaultSpec struct {
 
 func (s VaultSpec) valid() bool {
 	ip, e := netip.ParseAddr(s.Host)
-	return e == nil && ip.Is4() && ip.IsPrivate() && validPort(s.Port) && vaultName.MatchString(s.Database) && s.Database != "replication" && !strings.EqualFold(s.Database, "postgres") && !strings.HasPrefix(strings.ToLower(s.Database), "template") &&
+	return e == nil && ip.Is4() && ip.IsPrivate() && s.policy()
+}
+func (s VaultSpec) policy() bool {
+	return validPort(s.Port) && vaultName.MatchString(s.Database) && s.Database != "replication" && !strings.EqualFold(s.Database, "postgres") && !strings.HasPrefix(strings.ToLower(s.Database), "template") &&
 		len(s.Drive) == 1 && s.Drive[0] >= 'C' && s.Drive[0] <= 'Z' && s.Weekday >= 1 && s.Weekday <= 7 && planClock(s.Clock) && (s.Keep == 0 || s.Keep >= 2 && s.Keep <= 8)
 }
 func (s VaultSpec) rule() backupRule { return backupRule{Clock: s.Clock, Weekday: s.Weekday} }
@@ -51,6 +54,7 @@ func (s VaultSpec) due(now time.Time, day string) bool {
 }
 
 type vaultConfig struct {
+	Instance                       string
 	ID, Actor, CA, System, Started string
 	Timeline, Segment              uint64
 	Spec                           VaultSpec
@@ -75,6 +79,9 @@ func (v vaultEngine) initChain() error {
 }
 func (v vaultEngine) target() pgTarget {
 	s := v.cfg.Spec
+	if v.cfg.Instance != "" {
+		return pgTarget{localDB, s.Port, s.Database, localRole, filepath.Join(v.cfg.Instance, "secrets", localPass)}
+	}
 	return pgTarget{s.Host, s.Port, s.Database, vaultRole, filepath.Join(v.root, "replica.pgpass")}
 }
 func (v vaultEngine) local() error {
@@ -88,6 +95,13 @@ func (v vaultEngine) local() error {
 	db.db = "replication"
 	if !exactPass(db) {
 		return vaultFiles
+	}
+	if v.cfg.Instance != "" {
+		b, e := localBindingFor(v.target())
+		if e != nil || v.cfg.CA != "" || b.System != v.cfg.System || v.cfg.Spec.Host != localDB {
+			return vaultChanged
+		}
+		return nil
 	}
 	ca := filepath.Join(v.root, "root.crt")
 	raw, e := readRegular(ca, 1<<20)
@@ -103,12 +117,14 @@ func (v *vaultEngine) prepare() error {
 	if !vaultDir(v.root) {
 		return vaultAccess
 	}
-	ca, e := readRegular(filepath.Join(v.root, "root.crt"), 1<<20)
-	if e != nil {
-		return vaultFiles
+	if v.cfg.Instance == "" {
+		ca, e := readRegular(filepath.Join(v.root, "root.crt"), 1<<20)
+		if e != nil {
+			return vaultFiles
+		}
+		v.cfg.CA = fmt.Sprintf("%x", sha256.Sum256([]byte(ca)))
 	}
-	v.cfg.CA = fmt.Sprintf("%x", sha256.Sum256([]byte(ca)))
-	if e = v.local(); e != nil {
+	if e := v.local(); e != nil {
 		return e
 	}
 	for _, name := range []string{"psql", "pg_receivewal", "pg_basebackup"} {
@@ -138,6 +154,10 @@ func (v vaultEngine) command(ctx context.Context, name string, args ...string) (
 		db.db = "replication"
 	}
 	cmd := v.tools.command(ctx, path, db, args...)
+	if v.cfg.Instance != "" {
+		cmd.Env = append(cmd.Env, "PGHOSTADDR="+localDB, "PGREQUIREAUTH=scram-sha-256", "PGGSSENCMODE=disable", "PGAPPNAME=MRR-"+name+"-"+v.cfg.ID)
+		return cmd, nil
+	}
 	cmd.Env = append(cmd.Env, "PGSSLMODE=verify-full", "PGSSLROOTCERT="+filepath.Join(v.root, "root.crt"), "PGGSSENCMODE=disable", "PGHOSTADDR="+db.host, "PGCHANNELBINDING=require", "PGAPPNAME=MRR-"+name+"-"+v.cfg.ID)
 	return cmd, nil
 }
@@ -164,6 +184,20 @@ func (v *vaultEngine) probe(ctx context.Context, first, capacity bool) (vaultPro
 	if capacity {
 		size = "pg_database_size(current_database())"
 	}
+	gate := "AND pg_size_bytes(current_setting('wal_keep_size'))>=67108864"
+	if v.cfg.Instance != "" {
+		b, e := localBindingFor(v.target())
+		if e != nil {
+			return p, vaultChanged
+		}
+		oid, err := strconv.ParseUint(b.OID, 10, 32)
+		if err != nil || oid == 0 {
+			return p, vaultChanged
+		}
+		// Local capture uses the existing keep policy. Recheck the database OID
+		// as well as the cluster, without altering the server or allocating a slot.
+		gate = fmt.Sprintf("AND inet_server_addr()='127.0.0.1' AND (SELECT oid FROM pg_database WHERE datname=current_database())=%d", oid)
+	}
 	sql := `BEGIN READ ONLY; SET LOCAL statement_timeout='8s'; SET LOCAL search_path=pg_catalog;
  SELECT (pg_control_system()).system_identifier,
  pg_walfile_name(pg_current_wal_lsn()),pg_size_bytes(current_setting('wal_segment_size')),
@@ -176,7 +210,7 @@ func (v *vaultEngine) probe(ctx context.Context, first, capacity bool) (vaultPro
  AND current_setting('wal_level') IN ('replica','logical')
  AND current_setting('synchronous_standby_names')=''
  AND current_setting('max_wal_senders')::int>=3
- AND pg_size_bytes(current_setting('wal_keep_size'))>=67108864
+ ` + gate + `
  AND NOT EXISTS (SELECT 1 FROM pg_tablespace WHERE spcname NOT IN ('pg_default','pg_global'))
  AND NOT EXISTS (SELECT 1 FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres',current_database()))
  AND to_regclass('app.mr_patient') IS NOT NULL AND to_regclass('app.flyway_schema_history') IS NOT NULL;
@@ -215,6 +249,9 @@ func (v *vaultEngine) probe(ctx context.Context, first, capacity bool) (vaultPro
 			return p, vaultServer
 		}
 		p.Stream = true
+	}
+	if first && v.cfg.Instance != "" && v.cfg.System != a[0] {
+		return p, vaultChanged
 	}
 	if first {
 		v.cfg.System = a[0]

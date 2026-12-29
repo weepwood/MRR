@@ -6,6 +6,7 @@ import {ArrowLeft,ArrowRight,ShieldCheck,FlaskConical,Check} from 'lucide-vue-ne
 const live=!!__LIVE__
 const props=defineProps({ports:Object,portRoot:String,scenario:String,java:String,verify:Function,host:String,fresh:Boolean,fields:Array,base:Object,pkg:Object})
 const emit=defineEmits(['update:ports','back','submit','db','java'])
+const automatic=ref(false),drive=ref('D'),port=ref('5432')
 const portPanel=ref(),tab=ref(0),problem=ref(''),saving=ref(false)
 const draft=reactive({}), sections=['数据库与影像','节点与运行参数','存储与日志']
 for(const f of props.fields)draft[f.key]=f.masked?'':props.fresh||f.key==='@jdk'?f.initial:props.base[f.key]
@@ -34,7 +35,7 @@ async function checkDB(confirmed=false){
  }catch{problem.value='验证未完成，请重新检查离线包、JDK 和连接信息。'}
  finally{saving.value=false}
 }
-const shown=computed(()=>props.fields.filter(f=>f.page===tab.value&&(!live||props.fresh||f.key!=='@jdk')))
+const shown=computed(()=>props.fields.filter(f=>!(automatic.value&&dbKeys.slice(1).includes(f.key))&&f.page===tab.value&&(!live||props.fresh||f.key!=='@jdk')))
 function fill(){
  if(live)return
  Object.assign(draft,{'spring.datasource.password':'sample-db-only-21','image.username':'training_user','image.password':'sample-img-only-21'})
@@ -54,6 +55,11 @@ async function submit(){
  try{
   if(props.fresh){
    if(!await portPanel.value.beforeSubmit()){problem.value='请先核对首装端口。';return}
+   if(automatic.value){
+    for(const key of dbKeys.slice(1)){delete input[key];delete changes[key]}
+    Object.assign(input,{'@newPG16':'yes','@pgPort':port.value,'@pgDrive':drive.value})
+    changes[dbKeys[1]]='jdbc:postgresql://127.0.0.1:'+port.value+'/imgapi?currentSchema=app';changes[dbKeys[2]]='mrr_app';changes[dbKeys[3]]=true
+   }
    Object.assign(input,props.ports);Object.assign(changes,props.ports)
   }
   const msg=await window.go.main.Desktop.Check(input,base,props.fresh)
@@ -81,18 +87,24 @@ async function submit(){
  <form @submit.prevent="submit" autocomplete="off">
   <article>
    <InstallPorts ref="portPanel" v-if="fresh" compact :root="portRoot" :scenario="scenario" :model-value="ports" @update:model-value="v=>{problem='';emit('update:ports',v)}"/>
-   <p v-if="fresh" class="setupAdvice">第 3 步 · 填写配置。先填数据库和影像，再点「验证数据库」。其余两组可按需调整，安装后回到运行页验收。</p>
+   <p v-if="fresh" class="setupAdvice">第 3 步 · 仅限全新安装。已有业务数据请退出，载入原安装目录后进入「配置 → 数据库管理」。</p>
    <div class="formTabs"><button v-for="(label,i) in sections" :key="label" type="button" :class="{chosen:tab===i}" @click="tab=i">{{label}}</button></div>
-   <div class="secure"><ShieldCheck/>{{live?(fresh?'请确认专用空库和影像账号。安装会生成新密钥。':'凭据留空保留原值。保存前会备份，保存后需重启。'):fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
+   <div class="secure"><ShieldCheck/>{{live?(fresh?'请核对数据库方案和影像账号。安装会生成新密钥。':'凭据留空保留原值。保存前会备份，保存后需重启。'):fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
     <button v-if="!live&&fresh" class="text" type="button" @click="fill"><FlaskConical/>填入演练凭据</button></div>
-   <p v-if="fresh" class="setupAdvice">{{advice[tab]}}</p>
+   <div v-if="fresh&&tab===0" class="pgchoice">
+    <div class="row"><button type="button" class="btn" :aria-pressed="!automatic" @click="automatic=false">连接已有空库</button>
+    <button type="button" class="btn" :aria-pressed="automatic" @click="automatic=true;problem=''">离线新建 PostgreSQL 16</button></div>
+    <template v-if="automatic"><div class="row"><label>数据盘 <input aria-label="数据盘" maxlength="1" :value="drive" @input="drive=$event.target.value.toUpperCase()"/> :\MRR-Data</label><label>本机端口 <input v-model.trim="port" aria-label="数据库端口" inputmode="numeric" maxlength="5"/></label></div>
+    <p>仅新服务器。自动创建本机服务、专用库和随机密码。检测到 PostgreSQL 服务或原目录会停止安装。</p></template>
+   </div>
+   <p v-if="fresh&&(!automatic||tab!==0)" class="setupAdvice">{{advice[tab]}}</p>
    <div class="formGrid" @input="problem=''">
     <label v-for="f in shown" :key="f.key"><span>{{f.title}}<small v-if="f.key==='@jdk'&&!fresh"> · 只读</small></span>
      <MenuSelect v-if="f.key.startsWith('logging.level.')" v-model="draft[f.key]" :label="f.title" :options="['INFO','WARN','ERROR']" @update:model-value="problem=''"/>
      <input v-else :id="'field-'+f.key" spellcheck="false" maxlength="1000" :type="f.masked?'password':'text'" v-model="draft[f.key]" :disabled="!fresh&&f.key==='@jdk'" :placeholder="f.masked?(fresh?(live?'请输入新值':'仅填演练值'):'不修改'):''" autocomplete="off" />
     </label>
    </div>
-   <div class="db-check" v-if="fresh&&tab===0">
+   <div class="db-check" v-if="fresh&&tab===0&&!automatic">
     <button type="button" class="btn" @click="checkDB()" :disabled="saving"><ShieldCheck/>验证数据库</button>
     <p v-if="probe" role="status" :class="probe.level==='ok'?'good':'bad'">{{probe.detail}} {{probe.advice}}</p>
     <p v-else>{{live?'单独确认后只读核验 PostgreSQL 16、已有表和架构权限，安装时仍会复查。':'只演练检查流程，请勿输入真实数据。'}}</p>
@@ -110,3 +122,11 @@ async function submit(){
   <div class="row end"><button class="btn" @click="dbDialog.close()">取消</button><button class="btn primary" @click="checkDB(true)">确认验证</button></div>
  </dialog>
 </template>
+
+<style scoped>
+.pgchoice{padding:12px 20px;border-bottom:1px solid var(--line)}
+.pgchoice .row{gap:12px;flex-wrap:wrap;margin:6px 0}
+.pgchoice [aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:#eef4ff}
+.pgchoice input{width:82px;margin:0 5px}
+.pgchoice p{color:var(--muted);font-size:13px}
+</style>

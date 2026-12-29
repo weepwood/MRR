@@ -80,7 +80,7 @@ var pg16Version = regexp.MustCompile(`\(PostgreSQL\) 16\.([0-9]+)`)
 func (p pgTools) command(ctx context.Context, path string, db pgTarget, args ...string) *exec.Cmd {
 	c := exec.CommandContext(ctx, path, args...)
 	hideCommand(c)
-	c.Dir = p.bin
+	c.Dir = filepath.Dir(path)
 	c.Env = []string{"PGCONNECT_TIMEOUT=5", "PGCLIENTENCODING=UTF8", "PGAPPNAME=MRR-Manager", "LC_ALL=C"}
 	for _, k := range []string{"SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR"} {
 		if v := os.Getenv(k); v != "" {
@@ -96,8 +96,10 @@ func (p pgTools) run(name string, db pgTarget, budget time.Duration, stdout io.W
 	return p.input(name, db, budget, stdout, nil, args...)
 }
 func (p pgTools) input(name string, db pgTarget, budget time.Duration, stdout io.Writer, stdin io.Reader, args ...string) error {
-	if (db.user=="mrr_ops_read"||db.user=="mrr_ops_backup")&&(!privatePath(db.passfile,false)||!exactPass(db)){return errors.New("请 DBA 为目标和专用账号配置精确的受限口令记录")}
- path, e := p.tool(name)
+	if (db.user == "mrr_ops_read" || db.user == "mrr_ops_backup") && (!privatePath(db.passfile, false) || !exactPass(db)) {
+		return errors.New("请 DBA 为目标和专用账号配置精确的受限口令记录")
+	}
+	path, e := p.tool(name)
 	if e != nil {
 		return e
 	}

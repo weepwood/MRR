@@ -48,7 +48,7 @@ func setupPlatform(app *options.App, d *Desktop, confirm func(string) bool) {
 		return err == nil && w.ShellExecute(0, ptr("runas"), ptr(path), nil, nil, w.SW_SHOWNORMAL) == nil
 	})
 	if pf, err := w.KnownFolderPath(w.FOLDERID_ProgramFiles, 0); err == nil {
-		d.live.job.pg = pgTools{bin: filepath.Join(pf, "PostgreSQL", "16", "bin")}
+		d.live.job.pg = pgTools{bin: pgBin(pf)}
 	}
 	d.live.job.workload = readWorkload
 	app.Bind = append(app.Bind, d.live)

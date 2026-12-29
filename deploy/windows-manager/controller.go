@@ -61,6 +61,7 @@ func (d *Desktop) PickZIP() Result {
 // Only the Windows application registers this binding. All mutable state is
 // protected by the same lock, including during confirmation and revalidation.
 type Live struct {
+	singleProof localProof
 	vaultProof  vaultConfig
 	vaultAt     time.Time
 	clientProof clientTarget
@@ -282,6 +283,9 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 				return "", e
 			}
 			msg += p.summary()
+			if input[managedDB] == "yes" {
+				msg += "\n将创建全新 PostgreSQL 16 服务、" + input[dataVolume] + ":\\MRR-Data 和本机专用账号。不会覆盖现有服务、数据或角色。"
+			}
 			msg += "\n\nJDK 目录    " + input[javaKey] + "\n数据库    " + input[jdbcKey] + "\n请确认专用空库、影像配置、独占及密钥策略。将注册两项服务和日志轮转任务。"
 		}
 	} else if id != "deploy" && len(input) > 0 {
@@ -333,6 +337,12 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 		l.dbResult = Finding{}
 		l.job.chosen = candidate{}
 		e = t.install(input)
+		if input[managedDB] == "yes" {
+			if provider, ok := t.pc.(interface{ localTools() pgTools }); ok {
+				l.job.pg = provider.localTools()
+			}
+		}
+
 		if errors.Is(e, errInstallPort) {
 			l.job.chosen = t.chosen
 		}

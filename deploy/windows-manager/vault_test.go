@@ -60,6 +60,9 @@ func TestVaultPostgreSQL16(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 85*time.Second)
 	defer cancel()
 	v := vaultEngine{cfg: vaultConfig{Spec: VaultSpec{Host: "127.0.0.1", Port: os.Getenv("MRR_VAULT_PORT"), Database: "mrr", Drive: "D", Clock: "02:00", Weekday: 7, Keep: 2}, ID: newID(), Enabled: true}, root: filepath.Join(d, "backup"), tools: pgTools{bin: os.Getenv("MRR_VAULT_BIN")}, free: func() uint64 { return 20 << 30 }}
+	if os.Getenv("MRR_TEST_SINGLE") == "1" {
+		testLocalAttach(t, &v, d)
+	}
 	if e := v.prepare(); e != nil {
 		t.Fatal(e)
 	}

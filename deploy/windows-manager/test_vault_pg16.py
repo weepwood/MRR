@@ -58,6 +58,12 @@ with tempfile.TemporaryDirectory(prefix="vault-pg-", dir=os.environ["MRR_WORK"])
            CREATE TABLE app.mr_patient(id int);
            CREATE TABLE proof(v text);
            INSERT INTO proof VALUES ('base');""")
+        if os.environ.get("MRR_TEST_SINGLE") == "1":
+            sql(";".join("CREATE TABLE app." + table + "(status text,created_at timestamp,migration_status text,task_managed boolean,started_at timestamp, acquired_at timestamp)" for table in ("mr_scan", "mr_ocr_batch", "mrr_archive_manifest", "archive_export_job", "migration_job", "mr_smart_classification_job", "mrr_data_quality_run", "migration_execution_fence")))
+            sql("CREATE ROLE business_user LOGIN; GRANT USAGE ON SCHEMA app TO business_user")
+            (d / "secrets").mkdir(mode=0o700)
+            (d / "admin.pass").write_text(f"127.0.0.1:{addr}:mrr:fixture_admin:{admin}\n")
+            (d / "admin.pass").chmod(0o600)
         proc = subprocess.Popen(["go", "test", "-v", "-count=1", "-run", "^TestVaultPostgreSQL16$", "."],
             env={**os.environ, "MRR_VAULT_FIXTURE": tmp, "MRR_VAULT_PORT": addr,"MRR_VAULT_BIN":str(pg)})
         try:

@@ -92,7 +92,7 @@ function confirm(){
 <template>
 <section class="planPanel">
  <div class="heading">
-  <button class="btn back icon" v-if="!peer" aria-label="返回备份" @click="emit('go','archives')"><ArrowLeft/></button>
+
   <h1>{{title}}</h1>
   <span v-if="!live">本地演练 · 无实际写入或联网</span>
   <button class="btn" :disabled="forbidden||busy" @click="sync()"><RefreshCw/>刷新</button>

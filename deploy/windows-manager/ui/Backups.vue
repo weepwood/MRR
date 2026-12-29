@@ -51,7 +51,7 @@ onMounted(async()=>{
 </script>
 <template>
  <div class="heading">
-  <button class="btn icon back" aria-label="返回配置" @click="emit('back')"><ArrowLeft/></button><h1>配置备份与恢复</h1>
+  <h1>配置历史</h1>
   <button class="btn" @click="reload" :disabled="loading||disabled"><RefreshCw/>刷新</button>
   <button class="btn primary" @click="confirmBackup" :disabled="loading||disabled"><Archive/>立即备份</button>
  </div>

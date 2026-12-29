@@ -5,15 +5,18 @@ import {createVault,localDatabase} from './vault'
 import PlanPanel from './PlanPanel.vue'
 import {createPlans,peerMode} from './plans'
 import MenuSelect from './MenuSelect.vue'
+import Landing from './Landing.vue'
+import Finder from './Finder.vue'
+import RecoveryCenter from './RecoveryCenter.vue'
+import {rootName,route,roots,selectParent,cases,dbCases} from './routes'
 import Run from './Run.vue'
 import ChangePorts from './ChangePorts.vue'
-import {Network,Settings2} from 'lucide-vue-next'
+import {Network} from 'lucide-vue-next'
 import SetupGuide from "./SetupGuide.vue"
 import {defaults,address} from "./installPorts"
 import {ref,computed,onMounted,onBeforeUnmount,nextTick,watch} from 'vue'
-import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
+import {ListChecks,HeartPulse,Activity,FolderPlus,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,ArrowLeft,TriangleAlert,HelpCircle,X,CheckCircle2,HardDrive,FilePlus2} from 'lucide-vue-next'
 import {useSession,scenarios,actions} from '@session'
-import {RadioTower,BellRing,ClipboardList,ServerCog,ChartNoAxesCombined} from 'lucide-vue-next'
 import Duty from './duty/Duty.vue'
 import FieldOps from './FieldOps.vue'
 import Upgrade from './Upgrade.vue'
@@ -27,35 +30,21 @@ const {manage,track,fault,duty,center,field,stage,backups,upgrades,record,verify
 const plans=createPlans()
 const vault=createVault()
 const local=localDatabase(()=>live?status.value.root:"")
-const pendingAlerts=ref(0)
-const menu=[
- ['duty','运维概览',LayoutDashboard,'运行值守'],
- ['scan','业务巡检',Activity],
- ['alerts','告警中心',BellRing],
- ['watch','后台值守',RadioTower],
- ['storage','容量与备份',ChartNoAxesCombined],
- ['shift','值班交接',ClipboardList],
- ['home','服务控制',ServerCog,'部署维护'],
- ['tasks','业务任务',ListChecks],
- ['deploy','安装与部署',Package],
- ['config','配置管理',SlidersHorizontal],
- ['archives','数据库备份',DatabaseBackup],
- ['incident','故障恢复',HeartPulse,'故障排查'],
- ['diagnostics','检查与诊断',Activity],
- ['daily','定时备份',DatabaseBackup],
- ['client','客户端检测',Monitor],
- ['logs','操作记录',History]
-]
 const stepNumber=computed(()=>Number((live?stage.value:busy.value)?.match(/^第 (\d)\/7 步/)?.[1])||0)
 const upgrade=ref(),recovery=ref(false)
 const java=ref(''),dbChecked=ref(false)
 const ports=ref({...defaults})
 const freshOnly=computed(()=>!state.installed&&(!live||status.value.fresh))
-const pages=[['run','运行',Activity],['config','配置',SlidersHorizontal],['archives','备份',DatabaseBackup],['deploy','安装与升级',Package]]
-const navigation=[...pages,['tools','更多工具',Settings2],['client','客户端检测',Monitor]]
-const tools=ref(),portDialog=ref(false),toolsOpen=ref(false)
-const selected=computed(()=>toolsOpen.value?'tools':page.value==='single'?'config':page.value==='localVault'?'archives':['config','deploy','archives','client','run'].includes(page.value)?page.value:['storage','daily','vault'].includes(page.value)?'archives':'tools')
-const extras=computed(()=>menu.filter(([id])=>!['config','archives','deploy','client','daily'].includes(id)&&(!freshOnly.value||['home','incident','diagnostics','logs','client'].includes(id))))
+const portDialog=ref(false)
+const navigation=computed(()=>freshOnly.value?roots.slice(0,2):roots)
+const selected=computed(()=>selectParent(page.value,freshOnly.value))
+const landing=computed(()=>['settings','trouble','protect'].includes(page.value))
+const lockedDB=computed(()=>readOnly.value||unverified.value||!state.installed)
+watch(page,async()=>{
+ await nextTick()
+ const heading=document.querySelector('main h1')
+ if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true})}
+})
 const activeChange=computed(()=>live?status.value.portChange:state.portChange)
 const previous=computed(()=>live?status.value.previousPorts:state.previousPorts)
 const current=computed(()=>live?{'@webPort':status.value.web,'@appPort':status.value.business,'@managementPort':status.value.management}:ports.value)
@@ -70,7 +59,7 @@ const portBlock=computed(()=>{
  if(live&&!status.value.running&&!status.value.stopped)return '请先核实两项服务状态'
  return ''
 })
-function more(id){tools.value.close();switchTo(id)}
+
 async function changePorts(base,next){
  portDialog.value=false
  if(portBlock.value)return
@@ -114,7 +103,7 @@ function editorDB(row){dbChecked.value=row?.level==='ok';if(!live&&row)record('�
 function setJava(value){java.value=value;dbChecked.value=false}
 function resetChecks(){java.value=schema.value.fields.find(f=>f.key==='@jdk').initial;dbChecked.value=false}
 const fieldPage=computed(()=>['tasks','incident','archives'].includes(page.value))
-const title=computed(()=>pages.find(item=>item[0]===page.value)?.[1]||menu.find(item=>item[0]===page.value)?.[1])
+const title=computed(()=>({deploy:state.installed?'版本升级':'全新安装',diagnostics:'本机体检',incident:'故障恢复',scan:'业务巡检',alerts:'告警中心'})[page.value]||route(page.value)?.name||rootName(page.value))
 const schema=ref(null),bootError=ref('')
 const modal=ref(),op=ref(''),detail=ref(null),editing=ref(''),pending=ref({}),origin=ref(null)
 const locked=computed(()=>live?hint.value:state.single||state.interrupted?'请先在「故障恢复」核实现场。':state.fault||state.conflict?'当前为故障演练，打开「检查与诊断」查看原因。':readOnly.value?'当前场景只可查看，请切换演练场景。':blocked.value?'仍有导出任务进行中。模拟停机和部署已锁定。':'')
@@ -138,6 +127,13 @@ function discard(){
  leaveDialog.value.close();panel.value?.clear();leaveAction?.();leaveAction=null
 }
 function switchTo(p,key=''){
+ if(busy.value)return
+ if(p==='ports'){
+  if(portBlock.value){if(live)notice.value=portBlock.value;else toast(portBlock.value);return}
+  portDialog.value=true;return
+ }
+ if(p==='copies'){guarded(()=>{go('config');editing.value='';showBackups(true)});return}
+
  if(page.value==='config'&&p==='config'&&dirty.value)return
  guarded(()=>{
   recovery.value=false;focusKey.value=key;editing.value=''
@@ -149,10 +145,11 @@ function startOver(scene=scenario.value){
   local.reset();vault.reset();plans.reset();scenario.value=scene;focusKey.value=focusId.value=''
   resetChecks();recovery.value=scene==='recovery';editing.value='';reset(schema.value.fields)
   if(recovery.value)go('config')
+  if(dbCases.includes(scene))go(scene==='lost'?'pick':'health')
   document.querySelector('main')?.scrollTo(0,0)
  })
 }
-const scenes=Object.entries(scenarios).map(([value,label])=>({value,label}))
+const scenes=[...cases,...Object.entries(scenarios).filter(([id])=>!cases.some(c=>c.value===id)).map(([value,label])=>({value,label}))]
 async function openEditor(kind){
  if(live&&!await begin(kind))return
  editing.value=kind;document.querySelector('main').scrollTo(0,0)
@@ -227,9 +224,8 @@ onMounted(async()=>{
   <div class="brand"><b><FolderPlus :size="24"/></b><div>MRR<small>部署管理中心</small></div></div>
   <nav aria-label="主导航">
    <button v-for="[id,label,icon] in navigation" :key="id" :data-page="id"
-    :class="{active:id===selected,moreTools:id==='tools',clientLink:id==='client'}"
-    :aria-current="id===selected?'page':undefined" :aria-haspopup="id==='tools'?'dialog':undefined"
-    @click="id==='tools'?(toolsOpen=true,tools.showModal()):switchTo(id)"><component :is="icon"/>{{label}}</button>
+    :class="{active:id===selected}" :aria-current="id===selected?'page':undefined"
+    @click="switchTo(id)"><component :is="icon"/>{{freshOnly&&id==='run'?'安装引导':label}}</button>
   </nav>
   <div class="spacer"></div>
   <div class="sandbox" v-if="live"><span><ShieldCheck/> 本机管理</span><p>{{readOnly?'只读模式':'管理员模式'}} · Windows</p>
@@ -239,12 +235,13 @@ onMounted(async()=>{
  </aside>
  <section class="right" :inert="busy ? '' : null">
   <header v-if="live"><Monitor/><strong>{{status.host||'Windows 本机'}}</strong><span class="spacer"></span>
+   <Finder :locked="!!busy" :fresh="freshOnly" @go="switchTo"/>
    <span v-if="page==='vault'">独立备份机 · 本机受限存储</span>
    <span v-else-if="page==='client'">院内访问检查 · 无需安装业务服务</span>
    <template v-else><label for="root">安装目录</label><input class="root" id="root" v-model="rootInput" :disabled="!!editing||recovery||dirty" @keydown.enter="load"/>
    <button class="btn" @click="load" :disabled="!!editing||recovery||dirty">载入</button></template>
   </header>
-  <header v-else><Monitor/><strong>MRR-DEMO-01</strong><i class="vline"></i> Windows Server 2022 <span class="spacer"></span>
+  <header v-else><Monitor/><strong>MRR-DEMO-01</strong><i class="vline"></i><span class="hostInfo">Windows Server 2022</span><span class="spacer"></span><Finder :locked="!!busy" :fresh="freshOnly" @go="switchTo"/>
    <label for="scene">演练场景</label><MenuSelect id="scene" label="演练场景" :model-value="scenario" :options="scenes" :width="220" @update:model-value="startOver"/>
    <button class="icon" title="重置当前场景" aria-label="重置当前场景" @click="startOver()"><RotateCcw/></button>
   </header>
@@ -254,12 +251,17 @@ onMounted(async()=>{
     <Network/>{{activeChange==='invalid'?'端口备份校验失败，请人工核实，勿开放入口。':'端口变更待核实。恢复访问前可还原原端口。'}}
     <span class="spacer"/><button v-if="previous" class="text" :disabled="!!portBlock" @click="portDialog=true">还原原端口</button>
    </div>
-   <Run :plans="plans" :exam="lastExam" :installed-now="afterInstall" v-if="!editing&&page==='run'" :state="state" :status="status" :stamp="stamp" :duty="duty" :limited="readOnly" :blocked="blocked" :ports="ports" :denied="denied" :history="history" :changed="unverified" @refresh="refresh" @tools="tools.showModal()" @info="toast" @go="switchTo" @confirm="confirm"/>
+   <div v-if="!rootName(page)&&!editing" class="wayback">
+    <button class="text" @click="switchTo(selected)"><ArrowLeft/>{{freshOnly&&selected==='run'?'安装引导':rootName(selected)}}</button>
+   </div>
+   <Landing v-if="!editing&&landing" :key="page+(live?status.root:state.session)" :page="page" :state="state" :port-block="portBlock" :local="local" :limited="readOnly" :changed="unverified" @go="switchTo"/>
+   <RecoveryCenter v-else-if="!editing&&['health','pick'].includes(page)" :key="page+(live?status.root:state.session)" :view="page" :scenario="scenario" :root="live?status.root:''" :locked="lockedDB" :local="local" @go="switchTo" @activity="activity" @record="record"/>
+   <Run :local="local" :scenario="scenario" :plans="plans" :exam="lastExam" :installed-now="afterInstall" v-else-if="!editing&&page==='run'" :state="state" :status="status" :stamp="stamp" :duty="duty" :limited="readOnly" :blocked="blocked" :ports="ports" :denied="denied" :history="history" :changed="unverified" @refresh="refresh"  @detail="line=>confirm('detail',{},line)" @info="toast"  @go="switchTo" @confirm="confirm"/>
    <SingleDB v-else-if="!editing&&page==='single'" :key="live?status.root:state.session" :root="live?status.root:''" :api="local" :limited="readOnly||unverified" @go="switchTo" @activity="activity"/>
    <Vault v-else-if="!editing&&page==='localVault'" :key="'local'+(live?status.root:state.session)" :local="true" :api="local" :limited="readOnly||unverified" @go="switchTo" @activity="activity" @record="record"/>
    <Vault v-else-if="!editing&&page==='vault'" :api="vault" :limited="readOnly" @go="switchTo" @activity="activity" @record="record"/>
    <PlanPanel v-else-if="!editing&&['daily','client'].includes(page)" :key="page+(live?status.root:state.session)" :api="plans" :page="page" :root="live?status.root:''" :limited="readOnly" :changed="unverified" :installed="state.installed" @go="switchTo" @activity="activity" @record="record"/>
-   <Duty v-else-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
+   <Duty v-else-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
    <Diagnostics @exam="rememberExam" v-else-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||unverified)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
    <Backups v-else-if="page==='config'&&recovery" :api="backups" :focus-id="focusId" :disabled="blocked" @back="showBackups(false)" @done="showBackups(false)"/>
    <Editor v-else-if="editing"  v-model:ports="ports" :port-root="live?status.root:''" :scenario="scenario" :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
@@ -272,13 +274,7 @@ onMounted(async()=>{
       <button class="btn primary" @click="switchTo('deploy')"><CloudUpload/>{{state.installed?'部署新版本':'全新安装'}}</button>
      </template>
      <button v-if="page==='deploy'" class="btn" @click="switchTo('diagnostics')"><Activity/>{{state.installed?'运行巡检':'环境预检'}}</button>
-     <button v-if="page==='config'&&state.installed" class="btn singleLink" :disabled="blocked||unverified" @click="switchTo('single')"><Database/>数据库管理</button>
-     <button v-if="page==='archives'&&state.installed" class="btn primary localLink" @click="switchTo('localVault')"><ShieldCheck/>本机物理备份</button>
-     <button v-if="page==='archives'" class="btn vaultLink" :class="{primary:!state.installed}" @click="switchTo('vault')"><HardDrive/>异机备份</button>
-     <button v-if="page==='archives'&&state.installed" class="btn dailyLink" @click="switchTo('daily')"><DatabaseBackup/>定时备份</button>
-     <button v-if="page==='archives'&&state.installed" class="btn" @click="switchTo('storage')">容量与备份</button>
-     <button v-if="page==='config'&&state.installed&&!activeChange" class="btn changePortBtn" :disabled="!!portBlock" :title="portBlock" @click="portDialog=true"><Network/>更换端口</button>
-     <button class="btn" v-if="page==='config'&&state.installed" :disabled="blocked" @click="showBackups(true)"><History/>备份与恢复</button>
+     <button class="btn" v-if="page==='home'" @click="switchTo('tasks')"><ListChecks/>业务任务</button>
      <button class="btn primary" v-if="page==='config'&&state.installed&&panel?.count" @click="panel.review()" :disabled="!panel?.count||blocked||!!panel?.inline"><ListChecks/>核对变更（{{panel?.count||0}}）</button>
     </div>
     <div class="hint" v-if="state.pending&&page!=='logs'"><RotateCw/>{{live?state.pending:'配置待重启'}} · 核实配置后方可升级<span class="spacer"/>
@@ -330,14 +326,6 @@ onMounted(async()=>{
       <div class="disk" v-else><div><HardDrive/>系统盘可用<span class="spacer"></span><strong>148 GB</strong> / 256 GB</div><div class="meter"><span></span></div></div>
      </article>
     </div>
-    <article v-if="page==='home'" class="table">
-     <h3>最近操作<button class="text" @click="switchTo('logs')">全部记录<ChevronRight/></button></h3>
-     <table><thead><tr><th>时间</th><th>操作</th><th>结果</th><th>说明</th><th></th></tr></thead>
-      <tbody><tr v-for="(line,i) of history.slice(0,3)" :key="i">
-       <td class="numeric">{{line.time}}</td><td>{{line.task}}</td><td><span class="pill" :class="line.ok?'good':'bad'">{{line.ok?'成功':'失败'}}</span></td><td>{{line.note}}</td>
-       <td><button class="text" @click="confirm('detail',{},line)">详情</button></td></tr></tbody>
-     </table><p class="empty" v-if="!history.length">本次会话暂无操作。</p>
-    </article>
     <OperationLog v-if="page==='logs'" :key="live?status.root:state.session" :api="center" :session="history" :catalog="schema.catalog" :readonly="readOnly" :blocked="blocked" @backup="linkBackup" @go="switchTo" @detail="line=>confirm('detail',{},line)"/>
     <template v-if="page==='config'">
      <div class="hint" v-if="live&&status.unknown">另有 {{status.unknown}} 项未识别配置，保留原文件内容。</div>
@@ -353,10 +341,6 @@ onMounted(async()=>{
   </main>
  </section>
  <ChangePorts v-if="portDialog" :root="live?status.root:''" :current="current" :previous="previous" :running="state.running" @close="portDialog=false" @apply="changePorts"/>
- <dialog ref="tools" @close="toolsOpen=false" aria-labelledby="moreLabel" class="toolGrid">
-  <div class="row"><h2 id="moreLabel">更多工具</h2><span class="spacer"/><button class="icon" aria-label="关闭" @click="tools.close()"><X/></button></div>
-  <div class="toolList"><button v-for="[id,label,icon] of extras" :key="id" :data-page="id" @click="more(id)"><component :is="icon"/>{{label}}<span class="spacer"/><ChevronRight/></button></div>
- </dialog>
  <dialog ref="leaveDialog" aria-label="丢弃草稿"><h2>离开配置管理？</h2><p>本次修改尚未保存，离开后将清空草稿。</p>
   <div class="row end"><button class="btn" @click="leaveDialog.close()">继续编辑</button><button class="btn danger" @click="discard">丢弃并离开</button></div>
  </dialog>
@@ -379,8 +363,8 @@ onMounted(async()=>{
    <div class="row end"><button class="btn" @click="cancel">取消</button><button class="btn" :class="op==='stop'?'danger':'primary'" @click="run">{{actions[op][2]}}</button></div>
   </template>
   <template v-else-if="op==='detail'"><p>{{detail.time}} · {{detail.ok?'成功':'失败'}}</p><p>{{detail.note}}</p></template>
-  <template v-else-if="live"><p>仅控制本机 MRR 后端和网关，不启停 PostgreSQL。载入目录后检查状态，管理员操作将再次确认。</p><p>在安装与部署中选择完整离线包。操作前核对摘要、任务排空、独占与可恢复备份。请勿同时执行脚本。配置保存后需安排重启。</p></template>
-  <template v-else><p>选「值守启用」配置巡检，选「影像调阅异常」体验告警处置，在「后台值守」模拟关窗和登录补看。选「配置管理」试用表格和弹窗，选「配置验收」逐项核查效果，选「运维交接」预览脱敏摘要。选「单项恢复」试着只启动后端，选「任务未知」练习停机例外，选「数据库备份」练习还原。选「全新服务器」模拟安装，在「配置恢复」比较备份。选「升级核对」或「升级失败」后核对摘要和三项条件，再模拟部署。切换场景会清空本次演练数据。</p><p>仅真实校验所选本地 ZIP 和手动另存 TXT。不接触 Windows 服务、数据库或现场配置。请使用虚构数据。</p></template>
+  <template v-else-if="live"><p>服务控制只作用于 MRR 后端和网关。数据库异常请打开「故障排查」，误删后到「备份与恢复」按时间还原隔离副本。载入目录后检查状态，管理员操作将再次确认。</p><p>在「设置与升级 → 版本升级」中选择完整离线包。操作前核对摘要、任务排空、独占与可恢复备份。请勿同时执行脚本。配置保存后需安排重启。</p></template>
+  <template v-else><p>找不到入口时按 ⌘ K 搜索。数据库误删用「备份与恢复」，配置改错用「设置与升级 → 配置历史」。</p><p>选「值守启用」配置巡检，选「影像调阅异常」体验告警处置，在「后台值守」模拟关窗和登录补看。选「配置管理」试用表格和弹窗，选「配置验收」逐项核查效果，选「运维交接」预览脱敏摘要。选「单项恢复」试着只启动后端，选「任务未知」练习停机例外，选「数据库备份」练习还原。选「全新服务器」模拟安装，在「配置恢复」比较备份。选「升级核对」或「升级失败」后核对摘要和三项条件，再模拟部署。切换场景会清空本次演练数据。</p><p>仅真实校验所选本地 ZIP 和手动另存 TXT。不接触 Windows 服务、数据库或现场配置。请使用虚构数据。</p></template>
  </dialog>
  <div v-if="busy" class="overlay" role="status"><div><RefreshCw/><section class="busyStep"><strong>{{live&&stage?stage:busy}}…</strong>
     <progress v-if="stepNumber" :value="stepNumber" max="7" aria-label="升级进度"></progress>

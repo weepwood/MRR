@@ -78,7 +78,7 @@ async function execute(op){
 <template>
 <section class="vault">
  <div class="heading">
-  <button class="btn back icon" aria-label="返回备份" @click="emit('go','archives')"><ArrowLeft/></button>
+
   <h1>{{caption}}</h1>
   <span v-if="!live">本地演练 · 示例数据，不连接数据库</span>
   <button class="btn" :disabled="busy||limited" @click="read()"><RefreshCw/>刷新</button>

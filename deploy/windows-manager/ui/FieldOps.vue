@@ -8,7 +8,7 @@ const result=ref(''),error=ref(''),local=ref(false),archives=ref([]),incident=re
 const modal=ref(),target=ref(null),op=ref(''),sha=ref('')
 const unavailable=computed(()=>props.readonly||!props.state.installed||props.state.interrupted)
 const labels={create:'立即备份',register:'登记外部备份',verify:'重新校验',drill:'恢复演练',recover:'单项恢复'}
-const routes={home:'运维概览',diagnostics:'检查与诊断',deploy:'安装与部署',config:'配置管理'}
+const routes={home:'服务控制',diagnostics:'检查与诊断',deploy:'安装与部署',config:'配置管理'}
 const serviceName=computed(()=>incident.value?.action==='MRR-Gateway'?'网关':'后端')
 const titles={none:'尚未检查',unknown:'任务状态未知',stale:'快照已过期',busy:'仍有任务，暂缓停机',clear:'已核对的任务均空闲'}
 const taskState=computed(()=>stale.value?'stale':sample.value?.state||'none')
@@ -115,10 +115,10 @@ async function execute(){
   </article>
   <article v-else class="directions"><h3>停机前怎么做</h3>
    <p>1　由数据库管理员（DBA）配置专用只读账号，点击「检查任务」。</p>
-   <p>2　有活动任务时请等待或联系业务负责人，清空后再去运维概览操作。</p>
+   <p>2　有活动任务时请等待或联系业务负责人，清空后再去服务控制操作。</p>
    <p>3　结果未知时先排查权限和连接。只有在获批维护窗口独立确认排空，才能在停机流程中二次确认并记录例外。</p>
   </article>
-  <div class="row guide"><ShieldCheck/><p>只显示汇总。停机前还需人工核实未入库的工作和外部写入。</p><span class="spacer"/><button class="text" @click="emit('go','home')">运维概览<ArrowRight/></button></div>
+  <div class="row guide"><ShieldCheck/><p>只显示汇总。停机前还需人工核实未入库的工作和外部写入。</p><span class="spacer"/><button class="text" @click="emit('go','home')">服务控制<ArrowRight/></button></div>
   <article v-if="sample?.previous?.length"><h3><Clock3/>上次停机检查<small>仅供复查</small></h3>
    <table><tbody><tr v-for="r in sample.previous" :key="r.phase"><td>{{r.time}}</td><td>{{r.action}}</td><td>{{r.phase}}</td><td>{{titles[r.state]}}</td></tr></tbody></table>
   </article>

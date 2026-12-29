@@ -6,7 +6,7 @@ import {RefreshCw,ChevronLeft,ChevronRight,ShieldCheck,FileDown,X} from 'lucide-
 const live=!!__LIVE__
 const props=defineProps({api:Object,session:Array,catalog:Object,readonly:Boolean,blocked:Boolean})
 const emit=defineEmits(['backup','go','detail'])
-const kinds=['保存配置','更换端口','恢复原端口','配置验收','备份配置','恢复配置','复核数据库','启动 MRR','停止 MRR','重启 MRR','暂停访问','恢复访问','单项恢复','部署版本','一键安装','手动备份数据库','定时备份数据库','登记院方备份','重新校验归档','隔离恢复演练']
+const kinds=['保存配置','更换端口','恢复原端口','配置验收','备份配置','恢复配置','复核数据库','启动 MRR','停止 MRR','重启 MRR','暂停访问','恢复访问','单项恢复','部署版本','一键安装','手动备份数据库','定时备份数据库','登记院方备份','重新校验归档','隔离恢复演练','按时间隔离恢复','隔离副本验收']
 const results={ok:'成功',failed:'失败',running:'结果待核实',cancelled:'已取消'}
 const day=ref(''),kind=ref(''),result=ref(''),page=ref(0),sessionOnly=ref(false)
 const items=ref([]),count=ref(0),bad=ref(0),busy=ref(false),error=ref(''),modal=ref(),selected=ref(),report=ref(),message=ref('')
@@ -110,7 +110,7 @@ function go(page,key){modal.value.close();emit('go',page,key)}
     <div v-if="selected.keys?.length"><h4>涉及配置 · {{selected.keys.length}} 项</h4>
      <button class="key" v-for="k of selected.keys" :key="k" @click="go('config',k)">{{catalog[k]?.name}}<code>{{k}}</code><ChevronRight/></button>
     </div>
-    <p v-if="['failed','running'].includes(selected.result)">请先核实现场状态，避免重复执行。<button class="text" @click="go('incident')">故障恢复</button></p>
+    <p v-if="['failed','running'].includes(selected.result)">请先核实现场状态，避免重复执行。<button v-if="['按时间隔离恢复','隔离副本验收'].includes(selected.task)" class="text" @click="go('pick')">查看恢复记录</button><button v-else class="text" @click="go('incident')">故障恢复</button></p>
    </template>
    <p role="status" v-if="message">{{message}}</p>
    <div class="row end">

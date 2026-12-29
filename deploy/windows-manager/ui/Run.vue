@@ -5,10 +5,11 @@ import {address} from './installPorts'
 import {dailyMode} from './plans'
 import {runTasks} from './runTasks'
 const live=!!__LIVE__
-const props=defineProps(['plans','installedNow','exam','state','status','stamp','ports','duty','blocked','limited','changed','progress','history','denied'])
-const emit=defineEmits(['go','confirm','refresh','tools','info','ports'])
+const props=defineProps(['local','scenario','plans','installedNow','exam','state','status','stamp','ports','duty','blocked','limited','changed','progress','history','denied'])
+const emit=defineEmits(['go','confirm','refresh','detail','info','ports'])
 const data=ref(null),warning=ref(''),loading=ref(false)
 const showAll=ref(false),daily=ref(null)
+const physical=ref(null)
 let lastPlan=0
 let seq=0
 async function load(){
@@ -24,6 +25,9 @@ async function load(){
    if(id!==seq)return
    daily.value=schedule
   }
+  const active=await props.local.read().catch(()=>null)
+  if(id!==seq)return
+  physical.value=active
   const d=await props.duty.read(props.status?.root||'')
   if(id===seq)data.value=d
  }catch{if(id===seq){data.value=null;warning.value='上次巡检结果无法读取'}}
@@ -48,6 +52,8 @@ const stale=computed(()=>data.value?.stale||data.value?.sampleOld)
 const problem=computed(()=>{
  const s=props.state
  if(props.changed)return ['状态待核实','请先刷新或载入正确的安装目录。']
+ if(!live&&props.scenario==='stop')return ['数据库服务已停止','请先核实服务和磁盘，避免反复启动。','health','检查数据库']
+ if(!live&&['gap','damage','auth','space','dump'].includes(props.scenario))return ['数据库或备份需核实','请检查连接、备份和磁盘。','health','检查数据库']
  if(!s.installed)return ['尚未安装 MRR','选择完整业务离线包后，按提示检查服务器并填写配置。','deploy','开始安装']
  if(!s.running&&!s.fault&&(!live||props.status.stopped))return ['服务已停止','两项服务均已停止。启动前请确认维护安排。']
  if(!ready.value)return ['服务状态需要核实','先检查服务、健康和运行版本。','incident','查看故障恢复']
@@ -57,6 +63,7 @@ const problem=computed(()=>{
  if(data.value?.stale)return ['巡检结果已过期','上次检查结果不能代表当前状态。请检查关窗巡检任务。','watch','检查后台值守']
  if(warning.value)return [warning.value,'请检查本机值守和管理员权限。','watch','查看后台值守']
  if(issue.value)return [issue.value.name+' · '+issue.value.evidence,issue.value.verified?'复查通过，请确认业务效果。':issue.value.code.startsWith('ba0')?'先核对节点地址和影像服务，无需重启全部服务。':'请先查看异常原因并复查。','alerts','查看异常']
+ if(physical.value?.enabled&&(physical.value.problem||physical.value.warning))return ['本机备份需要检查',physical.value.problem||physical.value.warning,'localVault','检查备份']
  if(s.pending||s.review?.state&&s.review.state!=='accepted')return [s.pending?'配置待重启':'配置待验收','请先完成配置重启或验收。','config','查看配置']
  return null
 })
@@ -70,6 +77,16 @@ const imageState=computed(()=>{
  return '未全部核实'
 })
 const url=computed(()=>web.value?address(web.value):'未核实')
+const physicalLine=computed(()=>!props.changed&&!props.limited&&physical.value?.enabled?physical.value:null)
+const copyTime=computed(()=>physicalLine.value?.copies?.[0]?.time||'尚无已核实的全量')
+const logState=computed(()=>physicalLine.value?.warning||physicalLine.value?.problem?'需要检查':!physicalLine.value?.stream?'日志未核实':physicalLine.value?.covered?'日志接收中':'连续性待核实')
+const lines=computed(()=>[
+ ['home',Server,'MRR 服务',(props.state.version?'v'+props.state.version:'版本待核实')+'　·　网关与后端',ready.value?'运行中':props.changed?'待刷新':live?props.status.backend:props.state.fault?'需检查':'已停止',!ready.value],
+ ['client',Monitor,'访问入口',props.changed?'—':url.value,webText.value,!ready.value||props.state.paused||resourceFailed.value],
+ ['health',Database,'数据库','PostgreSQL 16',!live&&props.scenario==='stop'?'已停止':db.value==='通过'?'主库与业务表通过':db.value,db.value!=='通过'||props.scenario==='stop'],
+ ['scan',Images,'影像调阅','3 个影像节点',imageState.value,imageState.value!=='连接检查通过'],
+ ['protect',DatabaseBackup,physicalLine.value?'本机备份':'最近备份',physicalLine.value?copyTime.value:data.value?.proof?.generated||'暂无本机备份证据',physicalLine.value?logState.value:backup.value,physicalLine.value?logState.value!=='日志接收中':backup.value!=='时效通过']
+])
 function open(){
  if(!ready.value||props.state.paused||!web.value)return
  if(live)window.runtime.BrowserOpenURL(url.value)
@@ -77,52 +94,48 @@ function open(){
 }
 </script>
 <template>
-<section class="soloRun">
- <div class="heading"><h1>运行</h1><span>本机检查 {{stamp}}</span><button class="btn" @click="emit('refresh')" :disabled="loading"><RefreshCw/>刷新</button>
-  <button v-if="state.installed" class="btn" :class="{primary:installedNow&&!exam}" :disabled="changed||loading" @click="emit('go','diagnostics')"><ClipboardCheck/>一键体检</button></div>
+<section class="landing soloRun">
+ <div class="heading"><h1>{{state.installed?'运行概览':'安装引导'}}</h1><span>上次检查 {{stamp}}</span>
+  <button class="btn" @click="emit('refresh')" :disabled="loading"><RefreshCw/>刷新</button></div>
  <article>
-  <div class="lead">
-   <div class="row"><CircleAlert v-if="problem" class="amber"/><CheckCircle2 v-else class="green"/><h2>{{problem?.[0]||'服务运行正常'}}</h2></div>
-   <p>{{problem?.[1]||(exam?.level==='ok'?'本机网页启动脚本检查通过 · '+exam.time+'。仍需从院内电脑验收。':installedNow?'安装完成，请点「一键体检」检查网页并按清单验收。':'本机入口可达，后台健康，版本一致。点「一键体检」检查网页启动脚本。')}}</p>
-   <div class="row buttons">
-    <button v-if="problem?.[2]" class="btn primary" @click="emit('go',problem[2])">{{problem[3]}}<ChevronRight/></button>
-    <button v-else-if="ready&&!state.paused" class="btn primary" @click="open"><ArrowUpRight/>打开系统</button>
-    <button v-if="!problem&&ready" class="btn" :disabled="live?!!denied('restart'):blocked" @click="emit('confirm','restart')"><RotateCw/>重启 MRR</button>
-    <button v-if="ready&&state.paused" class="btn primary" :disabled="live?!!denied('resume'):blocked" @click="emit('confirm','resume')"><Play/>恢复访问</button>
-    <button v-if="!state.running&&state.installed&&!changed&&!state.fault&&(!live||status.stopped)" class="btn primary" :disabled="live?!!denied('start'):blocked" @click="emit('confirm','start')"><Play/>启动 MRR</button>
-    <button v-if="state.installed" class="text" @click="emit('go','home')">服务控制<ChevronRight/></button>
+  <div class="summaryBox" :class="problem?'warning':'fine'">
+   <b><CircleAlert v-if="problem"/><CheckCircle2 v-else/></b>
+   <div><h2>{{problem?.[0]||'服务运行正常'}}</h2>
+    <p>{{problem?.[1]||(exam?.level==='ok'?'网页启动脚本检查通过，仍需从院内电脑验收。':installedNow?'请完成一键体检和业务验收。':'本机入口可达，后端健康，版本一致。')}}</p>
    </div>
+   <button v-if="problem?.[2]" class="btn primary" @click="emit('go',problem[2])">{{problem[3]}}<ChevronRight/></button>
+   <button v-if="ready&&state.paused" class="btn primary" :disabled="live?!!denied('resume'):blocked" @click="emit('confirm','resume')"><Play/>恢复访问</button>
+   <button v-if="!state.running&&state.installed&&!changed&&!state.fault&&(!live||status.stopped)" class="btn primary" :disabled="live?!!denied('start'):blocked" @click="emit('confirm','start')">启动 MRR</button>
+   <button v-if="!problem" class="btn" @click="emit('go','home')">服务控制</button>
+   <button v-if="state.installed&&(!problem||problem[2]!=='diagnostics')" class="btn" :class="{primary:!problem}" @click="emit('go','diagnostics')" :disabled="changed||loading">一键体检</button>
   </div>
   <template v-if="state.installed">
-   <div class="line"><b><Monitor/>本机入口</b><code>{{changed?'—':url}}</code><strong :class="{green:ready&&!state.paused&&!problem,red:resourceFailed}">{{webText}}</strong></div>
-   <div class="line"><b><Server/>业务服务</b><span>{{state.version?'v'+state.version:'版本待核实'}} · {{app||'端口待核实'}}</span><strong :class="{green:ready}">{{ready?'运行中':changed?'待刷新':live?status.backend:state.fault?'需检查':'已停止'}}</strong></div>
-   <div class="stamp">上次巡检 · {{sample}}<span class="spacer"/>{{stale?'结果已过期':data?.enabled?'关窗值守已启用':data?'关窗值守未启用':''}}</div>
-   <button class="line" @click="emit('go','scan')"><b><Database/>数据库</b><span>PostgreSQL 16</span><strong :class="{green:db==='通过',red:db==='异常'}">{{db==='通过'?'主库与业务表通过':db}}<ChevronRight/></strong></button>
-   <button class="line" @click="emit('go','scan')"><b><Images/>影像节点</b><span>3 个调阅节点</span><strong :class="{green:imageState==='连接检查通过',red:imageState==='连接异常'}">{{imageState}}<ChevronRight/></strong></button>
-   <button class="line" @click="emit('go','archives')"><b><DatabaseBackup/>最近备份</b><span>{{data?.proof?.generated||'暂无本机备份证据'}}</span><strong :class="{green:backup==='时效通过',red:backup==='时效异常'}">{{backup}}<ChevronRight/></strong></button>
+   <button class="routeRow healthItem" v-for="[id,icon,label,desc,value,attention] in lines" :key="id" :data-to="id" @click="emit('go',id)">
+    <component :is="icon"/><b>{{label}}</b><span>{{desc}}</span><strong :class="{attention}">{{value}}</strong><ChevronRight/></button>
+   <div class="stamp">上次巡检 · {{sample}}<span class="spacer"/>{{stale?'结果已过期':data?.enabled?'关窗值守已启用':data?'关窗值守未启用':''}}
+    <button v-if="ready&&!state.paused" class="text" @click="open">打开系统<ArrowUpRight/></button>
+   </div>
   </template>
  </article>
  <article v-if="tasks.length" class="todo">
   <h3><ClipboardList/>待处理 · {{tasks.length}} 项<button class="text" v-if="tasks.length>2" @click="showAll=!showAll" :aria-expanded="showAll">{{showAll?'收起':'展开全部'}}<ChevronDown/></button></h3>
   <button class="task" v-for="item of tasks.slice(0,showAll?tasks.length:2)" :key="item.name" @click="emit('go',item.page)">{{item.name}}<span class="spacer"/><span>{{item.action}}<ChevronRight/></span></button>
  </article>
- <article class="more">
-  <button @click="emit('go','logs')"><History/>最近操作<span class="spacer"/><small>{{history[0]?.task}}</small><ChevronRight/></button>
-  <button @click="emit('tools')"><Settings2/>更多操作<span class="spacer"/><small>巡检、值守、维护与诊断</small><ChevronRight/></button>
+ <article class="recent">
+  <h3>最近操作<button class="text" @click="emit('go','logs')">全部记录<ChevronRight/></button></h3>
+  <button class="logLine" v-for="(item,i) in history.slice(0,2)" :key="i" @click="emit('detail',item)"><time>{{item.time}}</time><b>{{item.task}}</b><span>{{item.note}}</span><ChevronRight/></button>
+  <p v-if="!history.length">本次会话暂无操作。可在全部记录中查阅历史。</p>
  </article>
 </section>
 </template>
 <style scoped>
 .stamp,.task,.task span{display:flex;align-items:center}
-.stamp{color:var(--muted);font-size:12px;padding:8px 26px;background:#f7f9fd;border-top:1px solid var(--line)}
+.stamp{color:var(--muted);font-size:12px;padding:9px 22px;background:#f7f9fd;border-top:1px solid var(--line);gap:12px}
 .task{width:100%;border-radius:0;text-align:left;padding:12px 22px;white-space:normal;gap:10px}
 .task+.task{border-top:1px solid var(--line)}
 .task:hover{background:#f7faff}
 .task span:last-child{white-space:nowrap;color:var(--blue);font-size:13px;gap:5px}
 .task svg{width:15px}
 .todo h3 svg{color:#a5570a}
-.line .red{color:#b23744}
-
-.soloRun article{margin-bottom:16px}.lead{padding:20px 26px}.lead .row>svg{width:26px;height:26px}.lead h2{font-size:21px}.lead p{color:var(--muted);margin:8px 0 18px 36px}.buttons{margin-left:36px;flex-wrap:wrap}.buttons .text{margin-left:5px}.line,.more button{border-radius:0;border-top:1px solid var(--line);width:100%;padding:13px 26px;display:flex;align-items:center;gap:12px}.more button:first-child{border:0}.line{display:grid;grid-template-columns:1fr 1.15fr 1fr;text-align:left}.line strong,.line b{display:flex;align-items:center;gap:8px;font-weight:550}.line strong{justify-content:end}.line svg,.more svg,.more small,.line span,.line code{color:var(--muted)}.line code{font-size:13px}.line strong svg{width:15px}.line strong.green,.green{color:#0b7859}.amber{color:#a5570a}.more button:hover,button.line:hover{background:#f7faff}.more small{font-size:13px;font-weight:400}
-@media(max-width:980px){.line,.more button{padding:14px 18px}.line{grid-template-columns:1fr 1.4fr 1fr}}
+@media(max-height:700px){.landing .healthItem{min-height:42px;padding-block:6px}.stamp{padding:6px 16px}}
 </style>

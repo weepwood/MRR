@@ -61,20 +61,21 @@ func (d *Desktop) PickZIP() Result {
 // Only the Windows application registers this binding. All mutable state is
 // protected by the same lock, including during confirmation and revalidation.
 type Live struct {
-	singleProof localProof
-	vaultProof  vaultConfig
-	vaultAt     time.Time
-	clientProof clientTarget
-	clientAt    time.Time
-	pickArchive func() (string, error)
-	busy        *sync.Mutex
-	job         task
-	local       func(string) bool
-	elevate     func() bool
-	editing     editSession
-	restore     selection
-	dbResult    Finding
-	token       string
+	recoveryProof *restorePlan
+	singleProof   localProof
+	vaultProof    vaultConfig
+	vaultAt       time.Time
+	clientProof   clientTarget
+	clientAt      time.Time
+	pickArchive   func() (string, error)
+	busy          *sync.Mutex
+	job           task
+	local         func(string) bool
+	elevate       func() bool
+	editing       editSession
+	restore       selection
+	dbResult      Finding
+	token         string
 }
 type StatusView struct {
 	PortChange    string            `json:"portChange"`

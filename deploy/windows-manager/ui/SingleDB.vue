@@ -24,7 +24,7 @@ onMounted(()=>run('identify'))
 </script>
 <template>
 <section class="single">
- <div class="heading"><button class="btn back icon" aria-label="返回配置" @click="emit('go','config')"><ArrowLeft/></button><h1>数据库管理</h1><span>{{live?'读取已保存的本机连接':'本机演练 · 示例数据'}}</span></div>
+ <div class="heading"><h1>数据库管理</h1><span>{{live?'读取已保存的本机连接':'本机演练 · 示例数据'}}</span></div>
  <p class="problem" role="alert" v-if="limited||error">{{limited?'请以管理员身份载入已安装目录。':error}}</p>
  <article>
   <div class="dbHead"><div class="dbIcon"><Database/></div><div><h2>{{state.database||'本机数据库'}} <span v-if="state.checked" class="pill good">已核实主库</span></h2><p>{{state.port?'127.0.0.1:'+state.port:'等待读取配置'}} · 已有 MRR 实例</p></div>

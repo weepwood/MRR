@@ -101,6 +101,23 @@ func testLocalAttach(t *testing.T, v *vaultEngine, d string) {
 	if e != nil || !r.Ready {
 		t.Fatal("recheck", e)
 	}
+	binding, err := localBindingFor(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	health, err := p.safeSQL(db, healthSQL)
+	var h DBHealth
+	if err != nil || !healthMatches(health, binding, &h) || h.Max == 0 || h.Sessions == 0 {
+		t.Fatal("live diagnostic", err)
+	}
+	binding.OID = "0"
+	if healthMatches(health, binding, &h) {
+		t.Fatal("wrong database accepted")
+	}
+	if _, err := p.safeSQL(db, "SELECT * FROM app.mr_patient;"); err == nil {
+		t.Fatal("diagnostic role can read patient data")
+	}
+	t.Log("verified real PG16 health query, wrong identity rejection, no patient SELECT")
 	ops := db
 	ops.user = "mrr_ops_read"
 	ops.passfile = filepath.Join(d, "secrets", "manager.pgpass")

@@ -86,6 +86,7 @@ func loadVault(home, name string, out any) error {
 }
 
 type vaultBase struct {
+	CompletedUTC                   string
 	ID, Chain, System              string
 	Timeline, Segment, First, Last uint64
 	Bytes                          int64
@@ -364,6 +365,11 @@ func (v vaultEngine) prune(ctx context.Context, newest vaultBase) (int, error) {
 	if !v.cfg.Enabled || k < 2 || k > 8 {
 		return 0, vaultAccess
 	}
+	release, e := v.protectRecovery()
+	if e != nil {
+		return 0, e
+	}
+	defer release()
 	bases, e := v.bases()
 	if e != nil || len(bases) == 0 || bases[0] != newest {
 		return 0, vaultInvalid

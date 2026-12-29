@@ -28,6 +28,11 @@ async function check(engine,name,live=false) {
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
     picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
   }},Live:{
+    DatabaseHealth:async root=>{window.dbRead=root;return {port:'5432',listener:true,connected:true,version:'16.16',sessions:5,max:100,waiting:1,long:0}},
+    RecoveryTimes:async root=>({drives:['C','D'],source:'D',recommended:'D',windows:[{id:'copy',from:1000000000,until:1000020000,size:2**32}]}),
+    CheckRecovery:async(...args)=>{window.pre=args;return {token:'proof',free:2**37,need:2**34,segments:2}},
+    RecoverIsolated:async(...args)=>{window.trial=args;return {drive:'D',id:'result',verified:true,stopped:true,target:'target',last:'last'}},
+    AcceptRecovery:async(...args)=>{window.checked=args},
     LocalDatabase:async(root,op,token)=>({database:'imgapi',port:'5432',checked:op!=='identify',token:op==='check'?'ok':'',ready:op==='authorize'&&token==='ok',version:'16.16',sessions:5,max:100,bytes:10000}),
     ReadLocalVault:async()=>({attached:true,spec:{host:'127.0.0.1',database:'imgapi',port:'5432',drive:'D',clock:'02:00',weekday:7,keep:0}}),
     LocalVaultAction:async(root,op,id,spec)=>({id:'sample',spec,attached:true,ready:op==='check',enabled:op==='enable',stream:true,covered:true,copies:[{time:'12:00',bytes:32000}]}),
@@ -119,14 +124,14 @@ async function check(engine,name,live=false) {
  const seen=async text=>p.getByText(text,{exact:false}).first().waitFor({state:'visible'})
  const button=s=>p.getByRole('button',{name:s,exact:true}).first()
  const click=async s=>{
-  if(['配置管理','数据库备份','安装与部署','部署新版本'].includes(s)){
-   await p.locator('nav [data-page='+({'配置管理':'config','数据库备份':'archives','安装与部署':'deploy','部署新版本':'deploy'}[s])+']').click()
+  const root={运行:'run',备份:'protect',排查:'trouble',设置:'settings'}[s]
+  if(root)return p.locator('nav [data-page='+root+']').click()
+  const id={配置:'config',配置管理:'config',数据库备份:'archives',安装与部署:'deploy',部署新版本:'deploy',服务控制:'home',操作记录:'logs',检查与诊断:'diagnostics',故障恢复:'incident',运维概览:'duty',业务巡检:'scan',告警中心:'alerts',后台值守:'watch',容量与备份:'storage',值班交接:'shift',业务任务:'tasks',客户端检测:'client',数据库管理:'single',本机物理备份:'localVault',异机备份:'vault',定时备份:'daily',备份与恢复:'copies',更换端口:'ports',数据库健康诊断:'health',误删:'pick'}[s]
+  if(id){
+   await p.locator('.findTask').click()
+   await p.locator('.finder input').fill(({部署新版本:'部署',备份与恢复:'配置历史'})[s]||s)
+   await p.locator('#found [data-route='+id+']').click()
    if(s==='配置管理'&&await button('全部配置').count())await button('全部配置').click()
-   return
-  }
-  if(['服务控制','操作记录','检查与诊断','故障恢复','运维概览','业务巡检','告警中心','后台值守','容量与备份','值班交接','业务任务'].includes(s)){
-   await button('更多工具').click()
-   await p.locator('dialog.toolGrid').getByRole('button',{name:s,exact:true}).click()
    return
   }
   await button(s).click()
@@ -171,14 +176,60 @@ async function check(engine,name,live=false) {
   await click('确认保存');await p.locator('.overlay').waitFor({state:'detached'})
  }
  await seen(live?'LOCAL-TEST':'服务运行正常')
- assert.deepEqual(await p.locator('nav button').allTextContents(),['运行','配置','备份','安装与升级','更多工具','客户端检测'])
+ assert.deepEqual(await p.locator('nav button').allTextContents(),['运行概览','故障排查','备份与恢复','设置与升级'])
  const styles=await p.locator('nav button').evaluateAll(rows=>rows.map(row=>{
   const r=row.getBoundingClientRect(),icon=row.querySelector('svg').getBoundingClientRect()
   const s=getComputedStyle(row)
   return [r.x,r.width,r.height,icon.x,icon.width,s.fontSize,s.gap,s.borderTopWidth,s.borderRadius].join('/')
  }))
  assert.equal(new Set(styles).size,1)
+ async function recoveryWalk(){
+  await click('排查');await p.locator('[data-to=health]').click()
+  await seen('身份与连接')
+  assert.equal(await p.locator('.healthItem').count(),6)
+  if(live)assert.equal(await p.evaluate(()=>window.dbRead),'C:/Existing')
+  await click('备份');await click('按时间恢复')
+  const time=p.getByLabel('目标时间',{exact:true})
+  await time.waitFor()
+  const was=await time.inputValue()
+  await time.fill('25:00:05')
+  assert(await button('检查恢复条件').isDisabled())
+  await time.fill(was)
+  await click('检查恢复条件');await seen('恢复前检查')
+  if(live)await seen('恢复盘与正式数据库共用分区')
+  if(live)assert.deepEqual(await p.evaluate(()=>window.pre),['C:/Existing','copy',1000020000,'D'])
+  await click('一键恢复到临时库');await click('取消')
+  assert.equal(await p.evaluate(()=>window.trial),undefined)
+  await click('一键恢复到临时库');await click(live?'确认隔离恢复':'开始演练')
+  await seen('临时库已只读核实并停止')
+  if(live)assert.deepEqual(await p.evaluate(()=>window.trial),['C:/Existing','proof'])
+  assert(await button('登记人工验收').isDisabled())
+  for (const box of await p.locator('.restoreFlow .pad label input').all())await box.check()
+  await click('登记人工验收');await seen('已登记人工验收')
+  if(live)assert.deepEqual(await p.evaluate(()=>window.checked),['C:/Existing','result',[true,true,true]])
+  await click('运行')
+ }
  if(!live){
+  await recoveryWalk()
+  await scene('lost');await seen('误删前 1 分钟')
+  await click('选用此备份')
+  assert.equal(await p.locator('.copyList .picked p').innerText().then(s=>s.slice(0,10)),'2026-12-20')
+  for(const width of [908,1152]){
+   await p.setViewportSize({width,height:width<1000?634:792})
+   assert.ok(await p.evaluate(()=>[...document.querySelectorAll('main,.restoreFlow,article,.foot,.fields')].every(el=>el.scrollWidth<=el.clientWidth+2)))
+  }
+  await p.keyboard.press('Control+k');await p.locator('.finder input').fill('误删');await p.keyboard.press('Enter');await seen('希望回到什么时候')
+  await click('最近候选时间');await seen('此时误删已发生')
+  await scene('gap');await click('按时间恢复');await seen('后续缺段')
+  await p.getByLabel('目标时间',{exact:true}).fill('14:25:00')
+  assert(await button('检查恢复条件').isDisabled())
+  await scene('damage');await click('误删');await seen('禁止在故障盘')
+  assert(await button('检查恢复条件').isDisabled())
+  await scene('space');await click('按时间恢复');await click('检查恢复条件');await seen('空间不足，请返回')
+  assert(await button('一键恢复到临时库').isDisabled())
+  await scene('dump');await click('按时间恢复');await seen('单库导出不能按时间回放')
+  await scene('short');await click('按时间恢复');await click('检查恢复条件');await click('一键恢复到临时库');await click('开始演练');await seen('未能到达目标时间')
+  await scene('running')
   await click('操作记录')
   await p.setViewportSize({width:908,height:634})
   assert.equal(await p.locator('select,input[type=date]').count(),0)
@@ -259,7 +310,9 @@ async function check(engine,name,live=false) {
   await click('客户端检测');await seen('以管理员身份打开')
   assert.equal(await p.locator('#entryURL').count(),0)
   await click('运行')
-  await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('数据库健康诊断');await seen('请用管理员身份载入');assert.equal(await p.evaluate(()=>window.dbRead),undefined)
+  await click('运行');await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await recoveryWalk()
   await click('配置');await click('数据库管理');await seen('imgapi');await click('检查现有数据库');await click('配置专用账号')
   await p.locator('.single input[type=password]').fill('test-fixture');await click('核对并授权')
   await click('本机物理备份');await seen('本机数据库与备份位置')
@@ -374,7 +427,7 @@ async function check(engine,name,live=false) {
  await click('模拟中断');await seen('日志接收中断');assert.ok(await button('立即全量备份').isDisabled())
  await click('模拟重连');await action('立即全量备份','确认演练');await seen('补做全量已完成')
  await action('停用计划','确认演练');await seen('已撤销授权')
- await click('客户端检测');assert.equal(await p.locator('nav button.active').innerText(),'客户端检测')
+ await click('客户端检测');assert.equal(await p.locator('nav button.active').innerText(),'故障排查')
  await click('备份');await click('定时备份');await seen('自动备份数据库')
  assert.equal(await p.locator('#rolling').isChecked(),false)
  assert.equal(await button('周日').getAttribute('aria-pressed'),'true')
@@ -527,7 +580,7 @@ async function check(engine,name,live=false) {
  await click('详情');await click('预览脱敏摘要');await seen('演练摘要');await click('返回详情')
  await form.locator('dd button').click();await seen('保留当前凭据')
  await scene('ports');await seen('已占用')
- assert.equal(await p.locator('nav button').count(),6)
+ assert.equal(await p.locator('nav button').count(),2)
  for(const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:762})
   assert(await p.locator('.portBox').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
@@ -583,7 +636,7 @@ async function check(engine,name,live=false) {
  await scene('busy');await click('业务任务');await click('检查任务');await seen('仍有任务，暂缓停机')
  assert.equal(await p.locator('.jobs tbody tr').count(),8)
  await click('服务控制')
- await scene('busy');assert(await p.getByRole('button',{name:'重启 MRR'}).isDisabled())
+ await scene('busy');await click('服务控制');assert(await p.getByRole('button',{name:'重启 MRR'}).isDisabled())
  await scene('running');await click('部署新版本');await click('使用演练包')
  for(const width of [908,1152]){
   await p.setViewportSize({width,height:width<1000?634:792})
@@ -603,7 +656,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed daily plans, remote access and alert lifecycle, preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 6 aligned navigation rows, physical backup plans, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed daily plans, remote access and alert lifecycle, preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 aligned navigation rows, recovery checks and acceptance, physical backup plans, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
-;(async()=>{for(const live of [false,true]){await Promise.all([check(webkit,'WebKit',live),check(chromium,'Chromium',live)])}})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const live of [true,false]){await Promise.all([check(webkit,'WebKit',live),check(chromium,'Chromium',live)])}})().catch(e=>{console.error(e);process.exitCode=1})

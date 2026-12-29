@@ -38,7 +38,7 @@ type eventWriter struct {
 	dir string
 }
 
-var eventKinds = []string{changePortAction, restorePortAction, start, stop, restart, pause, resume, deploy, firstInstall, saveConfig, "备份配置", "恢复配置", "配置验收", "单项恢复", "手动备份数据库", "定时备份数据库", "登记院方备份", "重新校验归档", "隔离恢复演练", "复核数据库"}
+var eventKinds = []string{"按时间隔离恢复", "隔离副本验收", changePortAction, restorePortAction, start, stop, restart, pause, resume, deploy, firstInstall, saveConfig, "备份配置", "恢复配置", "配置验收", "单项恢复", "手动备份数据库", "定时备份数据库", "登记院方备份", "重新校验归档", "隔离恢复演练", "复核数据库"}
 var eventPhases = []string{"核对现场", "复核配置", "备份与写入", "核实验收", "开启维护", "恢复入口", "启动后端", "启动网关", "归档核验", "临时还原", "手动备份", "读取主库"}
 var eventResults = []string{"running", "failed", "ok", "cancelled"}
 var actorID = regexp.MustCompile(`^(?:S-1-[0-9]+(?:-[0-9]+){1,16}|[0-9]{1,20})$`)

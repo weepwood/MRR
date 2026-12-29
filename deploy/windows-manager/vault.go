@@ -308,7 +308,9 @@ func (v vaultEngine) full(ctx context.Context, fast bool) (vaultBase, error) {
 	if cmd.Run() != nil {
 		return b, errors.New("全量备份未完成，请检查网络、容量和复制权限，未清理旧组")
 	}
+	completed := time.Now().UTC().Format(time.RFC3339Nano)
 	b, e = v.checkTar(ctx, tmp, id)
+	b.CompletedUTC = completed
 	if e != nil {
 		return b, e
 	}

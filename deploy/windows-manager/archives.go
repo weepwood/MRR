@@ -23,6 +23,9 @@ func parseSize(raw string) (uint64, error) {
 }
 
 type Archive struct {
+	Automatic     bool   `json:"automatic,omitempty"`
+	Rolling       bool   `json:"rolling,omitempty"`
+	Origin        string `json:"origin,omitempty"`
 	ID            string `json:"id"`
 	Time          string `json:"time"`
 	OriginalSize  uint64 `json:"originalSize"`

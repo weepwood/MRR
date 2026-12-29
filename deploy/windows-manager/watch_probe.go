@@ -284,7 +284,7 @@ func (d *watchState) storage(root string, now time.Time) {
 	for _, k := range []struct {
 		id, name, stamp string
 		limit           int
-	}{{"backup", "备份时效", d.Proof.Generated, 24}, {"drill", "隔离演练", d.Proof.Drill, 720}} {
+	}{{"backup", "备份时效", d.Proof.Generated, d.Rules.backupHours()}, {"drill", "隔离演练", d.Proof.Drill, 720}} {
 		p := Probe{ID: k.id, Group: "容量保障", Name: k.name, State: "未设规则", Note: or(k.stamp, "缺少可信记录")}
 		if d.Rules.Limits {
 			p.State = "通过"

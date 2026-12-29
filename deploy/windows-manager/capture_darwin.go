@@ -57,7 +57,7 @@ static void saveView(WKWebView *w, NSString *path,int index) {
     @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=duty]').click(),50)})()",
     @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=fresh]').click(),50)})()",
     @"document.querySelector('.picker .row button:last-child').click()",
-    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=dbdemo]').click(),50);setTimeout(()=>document.querySelector('.dailyLink').click(),240)})()",
+    @"(()=>{document.querySelector('#scene').click();setTimeout(()=>document.querySelector('[data-value=dbdemo]').click(),50);setTimeout(()=>document.querySelector('.dailyLink').click(),240);setTimeout(()=>document.querySelector('#rolling').click(),400)})()",
     @"(()=>{document.querySelector('.planPanel .primary').click();setTimeout(()=>document.querySelector('.planPanel dialog .primary').click(),120);setTimeout(()=>document.querySelector('.planPanel .split button').click(),400)})()",
     @"(()=>{document.querySelector('.clientLink').click();setTimeout(()=>document.querySelector('.planPanel .inputs button').click(),150)})()",
     @"(()=>{document.querySelector('.reminders .primary').click();setTimeout(()=>document.querySelector('.planPanel dialog .primary').click(),100)})()",

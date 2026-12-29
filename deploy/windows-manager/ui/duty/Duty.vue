@@ -17,7 +17,7 @@ const open=computed(()=>data.value?.alarms?.filter(x=>!x.closed)||[])
 const problem=computed(()=>open.value.find(a=>a.priority==='紧急'&&!a.verified&&a.id!==data.value?.silenced)||open.value.find(a=>!a.verified&&a.id!==data.value?.silenced)||open.value[0])
 const stateOf=a=>a.closed?'已恢复':a.verified?'待验收':a.owner?'已认领':'待认领'
 const tone=a=>a.closed?'ok':a.verified||a.owner?'blue':a.priority==='紧急'?'bad':'warn'
-const ruleText=(d)=>d.limits?'剩余低于 15% · 备份超过 24 小时 · 演练超过 30 天':'未启用容量与时效判断'
+const ruleText=(d)=>d.limits?'剩余低于 15% · 备份超过 '+(d.weekly?'7 天 2 小时':'24 小时')+' · 演练超过 30 天':'未启用容量与时效判断'
 function show(name,id=''){target.value=id;mode.value=name;message.value=''}
 function go(id,key=''){mode.value='';emit('go',id,key)}
 async function read(silent=false){

@@ -26,7 +26,7 @@ def build(out):
         binary.parent.mkdir()
         plist = dict(CFBundleName="MRR Manager", CFBundleDisplayName="MRR 部署管理中心 · 本地演练",
                      CFBundleExecutable=binary.name, CFBundleIdentifier="local.mrr.desktop.manager",
-                     CFBundlePackageType="APPL", CFBundleVersion="14", CFBundleShortVersionString="0.12.0",
+                     CFBundlePackageType="APPL", CFBundleVersion="15", CFBundleShortVersionString="0.12.1",
                      CFBundleIconFile="AppIcon.icns", LSMinimumSystemVersion="13.0",
                      CFBundleDevelopmentRegion="zh_CN", NSHighResolutionCapable=True,
                      NSPrincipalClass="NSApplication", NSDisableAutomaticTermination=True)

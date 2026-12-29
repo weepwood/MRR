@@ -18,11 +18,20 @@ func dutyXML(file, mode string) []byte {
 	return plannedXML(file, mode, time.Now().Add(delay), false, "PT1M", "PT2M")
 }
 func plannedXML(file, mode string, when time.Time, daily bool, interval, limit string) []byte {
+	return scheduledXML(file, mode, when, daily, interval, limit, 0)
+}
+func scheduledXML(file, mode string, when time.Time, daily bool, interval, limit string, weekday int) []byte {
 	var buf bytes.Buffer
 	xml.EscapeText(&buf, []byte(file))
 	stamp := when.Format("2006-01-02T15:04:05")
 	trigger := fmt.Sprintf("<TimeTrigger><Repetition><Interval>%s</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>%s</StartBoundary><Enabled>true</Enabled></TimeTrigger>", interval, stamp)
-	if daily {
+	if daily && weekday != 0 {
+		if weekday < 1 || weekday > 7 {
+			return nil
+		}
+		day := time.Weekday(weekday % 7).String()
+		trigger = fmt.Sprintf("<CalendarTrigger><StartBoundary>%s</StartBoundary><Enabled>true</Enabled><ScheduleByWeek><WeeksInterval>1</WeeksInterval><DaysOfWeek><%s/></DaysOfWeek></ScheduleByWeek></CalendarTrigger>", stamp, day)
+	} else if daily {
 		trigger = fmt.Sprintf("<CalendarTrigger><StartBoundary>%s</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>", stamp)
 	}
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>

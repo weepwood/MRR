@@ -203,6 +203,7 @@ onMounted(async()=>{
    reset(data.fields)
    if(data.startLogs)go('logs')
    if(data.startClient)go('client')
+   if(data.startBackup)go('daily')
   }
   schema.value=data;resetChecks()
   await nextTick()

@@ -60,7 +60,8 @@ async function save(){
    <div class="rule"><b>巡检间隔 · 超过两个周期标记过期</b><div class="choices"><button class="chip" v-for="n in [5,10,15]" :key="n" :aria-pressed="rules.minutes===n" @click="rules.minutes=n">{{n}} 分钟</button></div></div>
    <label class="related"><input type="checkbox" v-model="rules.images"/><div><b>授权已保存的影像节点</b><p>仅检查 BA01 至 BA03 的 TCP 连接，不发起调阅。</p></div></label>
    <label class="related"><input type="checkbox" v-model="rules.database"/><div><b>授权已保存的数据库</b><p>仅用 mrr_ops_read 核实主库、版本、业务表和任务汇总。</p></div></label>
-   <label class="confirm"><input type="checkbox" v-model="rules.limits"/><div><b>院方确认启用以下三项提醒</b><p>磁盘余量低于 15%，可信备份超过 24 小时，隔离演练超过 30 天。未勾选时只显示数据。</p></div></label>
+   <label class="confirm"><input type="checkbox" v-model="rules.limits"/><div><b>院方确认启用以下三项提醒</b><p>磁盘余量低于 15%，可信备份超过 {{rules.weekly?'7 天 2 小时':'24 小时'}}，隔离演练超过 30 天。未勾选时只显示数据。</p></div></label>
+   <label v-if="rules.limits" class="related"><input type="checkbox" v-model="rules.weekly"/><div><b>按周备份提醒</b><p>改为 7 天 2 小时，留出补跑时间。改回每日备份时请取消勾选。</p></div></label>
    <p v-if="!live" class="caption">Mac 演练不会登记任务、读取医院配置或连接网络。</p>
   </template>
   <template v-else-if="mode==='takeover'&&a">

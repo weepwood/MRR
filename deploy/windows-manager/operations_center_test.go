@@ -257,6 +257,34 @@ func TestIsolatedOperations(t *testing.T) {
 	if !found {
 		t.Fatal("scheduled dump was not verified")
 	}
+	plan.Enabled, plan.Clock, plan.Weekday, plan.Keep = true, "02:00", 7, 1
+	if err = plan.scheduledDump(q); err != nil || plan.Cleanup != "" {
+		t.Fatal("first rolling backup", err, plan.Cleanup)
+	}
+	// IDs are second-granular. Production invocations run on distinct dates.
+	time.Sleep(1100 * time.Millisecond)
+	if err = plan.scheduledDump(q); err != nil || plan.Cleanup != "" || plan.Removed != 1 {
+		t.Fatal("second rolling backup", err, plan.Cleanup, plan.Removed)
+	}
+	rows, err = l.Archives(q.root)
+	if err != nil || len(rows) != 4 {
+		t.Fatal("unexpected evidence", err, len(rows))
+	}
+	remaining := 0
+	for _, item := range rows {
+		if item.Rolling {
+			remaining++
+			if _, e = q.verifyArchive(item.file(dir), item, ""); e != nil {
+				t.Fatal("remaining archive failed", e)
+			}
+		}
+	}
+	if remaining != 1 {
+		t.Fatal("wrong retained count")
+	}
+	if c := q.backupSpace(); c.Size <= 0 || c.Database == 0 || c.Free == 0 {
+		t.Fatal("no estimate")
+	}
 }
 
 func TestPendingWorkloadTarget(t *testing.T) {

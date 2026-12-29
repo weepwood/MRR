@@ -132,7 +132,7 @@ async function execute(){
   <article>
    <h3>备份记录<small>最近 50 份</small><span class="spacer"/><button class="text" @click="reload()" :disabled="local"><RefreshCw/>刷新记录</button></h3>
    <div class="archive" v-for="a in archives" :key="a.id">
-    <div><strong>{{a.time}}</strong> <span :class="['pill',a.external?'dim':'blue']">{{a.external?'外部':'本机'}}</span>
+    <div><strong>{{a.time}}</strong> <span :class="['pill',a.external?'dim':'blue']">{{a.external?'外部':a.rolling?'滚动':a.automatic?'定时':'本机'}}</span>
      <p>{{size(a.size)}} · {{a.independent?'独立摘要已比对':'本地摘要'}}</p>
      <details v-if="a.hash"><summary>查看 SHA-256</summary><code>{{a.hash}}</code><p v-if="a.independentAt">独立核对 {{a.independentAt}}</p></details>
     </div>

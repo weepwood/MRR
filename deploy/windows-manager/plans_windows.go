@@ -67,7 +67,7 @@ func (j planJob) create(p *planState) error {
 	now := time.Now()
 	doc := plannedXML(j.exe(), j.mode, now.Add(20*time.Second), false, "PT5M", "PT2M")
 	if j.mode == dailyMode {
-		doc = plannedXML(j.exe(), j.mode, nextDaily(now, p.Clock), true, "", "PT4H")
+		doc = scheduledXML(j.exe(), j.mode, p.rule().next(now), true, "", "PT4H", p.Weekday)
 	}
 	if writeNew(file, string(doc)) != nil {
 		return planErr
@@ -99,13 +99,20 @@ func (j planJob) remove(p *planState) error {
 	}
 	return nil
 }
-func (l *Live) ReadPlan(mode, root string) (PlanView, error) {
+func (l *Live) ReadPlan(mode, root string) (view PlanView, err error) {
 	if !l.busy.TryLock() {
 		return PlanView{}, errBusy
 	}
 	defer l.busy.Unlock()
 	if !l.job.pc.admin() || mode == dailyMode && !same(root, l.job.root) {
 		return PlanView{}, planErr
+	}
+	if mode == dailyMode && l.job.editAllowed() {
+		defer func() {
+			if err == nil {
+				view.Capacity = l.job.backupSpace()
+			}
+		}()
 	}
 	j, e := locatePlan(mode, false)
 	if e != nil || j.home == "" {
@@ -168,18 +175,19 @@ func (l *Live) ChangePlan(mode, op, root, revision, input string) (PlanView, err
 		return empty, e
 	}
 	var db pgTarget
+	var rule backupRule
 	var target clientTarget
 	var msg string
 	switch op {
 	case "enable":
 		if mode == dailyMode {
-			if !planClock(input) {
-				return empty, errors.New("请按 24 小时制填写时间，例如 02:00")
+			if rule, e = parseBackupRule(input); e != nil {
+				return empty, e
 			}
 			if db, e = backupTarget(t); e != nil {
 				return empty, e
 			}
-			msg = fmt.Sprintf("启用每日 %s 自动备份？\n实例  %s\n数据库  %s:%s/%s\n专用账号  mrr_ops_backup\n备份含业务数据，写入本机受限归档目录，不自动删除。请确认保管与磁盘空间。", input, t.root, db.host, db.port, db.db)
+			msg = fmt.Sprintf("启用%s自动备份？\n实例  %s\n数据库  %s:%s/%s\n专用账号  mrr_ops_backup\n备份含业务数据，写入本机受限归档目录。请确认保管与磁盘空间。", rule.label(), t.root, db.host, db.port, db.db) + rule.consent()
 		} else {
 			target = l.clientProof
 			if !target.approved(input, time.Since(l.clientAt)) {
@@ -240,11 +248,11 @@ func (l *Live) ChangePlan(mode, op, root, revision, input string) (PlanView, err
 			if err != nil || db != current {
 				return empty, targetErr
 			}
-			next.Clock = input
+			next.Clock, next.Weekday, next.Keep = rule.Clock, rule.Weekday, rule.Keep
 			next.Root = t.root
 			next.Grant = dbGrant(db)
 			next.Day = p.Day
-			next.record(now, who, "已授权每日 "+input+" 备份")
+			next.record(now, who, "已授权"+rule.label()+"备份 · "+rule.retention())
 		} else {
 			report := checkClient(target)
 			if !report.OK {

@@ -16,6 +16,7 @@ const dutyFile = "watch.json"
 var errDuty = errors.New("值守记录或权限异常，请核实受限目录和实例")
 
 type WatchRules struct {
+	Weekly   bool `json:"weekly"`
 	Minutes  int  `json:"minutes"`
 	Limits   bool `json:"limits"`
 	Images   bool `json:"images"`

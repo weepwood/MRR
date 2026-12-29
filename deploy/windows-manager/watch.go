@@ -55,7 +55,7 @@ func watchConsent(root string, r WatchRules) (map[string]string, string, error) 
 	}
 	msg := fmt.Sprintf("实例    %s\n每 %d 分钟只读采集，超过两个周期视为过期。", root, r.Minutes)
 	if r.Limits {
-		msg += "\n启用提醒：余量低于 15%，可信备份超过 24 小时，成功隔离演练超过 30 天。"
+		msg += fmt.Sprintf("\n启用提醒：余量低于 15%%，可信备份超过 %d 小时，成功隔离演练超过 30 天。", r.backupHours())
 	} else {
 		msg += "\n容量与备份仅展示，不判断阈值。"
 	}

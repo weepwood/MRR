@@ -34,7 +34,7 @@ async function check(engine,name,live=false) {
      window.planStore??={}
      window.planCalls??=[]
      window.planCalls.push([mode,op,root,revision,value])
-     return window.planStore[mode]={enabled:op==='enable',clock:value,address:value,revision:'test'}
+     return window.planStore[mode]={enabled:op==='enable',...(mode==='--backup-daily'?JSON.parse(value):{address:value}),revision:'test'}
     },
     History:async()=>({rows:[{id:'test',operator:'S-1-5-18',keys:['logging.level.root'],task:'保存配置',phase:'备份与写入',result:'ok'}],count:1,bad:0}),
     ProbeConfiguredDB:async(...a)=>{window.checked=a;return '已复核主库'},
@@ -244,13 +244,13 @@ async function check(engine,name,live=false) {
   assert.equal(await p.locator('#entryURL').count(),0)
   await click('运行')
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
-  await click('备份');await click('定时备份');await click('启用定时备份');await seen('下次计划')
+  await click('备份');await click('定时备份');await click('周三');await p.check('#rolling');await p.fill('#copies','6');await click('启用定时备份');await seen('下次计划')
   await click('停用计划');await seen('计划已停用')
   await click('客户端检测');await p.fill('#entryURL','http://192.168.20.15:8080');await click('立即检测')
   await click('启用异机提醒');await seen('最近自动检查')
   assert.deepEqual(await p.evaluate(()=>window.planCalls),[
-   ['--backup-daily','enable','C:/Existing','','02:00'],
-   ['--backup-daily','disable','C:/Existing','test','02:00'],
+   ['--backup-daily','enable','C:/Existing','','{"clock":"02:00","weekday":3,"keep":6}'],
+   ['--backup-daily','disable','C:/Existing','test','{"clock":"02:00","weekday":3,"keep":6}'],
    ['--client-watch','enable','','','http://192.168.20.15:8080']
   ])
   await click('运行')
@@ -324,12 +324,25 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
- await click('备份');await click('定时备份');await seen('每天自动备份数据库')
+ await click('备份');await click('定时备份');await seen('自动备份数据库')
+ assert.equal(await p.locator('#rolling').isChecked(),false)
+ assert.equal(await button('周日').getAttribute('aria-pressed'),'true')
+ await p.check('#rolling')
+ for(const q of ['0','53','1.','-1','']){
+  await p.fill('#copies',q);assert.ok(await button('启用定时备份').isDisabled())
+ }
+ await p.fill('#copies','3');await seen('3 份预计占用')
+ await click('周二')
  await p.fill('#backupTime','24:30');assert.ok(await button('启用定时备份').isDisabled())
  await p.fill('#backupTime','03:15');await click('启用定时备份');await click('取消')
  assert.equal(await button('模拟执行一次').count(),0)
  await click('启用定时备份');await click('确认演练');await click('模拟执行一次');await seen('模拟备份已完成')
- await click('运行');await click('备份');await click('定时备份');await seen('每天 03:15')
+ await click('运行');await click('备份');await click('定时备份');await seen('每周二 03:15')
+ await seen('清理 2 份，保留 3 份滚动备份')
+ assert.ok(await button('周三').isDisabled())
+ await click('停用计划');await click('确认演练');await seen('计划已停用')
+ await click('每天');await p.uncheck('#rolling')
+ await click('启用定时备份');await click('确认演练');await seen('每天 03:15')
  await click('停用计划');await click('确认演练');await seen('计划已停用')
  await scene('fresh');await click('客户端检测')
  await p.fill('#entryURL','http://127.0.0.1');await click('立即检测');await seen('另一台电脑')

@@ -18,7 +18,7 @@ const backend = "MRR-Backend"
 const gateway = "MRR-Gateway"
 const running = "运行中"
 const stopped = "已停止"
-const version = "0.12.0"
+const version = "0.12.1"
 
 // Populated by the release job. This is the origin of the tool, not the
 // running application's identity (which comes from the service probes).

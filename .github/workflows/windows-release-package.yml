@@ -124,6 +124,38 @@ jobs:
           echo "PRODUCT_VERSION=$(tr -d '\r\n' < VERSION)" >> "${GITHUB_ENV}"
           echo "MRR_GIT_COMMIT=${SOURCE_SHA}" >> "${GITHUB_ENV}"
           echo "MRR_BUILD_TIME=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "${GITHUB_ENV}"
+      - uses: actions/setup-go@v7
+        if: inputs.full
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: deploy/windows-manager/go.sum
+      - name: Cache Microsoft WebView2 offline installer
+        if: inputs.full
+        uses: actions/cache@v6
+        with:
+          path: deploy/windows-manager/build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
+          key: webview2-x64-${{ hashFiles('deploy/windows-manager/internal/webview2/pin.go') }}
+      - name: Build and test the Wails Windows manager
+        if: inputs.full
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows-manager
+          export MRR_MANAGER_TEMPLATES="$PWD/deploy/windows/templates"
+          export MRR_MANAGER_TEST_MANIFEST="$PWD/build/windows-manager/test-manifest.json"
+          python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "$MRR_MANAGER_TEST_MANIFEST"
+          cd deploy/windows-manager
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          go mod download
+          go mod verify
+          go run build.go --prepare-webview2
+          go run build.go --prepare-postgres
+          go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags desktop,production,wv2runtime.error ./...
+          go test -count=1 -race ./...
+          MRR_MANAGER_RELEASE="${PRODUCT_VERSION}@${SOURCE_SHA}" go run build.go ../../build/windows-manager/MRR-Manager.exe
+          python licenses.py ../../build/windows-manager/MRR-Manager-LICENSES.txt
       - name: Validate deployment sources
         if: inputs.full
         shell: pwsh
@@ -263,6 +295,8 @@ jobs:
           cp -a vitepress-doc/.vitepress/dist-internal/. "${PACKAGE_DIR}/docs/internal/"
           cp -a deploy/windows/. "${PACKAGE_DIR}/deploy/windows/"
           cp -a build/windows-runtime/. "${PACKAGE_DIR}/runtime/"
+          cp build/windows-manager/MRR-Manager.exe build/windows-manager/MRR-Manager-LICENSES.txt "${PACKAGE_DIR}/"
+          cp deploy/windows-manager/README.md "${PACKAGE_DIR}/MRR-Manager-README.md"
           cp VERSION release-baseline.json "${PACKAGE_DIR}/"
           cp "release-notes/${PRODUCT_VERSION}.md" "${PACKAGE_DIR}/release-notes.md"
           test -f "${PACKAGE_DIR}/runtime/nginx/nginx.exe"
@@ -272,8 +306,16 @@ jobs:
           test -f "${PACKAGE_DIR}/docs/internal/index.html"
           python scripts/embed_frontend_in_jar.py verify --jar "${PACKAGE_DIR}/backend/mrr-backend.jar"
           python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "${PACKAGE_DIR}/manifest.json"
-          (cd "${PACKAGE_DIR}" && find backend frontend docs deploy runtime VERSION release-baseline.json manifest.json release-notes.md -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd "${PACKAGE_DIR}" && find backend frontend docs deploy runtime MRR-Manager.exe MRR-Manager-README.md MRR-Manager-LICENSES.txt VERSION release-baseline.json manifest.json release-notes.md -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           (cd "${PACKAGE_DIR}" && sha256sum -c SHA256SUMS >/dev/null && zip -qr "../release-assets/MRR-v${PRODUCT_VERSION}.zip" .)
+      - name: Reopen the ZIP with the Wails manager and compare its executable
+        if: inputs.full
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MRR_MANAGER_TEST_ZIP="$PWD/build/release-assets/MRR-v${PRODUCT_VERSION}.zip"
+          export MRR_MANAGER_TEST_EXE="$PWD/build/windows-manager/MRR-Manager.exe"
+          go -C deploy/windows-manager test -count=1 -v -run '^TestReleaseArchive$' .
       - name: Bind verified files to this commit and build attempt
         if: inputs.full
         id: candidate

@@ -56,6 +56,24 @@ jobs:
           if ($env:COMPLETE -ne 'true') { $argsForVerify += '--jar-only' }
           & python @argsForVerify
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test the exact packaged Windows GUI without changing services
+        if: inputs.candidate_complete && inputs.candidate_artifact != ''
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $files = @(Get-ChildItem build/release-assets -Filter 'MRR-v*.zip' -File)
+          if ($files.Count -ne 1) { throw 'Expected one complete MRR candidate' }
+          $zip = [IO.Compression.ZipFile]::OpenRead($files[0].FullName)
+          $exe = Join-Path $env:RUNNER_TEMP 'MRR-Manager.exe'
+          try {
+            $entry = $zip.GetEntry('MRR-Manager.exe')
+            if (!$entry) { throw 'Missing MRR-Manager.exe' }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $exe, $false)
+          } finally { $zip.Dispose() }
+          $app = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru
+          if (!$app.WaitForExit(30000)) { $app.Kill(); throw 'Wails GUI self-test timed out' }
+          if ($app.ExitCode -ne 0) { throw 'Wails GUI self-test failed' }
       - name: Cache pinned PostgreSQL test runtime
         id: postgres-runtime
         uses: actions/cache@v6

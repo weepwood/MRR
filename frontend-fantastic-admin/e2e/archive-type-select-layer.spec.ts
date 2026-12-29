@@ -1537,6 +1537,7 @@ test('选中和取消消息独立开关，重复回车不提示，批量合并�
   const removed = page.getByRole('switch', { name: '取消选中时消息提示', exact: true })
   const messages = page.locator('.el-message').filter({ hasText: /已选中|已取消选中/ })
   await expect(check).toBeVisible()
+  await expect(check).toHaveAttribute('aria-disabled', 'false')
   await settingsButton.click()
   await expect(added).toHaveAttribute('aria-checked', 'false')
   await expect(removed).toHaveAttribute('aria-checked', 'false')
@@ -1585,6 +1586,8 @@ test('选中和取消消息独立开关，重复回车不提示，批量合并�
   await added.press('Space')
   await page.getByRole('button', { name: '完成', exact: true }).click()
   await expect(page.locator('.archive-reading-settings-dialog')).toBeHidden()
+  // 刷新后缩略图可以先预览，资料核对完成后才能设置批选起点。
+  await expect(check).toHaveAttribute('aria-disabled', 'false')
   await page.locator('.thumb-item').nth(0).locator('.thumb-media').click()
   await page.locator('.thumb-item').nth(3).locator('.thumb-media').click({ modifiers: ['Shift'] })
   await expect(messages).toContainText('已选中 4 张影像 · 当前已选 4 张')

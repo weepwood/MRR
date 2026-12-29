@@ -210,6 +210,14 @@ func TestPortListenerProof(t *testing.T) {
 	if !matchListeners(v6[:], true, setupPorts, who, &found) || !found[2] {
 		t.Fatal("mapped IPv4")
 	}
+	if listenerPortState(v4[:], false, "80") != portBusy ||
+		listenerPortState(v4[:], false, "18045") != portBusy ||
+		listenerPortState(v6[:], true, "18046") != portBusy ||
+		listenerPortState(v4[:], false, "18046") != portFree ||
+		listenerPortState(v4[:4], false, "80") != portUnknown ||
+		listenerPortState(nil, true, "18046") != portUnknown {
+		t.Fatal("wildcard, loopback, mapped IPv4 or invalid listener table")
+	}
 	v4[24] = 2
 	if matchListeners(v4[:], false, setupPorts, who, &found) {
 		t.Fatal("wrong PID")

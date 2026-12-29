@@ -32,6 +32,17 @@ func (windowsPC) testPort(port string, public bool) string {
 	}
 	switch w.Bind(fd, &addr) {
 	case nil:
+		// Winsock may accept a specific bind over a wildcard listener
+		// owned by the same account. Check while still holding our bind.
+		for _, family := range []int{w.AF_INET, w.AF_INET6} {
+			table, ok := listenerTable(family)
+			if !ok {
+				return portUnknown
+			}
+			if state := listenerPortState(table, family == w.AF_INET6, port); state != portFree {
+				return state
+			}
+		}
 		return portFree
 	case w.WSAEADDRINUSE:
 		return portBusy

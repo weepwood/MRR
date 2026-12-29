@@ -69,7 +69,12 @@ async function execute(){
  <template v-else>
  <p v-if="error" class="hint danger" role="alert"><TriangleAlert/>{{error}}</p>
  <p v-if="result" class="hint good" role="status"><CheckCircle2/>{{result}}</p>
- <p v-if="unavailable&&page!=='incident'" class="hint">{{readonly?'请以管理员身份打开，才能读取受限记录。':'需先核实已安装实例和服务归属。'}}<button class="text" @click="emit('go','incident')">查看故障恢复<ArrowRight/></button></p>
+ <article v-if="page==='archives'&&!state.installed&&!readonly" class="decision">
+  <div class="row"><span class="signal blue"><DatabaseBackup/></span>
+   <div><h2>这台电脑可作为独立备份机</h2><p>无需安装 MRR 业务服务。准备 PostgreSQL 16 客户端工具和受限备份盘后，点击右上角「异机备份」。</p></div>
+  </div>
+ </article>
+ <p v-else-if="unavailable&&page!=='incident'" class="hint">{{readonly?'请以管理员身份打开，才能读取受限记录。':'需先核实已安装实例和服务归属。'}}<button class="text" @click="emit('go','incident')">查看故障恢复<ArrowRight/></button></p>
  <template v-if="page==='incident'">
   <article class="decision" v-if="incident">
    <div class="row"><span :class="['signal',color(incident.level)]"><HeartPulse/></span>

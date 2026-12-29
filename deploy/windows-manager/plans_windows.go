@@ -15,6 +15,8 @@ type planJob struct{ mode, name, home string }
 func locatePlan(mode string, create bool) (planJob, error) {
 	j := planJob{mode: mode}
 	switch mode {
+	case vaultMode:
+		j.name = "MRR-Manager-Vault"
 	case dailyMode:
 		j.name = "MRR-Manager-DailyBackup"
 	case peerMode:
@@ -104,7 +106,7 @@ func (l *Live) ReadPlan(mode, root string) (view PlanView, err error) {
 		return PlanView{}, errBusy
 	}
 	defer l.busy.Unlock()
-	if !l.job.pc.admin() || mode == dailyMode && !same(root, l.job.root) {
+	if mode == vaultMode || !l.job.pc.admin() || mode == dailyMode && !same(root, l.job.root) {
 		return PlanView{}, planErr
 	}
 	if mode == dailyMode && l.job.editAllowed() {
@@ -167,7 +169,7 @@ func (l *Live) ChangePlan(mode, op, root, revision, input string) (PlanView, err
 	defer l.busy.Unlock()
 	t := l.job
 	who := dutyActor()
-	if !t.pc.admin() || who == "" || mode == dailyMode && (!same(root, t.root) || !isWatchLocal(root)) {
+	if mode == vaultMode || !t.pc.admin() || who == "" || mode == dailyMode && (!same(root, t.root) || !isWatchLocal(root)) {
 		return empty, planErr
 	}
 	j, e := locatePlan(mode, false)
@@ -332,7 +334,7 @@ func revokeDaily(root string) error {
 }
 
 func planCLI() bool {
-	if len(os.Args) != 2 || os.Args[1] != dailyMode && os.Args[1] != peerMode {
+	if len(os.Args) != 2 || os.Args[1] != dailyMode && os.Args[1] != peerMode && os.Args[1] != vaultMode {
 		return false
 	}
 	token, e := w.GetCurrentProcessToken().GetTokenUser()
@@ -343,6 +345,12 @@ func planCLI() bool {
 	exe, ex := os.Executable()
 	if e != nil || j.home == "" || ex != nil || !same(exe, j.exe()) || !privatePath(exe, false) {
 		os.Exit(51)
+	}
+	if j.mode == vaultMode {
+		if j.runVault() != nil {
+			os.Exit(53)
+		}
+		return true
 	}
 	if j.run() != nil {
 		os.Exit(52)

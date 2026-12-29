@@ -13,13 +13,13 @@ static WKWebView *web(NSView *v) {
  return nil;
 }
 static void saveView(WKWebView *w, NSString *path,int index) {
- NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session",@"inspect",@"blank",@"failure",@"todos",@"fresh",@"preflight",@"daily",@"dailyOK",@"client",@"peer",@"alarmPeer",@"recoverPeer"][index];
+ NSString *name=@[@"run",@"settings",@"change",@"confirm",@"hold",@"backup",@"tools",@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor",@"records",@"results",@"actions",@"calendar",@"scenes",@"session",@"inspect",@"blank",@"failure",@"todos",@"fresh",@"preflight",@"daily",@"dailyOK",@"client",@"peer",@"alarmPeer",@"recoverPeer",@"vaultSetup",@"vaultOK",@"vaultGap"][index];
  [w takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *img, NSError *error){
   if(!img){fprintf(stderr,"snapshot failed\n");exit(31);}
   NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
   NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   if(![png writeToFile:[path stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES])exit(32);
-  if(index==42)exit(0);
+  if(index==45)exit(0);
   NSString *cmd=@[
     @"document.querySelector('nav [data-page=config]').click()",
     @"document.querySelector('.changePortBtn').click()",
@@ -62,7 +62,10 @@ static void saveView(WKWebView *w, NSString *path,int index) {
     @"(()=>{document.querySelector('.clientLink').click();setTimeout(()=>document.querySelector('.planPanel .inputs button').click(),150)})()",
     @"(()=>{document.querySelector('.reminders .primary').click();setTimeout(()=>document.querySelector('.planPanel dialog .primary').click(),100)})()",
     @"document.querySelector('.planPanel article:nth-last-of-type(2) button').click()",
-    @"document.querySelector('.planPanel article:nth-last-of-type(2) button:last-child').click()"
+    @"document.querySelector('.planPanel article:nth-last-of-type(2) button:last-child').click()",
+    @"(()=>{document.querySelector('nav [data-page=archives]').click();setTimeout(()=>document.querySelector('.vaultLink').click(),110);setTimeout(()=>document.querySelector('.vault .buttons button').click(),290)})()",
+    @"(()=>{document.querySelector('.vault .buttons .primary').click();setTimeout(()=>document.querySelector('.vault dialog .primary').click(),140)})()",
+    @"document.querySelector('.vault .vfoot .btn').click()"
   ][index];
   [w evaluateJavaScript:cmd completionHandler:^(id res,NSError *err){
    if(err){fprintf(stderr,"snapshot action %d failed\n",index);exit(35);}

@@ -28,6 +28,13 @@ async function check(engine,name,live=false) {
   window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
     picked=true;return {version:'2.0.2',hash:'a'.repeat(64),commit:'b'.repeat(40),schema:2,database:'20260715113552 – 20261225142500',name:'fixture.zip',size:1048576,files:12}
   }},Live:{
+    ReadVault:async()=>window.vaultState||{},
+    VaultAction:async(op,id,spec)=>{
+     window.vaultCalls??=[]
+     window.vaultCalls.push(op)
+     if(op==='enable')return window.vaultState={id:'demo',spec,enabled:true,stream:true,covered:true,copies:[{time:'12:00',id:'1',bytes:325444}]}
+     return window.vaultState={spec,enabled:false,prepared:true,ready:op==='check'}
+    },
     ReadPlan:async mode=>window.planStore?.[mode]||{},
     ClientAccess:async address=>({ok:true,address,time:'10:00',millis:45,steps:[{name:'院内地址',detail:'入口通过',level:'ok'}]}),
     ChangePlan:async(mode,op,root,revision,value)=>{
@@ -161,7 +168,13 @@ async function check(engine,name,live=false) {
   await click('确认保存');await p.locator('.overlay').waitFor({state:'detached'})
  }
  await seen(live?'LOCAL-TEST':'服务运行正常')
- assert.deepEqual(await p.locator('nav button').allTextContents(),['运行','配置','备份','安装与升级'])
+ assert.deepEqual(await p.locator('nav button').allTextContents(),['运行','配置','备份','安装与升级','更多工具','客户端检测'])
+ const styles=await p.locator('nav button').evaluateAll(rows=>rows.map(row=>{
+  const r=row.getBoundingClientRect(),icon=row.querySelector('svg').getBoundingClientRect()
+  const s=getComputedStyle(row)
+  return [r.x,r.width,r.height,icon.x,icon.width,s.fontSize,s.gap,s.borderTopWidth,s.borderRadius].join('/')
+ }))
+ assert.equal(new Set(styles).size,1)
  if(!live){
   await click('操作记录')
   await p.setViewportSize({width:908,height:634})
@@ -244,6 +257,10 @@ async function check(engine,name,live=false) {
   assert.equal(await p.locator('#entryURL').count(),0)
   await click('运行')
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('备份');await click('异机备份')
+  await p.fill('#vaultHost','192.168.1.18');await click('准备目录');await click('检查连接');await click('启用异机备份')
+  await seen('异机备份运行中');await click('停用计划');await seen('已撤销授权')
+  assert.deepEqual(await p.evaluate(()=>window.vaultCalls),['prepare','check','enable','disable'])
   await click('备份');await click('定时备份');await click('周三');await p.check('#rolling');await p.fill('#copies','6');await click('启用定时备份');await seen('下次计划')
   await click('停用计划');await seen('计划已停用')
   await click('客户端检测');await p.fill('#entryURL','http://192.168.20.15:8080');await click('立即检测')
@@ -324,6 +341,24 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
+ await click('备份');await click('异机备份');await seen('在独立备份机上设置')
+ await p.fill('#vaultHost','127.0.0.1');assert.ok(await button('检查连接').isDisabled())
+ await p.fill('#vaultHost','192.168.20.15')
+ await p.check('#vaultRetain');await p.fill('#vaultCount','1');assert.ok(await button('检查连接').isDisabled())
+ await p.fill('#vaultCount','2');await click('检查连接');await seen('连接与权限检查通过')
+ await p.fill('#vaultTime','04:00');assert.equal(await button('启用异机备份').count(),0)
+ await click('检查连接');await click('启用异机备份');await click('取消')
+ await action('启用异机备份','确认演练');await seen('异机备份运行中')
+ const beforeVault=p.viewportSize()
+ for(const [width,height] of [[908,634],[1152,792],[1340,790]]){
+  await p.setViewportSize({width,height})
+  assert.ok(await p.locator('.vault article').evaluateAll(rows=>rows.every(el=>el.scrollWidth<=el.clientWidth+1)))
+ }
+ await p.setViewportSize(beforeVault)
+ await click('模拟中断');await seen('日志接收中断');assert.ok(await button('立即全量备份').isDisabled())
+ await click('模拟重连');await action('立即全量备份','确认演练');await seen('补做全量已完成')
+ await action('停用计划','确认演练');await seen('已撤销授权')
+ await click('客户端检测');assert.equal(await p.locator('nav button.active').innerText(),'客户端检测')
  await click('备份');await click('定时备份');await seen('自动备份数据库')
  assert.equal(await p.locator('#rolling').isChecked(),false)
  assert.equal(await button('周日').getAttribute('aria-pressed'),'true')
@@ -476,7 +511,7 @@ async function check(engine,name,live=false) {
  await click('详情');await click('预览脱敏摘要');await seen('演练摘要');await click('返回详情')
  await form.locator('dd button').click();await seen('保留当前凭据')
  await scene('ports');await seen('已占用')
- assert.equal(await p.locator('nav button').count(),4)
+ assert.equal(await p.locator('nav button').count(),6)
  for(const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:762})
   assert(await p.locator('.portBox').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
@@ -552,7 +587,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed daily plans, remote access and alert lifecycle, preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 main entries, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed daily plans, remote access and alert lifecycle, preflight, web entry checks, follow-ups, stale samples, tabs, calendar, custom menus, acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 6 aligned navigation rows, physical backup plans, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await Promise.all([check(webkit,'WebKit',live),check(chromium,'Chromium',live)])}})().catch(e=>{console.error(e);process.exitCode=1})

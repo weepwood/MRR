@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -216,24 +215,12 @@ func renderValue(v, kind string) (string, bool) {
 
 type configuration struct {
 	app, management, web, maintenance, frontend string
-	rows, issues                                []string
+	issues                                      []string
+	display                                     map[string]string
 	unknown                                     int
 }
 
 func (c configuration) ready() bool { return len(c.issues) == 0 }
-func (c configuration) text(q string) string {
-	q = strings.ToLower(strings.TrimSpace(q))
-	var out []string
-	for _, r := range c.rows {
-		if strings.Contains(strings.ToLower(r), q) {
-			out = append(out, r)
-		}
-	}
-	if len(out) == 0 {
-		return "未找到匹配项。请按中文名或完整配置键搜索。"
-	}
-	return strings.Join(out, "\r\n")
-}
 func readConfig(root string) configuration {
 	var c configuration
 	file := func(p string) string { return filepath.Join(root, p) }
@@ -284,13 +271,13 @@ func readConfig(root string) configuration {
 	} else if strings.Contains(mode, "current/frontend") {
 		c.frontend = "外置前端"
 	}
-	c.rows = append(c.rows, "网关  ·  监听端口    "+or(c.web, "未核实")+"    [nginx.conf]", "网关  ·  维护文件    "+c.maintenance+"    [maintenance.inc]", "网关  ·  前端模式    "+c.frontend+"    [frontend-mode.inc]")
+	c.display = map[string]string{}
 	known := map[string]bool{}
 	for _, item := range settings {
 		known[item.key] = true
-		source, label := p, "普通"
+		source := p
 		if item.private {
-			source, label = s, "受限"
+			source = s
 		}
 		if item.key == "mrr.oss.vault.key" && s.values["mrr.oss.vault.enabled"] == "true" {
 			item.required = true
@@ -315,7 +302,7 @@ func readConfig(root string) configuration {
 		if !item.required && value == "未配置" {
 			value = "未显式设置"
 		}
-		c.rows = append(c.rows, fmt.Sprintf("%s  ·  %s     %s     [%s]   %s", item.group, item.title, value, label, item.key))
+		c.display[item.key] = value
 	}
 	for _, props := range []properties{p, s} {
 		for k := range props.values {

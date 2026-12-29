@@ -3,7 +3,7 @@ const {webkit,chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const path=require('node:path'), fs=require('node:fs')
 const schema=JSON.parse(fs.readFileSync(process.env.MRR_TEST_SCHEMA))
-async function check(engine,name) {
+async function check(engine,name,live=false) {
  const b=await engine.launch({headless:true})
  try {
  const p=await b.newPage({viewport:{width:1152,height:792},locale:'zh-CN'})
@@ -12,12 +12,31 @@ async function check(engine,name) {
  await p.route('**/*',r=>{
    const u=new URL(r.request().url())
    if(u.origin!=='http://preview.local'){errors.push(u.origin);return r.abort()}
-   const file=path.resolve(__dirname,'web',u.pathname==='/'?'index.html':u.pathname.slice(1))
+   const file=path.resolve(__dirname,'web',live?'windows':'mac',u.pathname==='/'?'index.html':u.pathname.slice(1))
    if(!file.startsWith(path.resolve(__dirname,'web')+path.sep))return r.abort()
    return r.fulfill({path:file})
  })
  p.setDefaultTimeout(5000)
- await p.addInitScript(s=>{
+ if(live)await p.addInitScript(s=>{
+  window.calls=[]
+  const current={root:'C:/Site',host:'LOCAL-TEST',admin:false,version:'2.0.1',commit:'abcdef012345',
+   backend:'运行中',gateway:'运行中',running:true,health:'UP',identity:'一致',maintenance:'关闭',entry:'首页及探针可达',
+   summary:'服务已核实',business:'18045',web:'80',management:'18046',free:'55 GiB',settings:{'spring.datasource.password':'已隐藏'}}
+  let picked=false
+  const read=async()=>({...current,denied:!current.admin?{save:'只读',stop:'只读'}:picked?{}:{install:'选择 ZIP',deploy:'选择 ZIP'}})
+  window.runtime={EventsOn:()=>()=>{},Quit:()=>{}}
+  window.go={main:{Desktop:{Schema:async()=>({...s,live:true}),Check:async()=>'',PickZIP:async()=>{
+    picked=true;return {version:'2.0.2',hash:'1234',name:'fixture.zip',size:1048576,files:12}
+  }},Live:{Status:read,LoadRoot:async path=>{
+   current.root=path;current.admin=true;current.fresh=path.endsWith('New');picked=false
+   return read()
+  },Edit:async()=>({token:'session',base:{'spring.datasource.username':'fixture'}}),
+  Run:async(id,root,hash,token,inputs)=>{
+   window.calls.push([id,root,hash,token,inputs['spring.datasource.password']==='secret-fixture'])
+   return '操作已确认'
+  }}}}
+ },schema)
+ else await p.addInitScript(s=>{
   window.go={main:{Desktop:{Schema:async()=>s,Check:async(v,b,fresh)=>fresh&&!v['image.password']?'缺少演练口令':'',
   PickZIP:async()=>({error:'摘要不匹配'})}}}
  },schema)
@@ -26,6 +45,37 @@ async function check(engine,name) {
  const click=(s)=>p.getByRole('button',{name:s,exact:true}).first().click()
  const scene=s=>p.selectOption('#scene',s)
  const action=async(s,q)=>{await click(s);await p.locator('dialog[open]').getByRole('button',{name:q,exact:true}).click();await p.locator('.overlay').waitFor({state:'detached'})}
+ if(live){
+  await seen('LOCAL-TEST')
+  assert.equal(await p.locator('#scene').count(),0)
+  assert.ok(!/演练|模拟|MRR-DEMO/.test(await p.locator('body').innerText()))
+  assert.ok(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
+  await click('配置管理');await seen('已隐藏')
+  await p.getByLabel('搜索配置').fill('spring.datasource.password')
+  assert.equal(await p.locator('.cfg tbody tr').count(),1)
+  await p.getByLabel('搜索配置').fill('')
+  assert.ok(await p.getByRole('button',{name:'编辑配置'}).isDisabled())
+  await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('停止 MRR');await seen('操作已确认')
+  await click('配置管理')
+  assert.equal(await p.locator('td:last-child').getByText('可编辑',{exact:true}).count(),19)
+  await click('编辑配置')
+  await p.locator('input[id="field-spring.datasource.password"]').fill('secret-fixture')
+  await click('保存配置');await seen('编辑配置')
+  assert.ok(!(await p.locator('body').innerText()).includes('secret-fixture'))
+  await click('安装与部署');await click('选择 ZIP 并校验');await click('一键部署')
+  await seen('服务已核实')
+  await p.fill('#root','C:/New');await click('载入');await click('进入首装向导')
+  await click('选择 ZIP 并校验');await click('填写首装配置');await click('一键安装')
+  await seen('操作已确认')
+  assert.deepEqual(await p.evaluate(()=>window.calls),[
+   ['stop','C:/Existing','','',false],['save','C:/Existing','','session',true],
+   ['deploy','C:/Existing','1234','',false],['install','C:/New','1234','',false]
+  ])
+  assert.deepEqual(errors,[])
+  console.log(name,'Windows view passed with isolated bridge, read-only, root, stop, edit, deploy, first install')
+  return
+ }
  await seen('服务运行正常')
  for (const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:width<1000?634:792})
@@ -57,4 +107,4 @@ async function check(engine,name) {
  console.log(name,'passed 4 sizes, 4 routes, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
-;(async()=>{await check(webkit,'WebKit');await check(chromium,'Chromium')})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})

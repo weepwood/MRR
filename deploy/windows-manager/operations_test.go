@@ -365,7 +365,7 @@ func TestNonemptyCurrentNotRemoved(t *testing.T) {
 func TestNoSensitiveValuesInView(t *testing.T) {
 	pc, _ := environment(t)
 	s := inspect(pc, pc.root)
-	if strings.Contains(s.overview()+s.config.text(""), "synthetic") {
+	if strings.Contains(s.summary()+fmt.Sprint(s.config.display, s.config.issues), "synthetic") {
 		t.Fatal("secret in view")
 	}
 	if !s.config.ready() || !strings.Contains(s.summary(), "等待首次部署") {

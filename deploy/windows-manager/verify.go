@@ -8,6 +8,7 @@ import (
 )
 
 type Result struct {
+	Database  string `json:"database"`
 	Error     string `json:"error"`
 	Cancelled bool   `json:"cancelled"`
 	Name      string `json:"name"`
@@ -28,12 +29,15 @@ type Item struct {
 	Page    int    `json:"page"`
 }
 type Schema struct {
+	Live     bool   `json:"live"`
+	Smoke    bool   `json:"smoke"`
+	Version  string `json:"version"`
 	Fields   []Item `json:"fields"`
 	Readonly []Item `json:"readonly"`
 }
 
 func (d *Desktop) Schema() Schema {
-	var out Schema
+	out := Schema{Live: d.live != nil, Smoke: d.smoke, Version: version}
 	known := map[string]bool{}
 	for n, f := range formFields {
 		s := Item{Key: f.key, Title: f.title, Initial: f.initial, Masked: f.masked(), Page: n / 8}
@@ -45,6 +49,9 @@ func (d *Desktop) Schema() Schema {
 		if f.key == javaKey {
 			s.Group = "服务"
 			s.Initial = `C:\Program Files\Java\jdk-21`
+			if d.live != nil {
+				s.Initial = d.java
+			}
 		}
 		out.Fields = append(out.Fields, s)
 		known[f.key] = true
@@ -66,7 +73,7 @@ func (d *Desktop) Check(input, base map[string]string, fresh bool) string {
 	return ""
 }
 
-func inspectZIP(path string, log emit) Result {
+func inspectZIP(path string, log emit, selected *candidate) Result {
 	bad := func(msg string) Result { return Result{Error: msg} }
 	info, e := os.Lstat(path)
 	if e != nil || !info.Mode().IsRegular() || !strings.EqualFold(filepath.Ext(path), ".zip") {
@@ -101,5 +108,8 @@ func inspectZIP(path string, log emit) Result {
 		}
 		mgr = "已包含 Windows x64 管理器"
 	}
-	return Result{Name: filepath.Base(path), Version: c.Manifest.Version, Commit: c.Manifest.Commit, Hash: c.Hash, Manager: mgr, Files: c.Files, Schema: c.Manifest.Config.Schema, Size: c.Size}
+	if selected != nil {
+		*selected = c
+	}
+	return Result{Database: c.Manifest.Database.Min + " – " + c.Manifest.Database.Max, Name: filepath.Base(path), Version: c.Manifest.Version, Commit: c.Manifest.Commit, Hash: c.Hash, Manager: mgr, Files: c.Files, Schema: c.Manifest.Config.Schema, Size: c.Size}
 }

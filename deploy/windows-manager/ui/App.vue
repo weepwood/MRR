@@ -1,9 +1,10 @@
 <script setup>
 import {ref,computed,onMounted,nextTick} from 'vue'
 import {FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,ChevronDown,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
-import {useSession,scenarios,actions} from './session'
+import {useSession,scenarios,actions} from '@session'
 import Editor from './Editor.vue'
-const {page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
+const live=!!__LIVE__
+const {status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
 const menu=[['home','运维概览',LayoutDashboard],['config','配置管理',SlidersHorizontal],['deploy','安装与部署',Package],['logs','操作记录',History]]
 const title=computed(()=>menu.find(item=>item[0]===page.value)?.[1])
 const schema=ref(null),bootError=ref(''),term=ref(''),group=ref('全部'),logs=ref('全部')
@@ -11,17 +12,28 @@ const modal=ref(),op=ref(''),detail=ref(null),editing=ref(''),pending=ref({}),or
 const past=computed(()=>logs.value==='全部'?history.value:history.value.filter(h=>h.ok===(logs.value==='成功')))
 const all=computed(()=>schema.value?[...schema.value.fields.filter(f=>f.key!=='@jdk'),...schema.value.readonly.map(f=>({...f,page:undefined}))]:[])
 const list=computed(()=>all.value.filter(f=>(group.value==='全部'||f.group===group.value)&&(f.key+f.title+f.group).toLowerCase().includes(term.value.toLowerCase())))
-const locked=computed(()=>readOnly.value?'当前场景只可查看，请切换演练场景。':blocked.value?'仍有导出任务进行中。模拟停机和部署已锁定。':state.pending?'演练配置已保存，重启模拟服务后生效。':'')
-const nodes=computed(()=>[
+const locked=computed(()=>live?hint.value:readOnly.value?'当前场景只可查看，请切换演练场景。':blocked.value?'仍有导出任务进行中。模拟停机和部署已锁定。':state.pending?'演练配置已保存，重启模拟服务后生效。':'')
+const nodes=computed(()=>live?[
+ [Globe,'入口网关','Nginx · '+(status.value.web||'—'),status.value.gateway],
+ [Server,'MRR 后端','Java · '+(status.value.business||'—'),status.value.backend],
+ [Database,'数据库','PostgreSQL','未直连检查']
+]:[
  [Globe,'入口网关','Nginx  ·  80',!state.installed?'未安装':!state.running?'已停止':state.paused?'维护中':'运行中'],
  [Server,'MRR 后端','Java 21  ·  18045',!state.installed?'未安装':state.running?'运行中':'已停止'],
  [Database,'数据库','PostgreSQL 16  ·  5432',state.running?'连接正常':'已准备']
 ])
-const statusClass=computed(()=>!state.running?'dim':state.paused?'gold':'good')
+const statusClass=computed(()=>live?(badge.value?.startsWith('运行正常')?'good':state.running?'gold':'dim'):!state.running?'dim':state.paused?'gold':'good')
 function switchTo(p){editing.value='';term.value='';group.value='全部';logs.value='全部';go(p)}
 function startOver(){editing.value='';reset(schema.value.fields);term.value='';group.value='全部';logs.value='全部'}
-function openEditor(kind){editing.value=kind;document.querySelector('main').scrollTo(0,0)}
-function confirm(name,changes={},item=null){
+async function openEditor(kind){
+ if(live&&!await begin(kind))return
+ editing.value=kind;document.querySelector('main').scrollTo(0,0)
+}
+async function confirm(name,changes={},item=null){
+ if(live&&!['help','detail'].includes(name)){
+  if(await perform(name,changes))editing.value=''
+  return
+ }
  op.value=name;detail.value=item;pending.value=changes;origin.value=document.activeElement
  nextTick(()=>modal.value.showModal())
 }
@@ -30,38 +42,49 @@ function run(){
  const name=op.value,changes=pending.value;cancel();editing.value='';perform(name,changes)
 }
 function display(f){
+ if(live)return status.value.settings?.[f.key]||'未核实'
  if(f.page===undefined)return f.masked?'仅显示状态':({'server.port':'18045','management.server.port':'18046','server.address':'127.0.0.1','management.server.address':'127.0.0.1','app.status.enabled':'开启','app.status.zone-id':'Asia/Shanghai','management.endpoint.health.show-details':'never','spring.lifecycle.timeout-per-shutdown-phase':'30s','mrr.developer-mode.allowed':'关闭'}[f.key]||'按模板设置')
  const v=config.value[f.key]
  return f.masked?(v?'已配置 · 隐藏':'未配置'):v
 }
 onMounted(async()=>{
  try{
-  schema.value=await window.go.main.Desktop.Schema()
-  if(!schema.value?.fields?.length)throw Error()
-  startOver()
+  const data=await window.go.main.Desktop.Schema()
+  if(!data?.fields?.length||(!data.smoke&&!!data.live!==live))throw Error()
+  if(live){if(!data.smoke)await init()}else reset(data.fields)
+  schema.value=data
   await nextTick()
+  if(!document.querySelector('main h1'))throw Error()
   document.documentElement.dataset.ready='yes'
- }catch{bootError.value='桌面校验组件未加载，请退出后重新打开应用。'}
+  if(data.smoke)await window.go.main.Desktop.Ready()
+ }catch{schema.value=null;bootError.value='桌面校验组件未加载，请退出后重新打开应用。'}
 })
 </script>
 <template>
 <div class="frame" v-if="schema">
- <aside>
+ <aside :inert="busy ? '' : null">
   <div class="brand"><b><FolderPlus :size="24"/></b><div>MRR<small>部署管理中心</small></div></div>
   <nav aria-label="主导航">
    <button v-for="[id,label,icon] of menu" :key="id" :class="{active:id===page}" :aria-current="id===page?'page':undefined" @click="switchTo(id)"><component :is="icon"/>{{label}}</button>
   </nav>
   <div class="spacer"></div>
-  <div class="sandbox"><span><FlaskConical/> 本地演练</span><p>服务和配置只在内存中模拟。可真实校验本机 ZIP。</p></div>
-  <button class="help" @click="confirm('help')"><HelpCircle/>使用说明<small>0.2.0</small></button>
+  <div class="sandbox" v-if="live"><span><ShieldCheck/> 本机管理</span><p>{{readOnly?'只读模式':'管理员模式'}} · Windows</p>
+   <button class="text" v-if="readOnly" @click="elevate">以管理员身份打开</button></div>
+  <div class="sandbox" v-else><span><FlaskConical/> 本地演练</span><p>服务和配置只在内存中模拟。可真实校验本机 ZIP。</p></div>
+  <button class="help" @click="confirm('help')"><HelpCircle/>使用说明<small>{{schema.version}}</small></button>
  </aside>
- <section class="right">
-  <header><Monitor/><strong>MRR-DEMO-01</strong><i class="vline"></i> Windows Server 2022 <span class="spacer"></span>
+ <section class="right" :inert="busy ? '' : null">
+  <header v-if="live"><Monitor/><strong>{{status.host||'Windows 本机'}}</strong><span class="spacer"></span>
+   <label for="root">安装目录</label><input class="root" id="root" v-model="rootInput" :disabled="!!editing" @keydown.enter="load"/>
+   <button class="btn" @click="load" :disabled="!!editing">载入</button>
+  </header>
+  <header v-else><Monitor/><strong>MRR-DEMO-01</strong><i class="vline"></i> Windows Server 2022 <span class="spacer"></span>
    <label for="scene">演练场景</label><div class="select"><select id="scene" v-model="scenario" @change="startOver"><option v-for="(name,id) of scenarios" :value="id" :key="id">{{name}}</option></select><ChevronDown/></div>
    <button class="icon" title="重置当前场景" aria-label="重置当前场景" @click="startOver();toast('已重置当前场景')"><RotateCcw/></button>
   </header>
   <main>
-   <Editor v-if="editing" :fresh="editing==='install'" :fields="schema.fields" :base="config" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
+   <div v-if="live&&notice" role="status" class="hint result">{{notice}}<span class="spacer"></span><button class="text" aria-label="关闭提示" @click="notice=''"><X/></button></div>
+   <Editor v-if="editing" :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
    <template v-else>
     <div class="heading"><h1>{{title}}</h1>
      <template v-if="page==='home'"><span>上次检查 {{stamp}}</span>
@@ -72,10 +95,11 @@ onMounted(async()=>{
      <div class="select" v-if="page==='logs'"><select aria-label="筛选操作记录" v-model="logs"><option>全部</option><option>成功</option><option>失败</option></select><ChevronDown/></div>
     </div>
     <div v-if="locked&&page!=='logs'" class="hint"><TriangleAlert/>{{locked}}</div>
-    <div class="summary" v-if="page==='home'">
+    <div class="summary" v-if="page==='home'&&(!live||status.root)">
      <article class="health">
-      <div class="headline"><b class="ring" :class="statusClass"><component :is="state.running&&!state.paused?Check:Pause"/></b>
-       <div><h2>{{state.running&&!state.paused?'服务运行正常':badge}}</h2><p>{{!state.installed?'从安装与部署开始首次安装演练。':!state.running?'后端与网关均已停止，数据库保持运行。':state.paused?'入口返回维护提示，后端服务仍在运行。':'入口可访问，后端健康，运行版本与清单一致。'}}</p></div>
+      <div class="headline"><b class="ring" :class="statusClass"><component :is="statusClass==='good'?Check:Pause"/></b>
+       <div v-if="live"><h2>{{badge}}</h2><p>{{status.fresh?'请准备 JDK 21、专用空库和完整离线包。':'入口 '+status.entry+' · 健康 '+status.health+' · 管理端口 '+(status.management||'—')}}</p></div>
+       <div v-else><h2>{{state.running&&!state.paused?'服务运行正常':badge}}</h2><p>{{!state.installed?'从安装与部署开始首次安装演练。':!state.running?'后端与网关均已停止，数据库保持运行。':state.paused?'入口返回维护提示，后端服务仍在运行。':'入口可访问，后端健康，运行版本与清单一致。'}}</p></div>
       </div>
       <div class="diagram">
        <div class="node" v-for="([icon,name,desc,status],idx) of nodes" :key="name">
@@ -85,66 +109,76 @@ onMounted(async()=>{
        </div>
       </div>
       <div class="row controls" v-if="state.installed">
-       <template v-if="state.running">
-        <button class="btn" :disabled="blocked" @click="confirm('restart')"><RotateCw/>重启 MRR</button>
-        <button class="btn" :disabled="blocked" @click="confirm(state.paused?'resume':'pause')"><component :is="state.paused?Play:Pause"/>{{state.paused?'恢复访问':'暂停访问'}}</button>
-        <button class="btn danger" :disabled="blocked" @click="confirm('stop')"><Square/>停止 MRR</button>
+       <template v-if="live?!status.stopped:state.running">
+        <button class="btn" :disabled="live?!!denied('restart'):blocked" :title="live?denied('restart'):''" @click="confirm('restart')"><RotateCw/>重启 MRR</button>
+        <button class="btn" :disabled="live?!!denied(state.paused?'resume':'pause'):blocked" :title="live?denied(state.paused?'resume':'pause'):''" @click="confirm(state.paused?'resume':'pause')"><component :is="state.paused?Play:Pause"/>{{state.paused?'恢复访问':'暂停访问'}}</button>
+        <button class="btn danger" :disabled="live?!!denied('stop'):blocked" :title="live?denied('stop'):''" @click="confirm('stop')"><Square/>停止 MRR</button>
        </template>
-       <button v-else class="btn primary" :disabled="blocked" @click="confirm('start')"><Play/>启动 MRR</button>
+       <button v-else class="btn primary" :disabled="live?!!denied('start'):blocked" :title="live?denied('start'):''" @click="confirm('start')"><Play/>启动 MRR</button>
       </div>
       <button class="btn primary" v-else @click="switchTo('deploy')"><FilePlus2/>进入首装向导</button>
      </article>
      <article class="environment">
       <h3>版本与环境<button class="text" @click="switchTo('config')">查看配置<ChevronRight/></button></h3>
-      <dl><dt>部署版本</dt><dd><strong>{{state.version?'v'+state.version:'未安装'}}</strong><code v-if="state.version">{{state.commit}}</code></dd>
+      <dl v-if="live"><dt>部署版本</dt><dd><strong>{{state.version?'v'+state.version:'未核实'}}</strong><code>{{state.commit}}</code></dd>
+       <dt>运行身份</dt><dd>{{status.identity}}</dd>
+       <dt>前端模式</dt><dd>{{status.frontend||'未核实'}}</dd>
+       <dt>安装目录</dt><dd><code>{{status.root}}</code></dd>
+       <dt>网关维护</dt><dd>{{status.maintenance||'未核实'}}</dd>
+      </dl>
+      <dl v-else><dt>部署版本</dt><dd><strong>{{state.version?'v'+state.version:'未安装'}}</strong><code v-if="state.version">{{state.commit}}</code></dd>
        <dt>运行版本</dt><dd>{{state.running?'v'+state.version:'未运行'}} <span v-if="state.running" class="pill good"><Check/>一致</span></dd>
        <dt>前端模式</dt><dd>JAR 内嵌</dd>
        <dt>安装目录</dt><dd><code>C:\MRR</code></dd>
        <dt>网关维护</dt><dd>{{state.paused?'已开启':'已关闭'}}</dd>
       </dl>
-      <div class="disk"><div><HardDrive/>系统盘可用<span class="spacer"></span><strong>148 GB</strong> / 256 GB</div><div class="meter"><span></span></div></div>
+      <div class="disk" v-if="live"><div><HardDrive/>安装盘可用<span class="spacer"></span><strong>{{status.free}}</strong></div></div>
+      <div class="disk" v-else><div><HardDrive/>系统盘可用<span class="spacer"></span><strong>148 GB</strong> / 256 GB</div><div class="meter"><span></span></div></div>
      </article>
     </div>
     <article v-if="page==='home'||page==='logs'" class="table">
       <h3 v-if="page==='home'">最近操作<button class="text" @click="switchTo('logs')">全部记录<ChevronRight/></button></h3>
+      <p v-if="live&&page==='logs'" class="session">最近 100 条本次会话记录，关闭窗口后清除。</p>
       <table><thead><tr><th>时间</th><th>操作</th><th>结果</th><th>说明</th><th></th></tr></thead>
        <tbody><tr v-for="(line,i) of page==='home'?history.slice(0,3):past" :key="i">
         <td class="numeric">{{line.time}}</td><td>{{line.task}}</td><td><span class="pill" :class="line.ok?'good':'bad'">{{line.ok?'成功':'失败'}}</span></td><td>{{line.note}}</td>
         <td><button class="text" @click="confirm('detail',{},line)">详情</button></td></tr></tbody>
-      </table><p class="empty" v-if="page==='logs'&&!past.length">没有匹配的记录。</p>
+      </table><p class="empty" v-if="live&&!history.length">本次会话暂无操作。</p><p class="empty" v-else-if="page==='logs'&&!past.length">没有匹配的记录。</p>
     </article>
     <template v-if="page==='config'">
+     <div class="hint" v-if="live&&status.unknown">另有 {{status.unknown}} 项未识别配置，保留原文件内容。</div>
      <article class="table" v-if="state.installed">
       <div class="filters"><label class="search"><Search/><input type="search" v-model="term" placeholder="搜索配置名、分组或键" aria-label="搜索配置"/></label>
        <div class="select"><select v-model="group" aria-label="配置分组"><option v-for="g of ['全部',...new Set(all.map(f=>f.group))]" :key="g">{{g}}</option></select><ChevronDown/></div><span class="spacer"></span>共 {{list.length}} 项</div>
-      <table class="cfg"><thead><tr><th>分组</th><th>配置名称 / 键</th><th>演练值</th><th>权限</th></tr></thead>
+      <table class="cfg"><thead><tr><th>分组</th><th>配置名称 / 键</th><th>{{live?'当前值':'演练值'}}</th><th>权限</th></tr></thead>
       <tbody><tr v-for="f in list" :key="f.key"><td>{{f.group}}</td><td>{{f.title.split(' · ')[0]}}<small>{{f.key}}</small></td>
        <td><LockKeyhole v-if="f.masked"/>{{display(f)}}</td><td>{{f.page===undefined||blocked?'只读':'可编辑'}}</td></tr></tbody></table>
       <p class="empty" v-if="!list.length">没有找到匹配的配置。</p>
      </article><article v-else class="empty">尚未安装 MRR。<button class="text" @click="switchTo('deploy')">前往首装向导<ArrowRight/></button></article>
     </template>
     <template v-if="page==='deploy'">
-     <article class="deploy"><h3>{{state.installed?'更新应用版本':'安装到全新服务器'}}<span class="pill blue">{{state.installed?'当前 v'+state.version:'首装演练'}}</span></h3>
+     <article class="deploy"><h3>{{state.installed?'更新应用版本':'安装到全新服务器'}}<span class="pill blue">{{state.installed?(state.version?'当前 v'+state.version:'待核实'):live?'全新安装':'首装演练'}}</span></h3>
       <div class="picker">
        <b><FileArchive/></b><h2>选择 Windows 完整离线包</h2><p>真实校验包内文件、版本清单、内嵌前端与运行时。校验过程不会执行包内程序。</p>
-       <div class="row"><button class="btn primary" @click="checkZIP"><ShieldCheck/>选择 ZIP 并校验</button><button class="btn" @click="sample">使用演练包</button></div>
+       <div class="row"><button class="btn primary" @click="checkZIP"><ShieldCheck/>选择 ZIP 并校验</button><button v-if="!live" class="btn" @click="sample">使用演练包</button></div>
       </div>
       <div class="hint danger" v-if="error"><TriangleAlert/>{{error}}</div>
       <template v-if="pkg"><h3><FileCheck2/>{{pkg.name}} <span :class="['pill',pkg.real?'good':'gold']">{{pkg.real?'文件校验通过':'模拟包 · 未校验'}}</span></h3>
        <dl><dt>目标版本</dt><dd>v{{pkg.version}} · 配置结构 v{{pkg.schema}} · {{pkg.manager}}</dd>
-       <template v-if="pkg.real"><dt>解压内容</dt><dd>{{pkg.files}} 个文件 · {{(pkg.size/1048576).toFixed(1)}} MiB</dd><dt>提交</dt><dd><code>{{pkg.commit}}</code></dd><dt>SHA-256</dt><dd><code>{{pkg.hash}}</code></dd></template></dl>
-       <div class="bottom"><p>{{!canDeploy(pkg)&&!blocked?'需选择更高版本。':pkg.real?'请向可信发布渠道独立核对 SHA-256。':'示例数据仅用于操作演练。'}}</p>
-       <button class="btn primary" :disabled="!canDeploy(pkg)" @click="state.installed?confirm('deploy'):openEditor('install')">{{state.installed?'模拟部署':'填写首装配置'}}<ArrowRight/></button></div>
+       <template v-if="pkg.real"><dt v-if="pkg.database">迁移范围</dt><dd v-if="pkg.database">{{pkg.database}}</dd><dt>解压内容</dt><dd>{{pkg.files}} 个文件 · {{(pkg.size/1048576).toFixed(1)}} MiB</dd><dt>提交</dt><dd><code>{{pkg.commit}}</code></dd><dt>SHA-256</dt><dd><code>{{pkg.hash}}</code></dd></template></dl>
+       <div class="bottom"><p v-if="live">{{denied(state.installed?'deploy':'install')||'请独立核对 SHA-256、备份和迁移兼容性。'}}</p><p v-else>{{!canDeploy(pkg)&&!blocked?'需选择更高版本。':pkg.real?'请向可信发布渠道独立核对 SHA-256。':'示例数据仅用于操作演练。'}}</p>
+       <button class="btn primary" :disabled="!canDeploy(pkg)" @click="state.installed?confirm('deploy'):openEditor('install')">{{state.installed?(live?'一键部署':'模拟部署'):'填写首装配置'}}<ArrowRight/></button></div>
       </template>
      </article>
-     <div class="footnote">{{state.installed?'要试用全新安装，请在右上角选择「全新服务器」。':'模拟前提为已准备 JDK 21 和 PostgreSQL 16 专用空库。切勿填写真实凭据。'}}</div>
+     <div class="footnote" v-if="live">{{state.installed?'升级前请确认维护窗口、独占、备份和迁移兼容性。':'请载入尚未创建的本机目录。准备 JDK 21、PostgreSQL 16 专用空库和影像账号。禁止对已有数据执行首装。'}}</div>
+     <div class="footnote" v-else>{{state.installed?'要试用全新安装，请在右上角选择「全新服务器」。':'模拟前提为已准备 JDK 21 和 PostgreSQL 16 专用空库。切勿填写真实凭据。'}}</div>
     </template>
    </template>
   </main>
  </section>
  <dialog ref="modal" @cancel.prevent="cancel" aria-labelledby="modal-title">
   <button class="close icon" aria-label="关闭" @click="cancel"><X/></button>
-  <h2 id="modal-title">{{actions[op]?.[0]||(op==='detail'?detail?.task:'关于本地演练')}}</h2>
+  <h2 id="modal-title">{{actions[op]?.[0]||(op==='detail'?detail?.task:live?'关于本机管理':'关于本地演练')}}</h2>
   <template v-if="actions[op]">
    <p>{{actions[op][1]}}</p>
    <p v-if="op==='install'||op==='deploy'">目标版本 v{{pkg?.version}} · C:\MRR</p>
@@ -152,10 +186,11 @@ onMounted(async()=>{
    <div class="row end"><button class="btn" @click="cancel">取消</button><button class="btn" :class="op==='stop'?'danger':'primary'" @click="run">{{actions[op][2]}}</button></div>
   </template>
   <template v-else-if="op==='detail'"><p>{{detail.time}} · {{detail.ok?'成功':'失败'}}</p><p>{{detail.note}}</p></template>
+  <template v-else-if="live"><p>仅控制本机 MRR 后端和网关，不启停 PostgreSQL。载入目录后检查状态，管理员操作将再次确认。</p><p>在安装与部署中选择完整离线包。操作前核对摘要、任务排空、独占与可恢复备份。请勿同时执行脚本。配置保存后需安排重启。</p></template>
   <template v-else><p>选「全新服务器」可模拟安装，选「正常运行」可编辑 19 项配置、启停和更新。切换场景会清空本次演练数据。</p><p>只有你选择的本地 ZIP 会被实际读取，并在临时目录校验。不接触 Windows 服务、数据库或现场配置。请使用虚构数据。</p></template>
  </dialog>
- <div v-if="busy" class="overlay" role="status"><div><RefreshCw/>{{busy}}…</div></div>
- <div class="toast" v-else-if="notice" role="status"><CheckCircle2/>{{notice}}</div>
+ <div v-if="busy" class="overlay" role="status"><div><RefreshCw/>{{busy}}…<span v-if="live&&progress">{{progress}}</span></div></div>
+ <div class="toast" v-else-if="!live&&notice" role="status"><CheckCircle2/>{{notice}}</div>
 </div>
 <div v-else class="empty">{{bootError||'正在加载部署管理中心…'}}</div>
 </template>

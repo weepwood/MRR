@@ -1,0 +1,35 @@
+"""Collect notices for modules linked into the selected desktop binary."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+
+
+def notices(target):
+    env = dict(os.environ, GOOS=target, GOARCH="amd64", CGO_ENABLED="1" if target == "darwin" else "0")
+    modules = subprocess.check_output(
+        ["go", "list", "-tags", "desktop,production,wv2runtime.error", "-deps", "-f",
+         "{{if .Module}}{{.Module.Path}}|{{.Module.Dir}}{{end}}", "."], cwd=HERE, env=env, text=True
+    )
+    go = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=HERE, text=True).strip())
+    result = ["Go\n" + (go / "LICENSE").read_text(encoding="utf-8")]
+    paths = {name: HERE / "node_modules" / name for name in ("vue", "lucide-vue-next")}
+    for info in sorted(set(modules.splitlines()) - {""}):
+        mod, directory = info.split("|", 1)
+        if mod != "mrr.local/manager":
+            paths[mod] = Path(directory) if directory else HERE / "vendor" / mod
+    for name, path in paths.items():
+        found = False
+        for file in sorted(path.iterdir()):
+            if file.is_file() and file.name.lower().split(".")[0] in ("license", "licence", "copying", "patents", "notice"):
+                result.append(name + "\n" + file.read_text(encoding="utf-8", errors="replace"))
+                found = True
+        if not found:
+            raise RuntimeError("Missing license for " + name)
+    return "\n\n".join(result)
+
+
+if __name__ == "__main__":
+    Path(sys.argv[1]).write_text(notices("windows"), encoding="utf-8")

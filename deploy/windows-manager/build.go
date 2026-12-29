@@ -23,7 +23,7 @@ import (
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
- <assemblyIdentity type="win32" version="0.2.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
+ <assemblyIdentity type="win32" version="0.3.0.0" processorArchitecture="amd64" name="MRR.Manager"/>
  <description>MRR Windows Deployment Manager</description>
  <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
@@ -89,7 +89,11 @@ func resources() []byte {
 		u32(section, 16+8*i, kind)
 		u32(section, 20+8*i, d|0x80000000)
 		u16(section, d+14, 1)
-		u32(section, d+16, 1)
+		id := 1
+		if kind == 14 {
+			id = 3
+		}
+		u32(section, d+16, id)
 		u32(section, d+20, (d+24)|0x80000000)
 		u16(section, d+38, 1)
 		u32(section, d+44, d+48)
@@ -148,7 +152,7 @@ func verify(name string) {
 			panic("manifest mismatch")
 		}
 	}
-	fmt.Println("Verified Windows x64 GUI, application manifest and native icon.")
+	fmt.Println("Verified Wails Windows x64 GUI, application manifest and native icon.")
 }
 func main() {
 	out := "MRR-Manager.exe"
@@ -173,7 +177,7 @@ func main() {
 		}
 		flags += " -X main.bundleRelease=" + id
 	}
-	command := exec.Command("go", "build", mode, "-buildvcs=false", "-trimpath", flags, "-o", out, ".")
+	command := exec.Command("go", "build", "-tags=desktop,production,wv2runtime.error", mode, "-buildvcs=false", "-trimpath", flags, "-o", out, ".")
 	command.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr

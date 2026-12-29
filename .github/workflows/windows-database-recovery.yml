@@ -72,8 +72,8 @@ jobs:
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $exe, $false)
           } finally { $zip.Dispose() }
           $app = Start-Process -FilePath $exe -ArgumentList '--self-test' -PassThru
-          if (!$app.WaitForExit(30000)) { $app.Kill(); throw 'Native GUI self-test timed out' }
-          if ($app.ExitCode -ne 0) { throw 'Native GUI self-test failed' }
+          if (!$app.WaitForExit(30000)) { $app.Kill(); throw 'Wails GUI self-test timed out' }
+          if ($app.ExitCode -ne 0) { throw 'Wails GUI self-test failed' }
       - name: Cache pinned PostgreSQL test runtime
         id: postgres-runtime
         uses: actions/cache@v6

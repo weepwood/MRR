@@ -129,7 +129,7 @@ jobs:
         with:
           go-version: '1.26.x'
           cache-dependency-path: deploy/windows-manager/go.sum
-      - name: Build and test the native Windows manager
+      - name: Build and test the Wails Windows manager
         if: inputs.full
         shell: bash
         run: |
@@ -139,14 +139,15 @@ jobs:
           export MRR_MANAGER_TEST_MANIFEST="$PWD/build/windows-manager/test-manifest.json"
           python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "$MRR_MANAGER_TEST_MANIFEST"
           cd deploy/windows-manager
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
           go mod download
           go mod verify
           go vet ./...
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags desktop,production,wv2runtime.error ./...
           go test -count=1 -race ./...
           MRR_MANAGER_RELEASE="${PRODUCT_VERSION}@${SOURCE_SHA}" go run build.go ../../build/windows-manager/MRR-Manager.exe
-          sys_dir=$(go list -m -f '{{.Dir}}' golang.org/x/sys)
-          cat "$(go env GOROOT)/LICENSE" "$sys_dir/LICENSE" "$sys_dir/PATENTS" > ../../build/windows-manager/MRR-Manager-LICENSES.txt
+          python licenses.py ../../build/windows-manager/MRR-Manager-LICENSES.txt
       - name: Validate deployment sources
         if: inputs.full
         shell: pwsh
@@ -299,7 +300,7 @@ jobs:
           python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "${PACKAGE_DIR}/manifest.json"
           (cd "${PACKAGE_DIR}" && find backend frontend docs deploy runtime MRR-Manager.exe MRR-Manager-README.md MRR-Manager-LICENSES.txt VERSION release-baseline.json manifest.json release-notes.md -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           (cd "${PACKAGE_DIR}" && sha256sum -c SHA256SUMS >/dev/null && zip -qr "../release-assets/MRR-v${PRODUCT_VERSION}.zip" .)
-      - name: Reopen the ZIP with the native manager and compare its executable
+      - name: Reopen the ZIP with the Wails manager and compare its executable
         if: inputs.full
         shell: bash
         run: |

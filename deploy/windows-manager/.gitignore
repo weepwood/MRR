@@ -1,3 +1,8 @@
 *.syso
 *.exe
 /vendor/
+/node_modules/
+/web/
+/build/
+/schema.json
+.DS_Store

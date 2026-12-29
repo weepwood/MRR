@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,11 +23,11 @@ func TestSecretsNeverRendered(t *testing.T) {
 	mustWrite(t, filepath.Join(r, prodFile), "\ufeffserver.port=18045\nmanagement.server.port=18046\nspring.datasource.url=jdbc:postgresql://u:"+sensitive+"@host/db?password="+sensitive+"\nimage.basePath=D:/"+sensitive+"\ncustom="+sensitive)
 	mustWrite(t, filepath.Join(r, secretFile), "JWT_SECRET_KEY="+sensitive+"\nspring.datasource.password=CHANGE_ME_DB\nimage.password="+sensitive+"\nserver.port="+sensitive)
 	c := readConfig(r)
-	if strings.Contains(c.text(""), sensitive) || !strings.Contains(c.text(""), "占位") || c.ready() {
+	if strings.Contains(fmt.Sprint(c.display), sensitive) || !strings.Contains(c.display[dbPass], "占位") || c.ready() {
 		t.Fatal("敏感内容或占位状态处理错误")
 	}
-	if !strings.Contains(c.text("数据库"), "spring.datasource.password") || strings.Contains(c.text("数据库"), "image.password") {
-		t.Fatal("过滤失败")
+	if len(c.display) != len(settings) || !strings.Contains(c.display[imagePass], "隐藏") {
+		t.Fatal("配置清单缺少字段或口令未隐藏")
 	}
 }
 func TestEntryValidation(t *testing.T) {

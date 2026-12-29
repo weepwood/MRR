@@ -18,7 +18,7 @@ const backend = "MRR-Backend"
 const gateway = "MRR-Gateway"
 const running = "运行中"
 const stopped = "已停止"
-const version = "0.2.0"
+const version = "0.3.0"
 
 // Populated by the release job. This is the origin of the tool, not the
 // running application's identity (which comes from the service probes).
@@ -44,7 +44,6 @@ type snapshot struct {
 	health, identity, entry string
 	linkError               string
 	disk                    uint64
-	updated                 time.Time
 }
 type machine interface {
 	service(string) service
@@ -251,7 +250,6 @@ func inspect(pc machine, root string) snapshot {
 		s.entry = "未核实"
 	}
 	wg.Wait()
-	s.updated = time.Now()
 	return s
 }
 func (s snapshot) running() bool { return s.back.state == running && s.gate.state == running }
@@ -260,7 +258,7 @@ func (s snapshot) belongs() bool { return same(s.root, s.back.root) && same(s.ro
 func (s snapshot) summary() string {
 	switch {
 	case s.back.state == "未安装" && s.gate.state == "未安装":
-		return "未注册 MRR 服务  ·  在「版本部署」选择全新安装"
+		return "未注册 MRR 服务"
 	case !s.belongs():
 		return "服务归属或查询权限待核实"
 	case s.linkError != "":
@@ -282,40 +280,4 @@ func (s snapshot) summary() string {
 	default:
 		return "运行正常  ·  构建与发布清单一致"
 	}
-}
-func (s snapshot) overview() string {
-	if s.back.state == "未安装" && s.gate.state == "未安装" {
-		return "开始部署 MRR\r\n\r\n1. 请使用管理员身份，在上方载入尚不存在的本机安装目录。\r\n2. 准备 JDK 21、PostgreSQL 16 专用空库和影像账号。\r\n3. 打开「版本部署」，选择完整 ZIP 并核对摘要，点击「全新安装」。\r\n\r\n已有数据或迁移自旧服务器时请按恢复规程操作，切勿使用首装生成新的主密钥。"
-	}
-	c := s.config
-	disk := "未核实"
-	if s.disk > 0 {
-		disk = fmt.Sprintf("%.1f GiB", float64(s.disk)/(1<<30))
-	}
-	config := "关键文件项通过"
-	if !c.ready() {
-		config = fmt.Sprintf("%d 项待检查", len(c.issues))
-	}
-	v := "尚未部署"
-	if s.current.Version != "" {
-		v = s.current.dir()
-	} else if s.linkError != "" {
-		v = s.linkError
-	}
-	lines := []string{
-		"服务与入口",
-		"  后端      " + s.back.state + "     ·     业务端口 " + or(c.app, "未知") + "     ·     健康 " + s.health,
-		"  网关      " + s.gate.state + "     ·     入口端口 " + or(c.web, "未知") + "     ·     " + s.entry,
-		"  维护      " + c.maintenance + "     ·     前端 " + c.frontend,
-		"",
-		"版本与环境",
-		"  当前发布     " + v,
-		"  运行身份     " + s.identity + "     ·     管理端口 " + or(c.management, "未知"),
-		"  配置检查     " + config + "     ·     磁盘可用 " + disk,
-		"  数据库        外部依赖，未直连检查，启停操作不会关闭 PostgreSQL。",
-	}
-	if len(c.issues) > 0 {
-		lines = append(lines, "", strings.Join(c.issues, "  /  "))
-	}
-	return strings.Join(lines, "\r\n")
 }

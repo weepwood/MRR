@@ -1,13 +1,15 @@
 <script setup>
 import {reactive,computed,ref} from 'vue'
 import {ArrowLeft,ArrowRight,ShieldCheck,FlaskConical,Check} from 'lucide-vue-next'
-const props=defineProps({fresh:Boolean,fields:Array,base:Object,pkg:Object})
+const live=!!__LIVE__
+const props=defineProps({host:String,fresh:Boolean,fields:Array,base:Object,pkg:Object})
 const emit=defineEmits(['back','submit'])
 const tab=ref(0),problem=ref(''),saving=ref(false)
 const draft=reactive({}), sections=['数据库与影像','节点与运行参数','存储与日志']
 for(const f of props.fields)draft[f.key]=f.masked?'':props.fresh||f.key==='@jdk'?f.initial:props.base[f.key]
-const shown=computed(()=>props.fields.filter(f=>f.page===tab.value))
+const shown=computed(()=>props.fields.filter(f=>f.page===tab.value&&(!live||props.fresh||f.key!=='@jdk')))
 function fill(){
+ if(live)return
  Object.assign(draft,{'spring.datasource.password':'sample-db-only-21','image.username':'training_user','image.password':'sample-img-only-21'})
  problem.value='';tab.value=0
 }
@@ -36,27 +38,27 @@ async function submit(){
   for(const f of props.fields)if(f.key.startsWith('logging.level.')){if(changes[f.key])changes[f.key]=changes[f.key].toUpperCase()}
   if(changes['image.basePath'])changes['image.basePath']=changes['image.basePath'].replaceAll('\\','/')
   problem.value=''
-  emit('submit',changes)
+  emit('submit',live?input:changes)
  }catch{problem.value='配置校验组件没有响应，请重试。'}finally{saving.value=false}
 }
 </script>
 <template>
- <div class="heading"><button class="btn icon back" aria-label="返回" @click="emit('back')"><ArrowLeft/></button><h1>{{fresh?'全新安装':'编辑配置'}}</h1><span>{{fresh?'演练目标 v'+pkg.version:'MRR-DEMO-01'}}</span></div>
+ <div class="heading"><button class="btn icon back" aria-label="返回" @click="emit('back')"><ArrowLeft/></button><h1>{{fresh?'全新安装':'编辑配置'}}</h1><span>{{live?(fresh?'目标 v'+pkg.version:host):fresh?'演练目标 v'+pkg.version:'MRR-DEMO-01'}}</span></div>
  <form @submit.prevent="submit" autocomplete="off">
   <article>
    <div class="tabs"><button v-for="(label,i) in sections" :key="label" type="button" :class="{chosen:tab===i}" @click="tab=i">{{label}}</button></div>
-   <div class="secure"><ShieldCheck/>{{fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
-    <button v-if="fresh" class="text" type="button" @click="fill"><FlaskConical/>填入演练凭据</button></div>
+   <div class="secure"><ShieldCheck/>{{live?(fresh?'请确认专用空库和影像账号。安装会生成新密钥。':'凭据留空保留原值。保存前会备份，保存后需重启。'):fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
+    <button v-if="!live&&fresh" class="text" type="button" @click="fill"><FlaskConical/>填入演练凭据</button></div>
    <div class="formGrid" @input="problem=''">
     <label v-for="f in shown" :key="f.key"><span>{{f.title}}<small v-if="f.key==='@jdk'&&!fresh"> · 只读</small></span>
      <select v-if="f.key.startsWith('logging.level.')" v-model="draft[f.key]"><option>INFO</option><option>WARN</option><option>ERROR</option></select>
-     <input v-else :id="'field-'+f.key" spellcheck="false" maxlength="1000" :type="f.masked?'password':'text'" v-model="draft[f.key]" :disabled="!fresh&&f.key==='@jdk'" :placeholder="f.masked?(fresh?'仅填演练值':'不修改'):''" autocomplete="off" />
+     <input v-else :id="'field-'+f.key" spellcheck="false" maxlength="1000" :type="f.masked?'password':'text'" v-model="draft[f.key]" :disabled="!fresh&&f.key==='@jdk'" :placeholder="f.masked?(fresh?(live?'请输入新值':'仅填演练值'):'不修改'):''" autocomplete="off" />
     </label>
    </div>
    <div class="problem" v-if="problem" role="alert">{{problem}}</div>
    <div class="bottom"><button type="button" class="btn" @click="emit('back')">取消</button><span class="spacer"></span>
     <button v-if="tab<2" class="btn" type="button" @click="tab++">下一组<ArrowRight/></button>
-    <button class="btn primary" type="submit" :disabled="saving"><Check/>{{fresh?'一键安装演练':'保存演练配置'}}</button>
+    <button class="btn primary" type="submit" :disabled="saving"><Check/>{{live?(fresh?'一键安装':'保存配置'):fresh?'一键安装演练':'保存演练配置'}}</button>
    </div>
   </article>
  </form>

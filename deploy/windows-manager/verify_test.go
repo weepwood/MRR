@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestInspectPreview(t *testing.T) {
+func TestDesktopSchemaAndZIP(t *testing.T) {
 	d := Desktop{}
 	s := d.Schema()
 	if len(s.Fields) != 20 || len(s.Readonly) != 35 {
@@ -19,11 +19,11 @@ func TestInspectPreview(t *testing.T) {
 	}
 	f := filepath.Join(t.TempDir(), "bad.zip")
 	os.WriteFile(f, []byte("not a zip"), 0600)
-	if inspectZIP(f, func(s string) { t.Log(s) }).Error == "" {
+	if inspectZIP(f, func(s string) { t.Log(s) }, nil).Error == "" {
 		t.Fatal("corrupt archive accepted")
 	}
 	if in := os.Getenv("MRR_TEST_PREVIEW_ZIP"); in != "" {
-		v := inspectZIP(in, func(s string) { t.Log(s) })
+		v := inspectZIP(in, func(s string) { t.Log(s) }, nil)
 		if v.Error != "" || len(v.Hash) != 64 || !strings.Contains(v.Manager, "x64") {
 			t.Fatal("valid archive rejected", v.Error)
 		}

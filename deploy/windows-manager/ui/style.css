@@ -152,3 +152,10 @@ dialog .end{justify-content:flex-end;margin-top:22px}
 }
 @media(max-height:745px){main{padding-top:15px}.heading{margin-bottom:12px}.diagram{padding:12px 4px}.health{gap:13px;padding:15px}.summary{margin-bottom:12px}.disk{padding:11px 0 15px}h3{min-height:46px}td{padding-top:9px;padding-bottom:9px}}
 @media(prefers-reduced-motion:reduce){.overlay svg{animation:none}}
+.root{width:clamp(170px,27vw,400px);padding:8px 12px;border-radius:7px;border:1px solid var(--line);color:inherit;font:inherit}
+header strong{max-width:34%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.result{background:#eaf1ff;color:#244c91;overflow-wrap:anywhere}
+.overlay div{max-width:85%;overflow-wrap:anywhere}
+.session{padding:16px 20px 0;font-size:13px;color:var(--muted)}
+dd code,td,.headline h2{overflow-wrap:anywhere}
+.sandbox button{margin-top:9px;font-size:12px}

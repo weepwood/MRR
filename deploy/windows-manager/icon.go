@@ -1,7 +1,6 @@
 //go:build ignore
 
 // Render the manager's folder mark at the native macOS icon sizes.
-//
 package main
 
 import (

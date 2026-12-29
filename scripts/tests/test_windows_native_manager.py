@@ -26,11 +26,24 @@ class NativeManagerContracts(unittest.TestCase):
         self.assertEqual(expected_names("1.2.3"), {"MRR-v1.2.3.zip", "MRR-v1.2.3-standalone.jar",
                                                    "MRR-v1.2.3-standalone.jar.sha256"})
 
+    def test_wails_is_the_only_manager_window(self):
+        directory = ROOT / "deploy/windows-manager"
+        for legacy in ("ui_windows.go", "form_windows.go", "win32_windows.go", "preview/go.mod"):
+            self.assertFalse((directory / legacy).exists(), legacy)
+        self.assertIn("desktop,production,wv2runtime.error", (directory / "build.go").read_text(encoding="utf-8"))
+        self.assertIn("web/windows", (directory / "desktop_windows.go").read_text(encoding="utf-8"))
+        self.assertNotIn("d.connect(", (directory / "desktop_darwin.go").read_text(encoding="utf-8"))
+        for name in ("quality-gate", "windows-release-package"):
+            text = (WORKFLOWS / (name + ".yml")).read_text(encoding="utf-8")
+            start = text.index("deploy/windows-manager/go.sum")
+            self.assertLess(text.index("npm ci --ignore-scripts", start), text.index("npm run build", start))
+            self.assertLess(text.index("npm run build", start), text.index("go run build.go", start))
+
     def test_native_tests_and_complete_candidate_smoke(self):
         for mode in ("main", "integration", "draft", "pr"):
             with self.subTest(mode=mode):
                 self.assertTrue(classify_paths(["deploy/windows-manager/install.go"], mode)["windows"])
-        self.assertTrue(classify_paths(["deploy/windows-manager/form_windows.go",
+        self.assertTrue(classify_paths(["deploy/windows-manager/ui/App.vue",
                                         ".github/workflows/windows-release-package.yml"])["windows"])
         quality = (WORKFLOWS / "quality-gate.yml").read_text(encoding="utf-8")
         self.assertIn("working-directory: deploy/windows-manager", quality)

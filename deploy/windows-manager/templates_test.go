@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -39,7 +40,7 @@ func TestRepositoryTemplates(t *testing.T) {
 	p, s := readProps(filepath.Join(pc.root, prodFile)), readProps(filepath.Join(pc.root, secretFile))
 	t.Logf("tracked templates: %d ordinary and %d restricted keys", len(p.values), len(s.values))
 	c := readConfig(pc.root)
-	if c.unknown != 0 || !c.ready() || c.web != "80" || c.management != "18046" || c.app != "18045" || c.frontend != "JAR 内嵌" || strings.Contains(c.text(""), "SyntheticValue") {
+	if c.unknown != 0 || !c.ready() || c.web != "80" || c.management != "18046" || c.app != "18045" || c.frontend != "JAR 内嵌" || strings.Contains(fmt.Sprint(c.display), "SyntheticValue") {
 		t.Fatal("template incompatibility", c.issues, c.unknown)
 	}
 	z, e := extractPackage(fixtureZip(t, m, ""), t.TempDir(), "", q.log)

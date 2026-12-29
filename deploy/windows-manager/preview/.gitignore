@@ -1,0 +1,7 @@
+/build/
+/node_modules/
+/web/
+/schema.json
+*.app/
+*.exe
+.DS_Store

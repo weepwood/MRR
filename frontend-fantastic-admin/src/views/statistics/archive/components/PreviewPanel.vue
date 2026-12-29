@@ -65,7 +65,7 @@ const { autoLong } = useReaderBehavior()
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
 const panelRoot = ref<HTMLElement | null>(null)
 const isImageViewerOpen = ref(false)
-const { previewScroller, pageRefs, setPageRef, scheduleVisiblePage } = useContinuousPageTracking(
+const { previewScroller, pageStack, pageRefs, setPageRef, scheduleVisiblePage } = useContinuousPageTracking(
   props,
   () => displayMode.value === 'scroll',
   isImageViewerOpen,
@@ -432,20 +432,22 @@ watch(() => props.previewList, (urls) => {
       </ArchiveFullscreenViewer>
 
       <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage archive-scroll-region" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
-        <ContinuousPageBatch
-          v-for="pages in pageBatches"
-          :key="pages[0].pageIndex"
-          :pages="pages"
-          :windowed="windowed"
-          :fit-mode="props.fitMode"
-          :ratios="pageRatios"
-          :failed-urls="failedImageUrls"
-          :set-page-ref="setPageRef"
-          :should-mount="shouldMountAt"
-          @loaded="onImgLoad"
-          @failed="markImageFailed"
-          @retry="retryImage"
-        />
+        <div ref="pageStack">
+          <ContinuousPageBatch
+            v-for="pages in pageBatches"
+            :key="pages[0].pageIndex"
+            :pages="pages"
+            :windowed="windowed"
+            :fit-mode="props.fitMode"
+            :ratios="pageRatios"
+            :failed-urls="failedImageUrls"
+            :set-page-ref="setPageRef"
+            :should-mount="shouldMountAt"
+            @loaded="onImgLoad"
+            @failed="markImageFailed"
+            @retry="retryImage"
+          />
+        </div>
       </div>
     </template>
     <div v-else class="archive-preview-empty" :aria-busy="props.loading">

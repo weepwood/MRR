@@ -1122,7 +1122,7 @@ test('连续滚动大图与缩略图、页码和URL双向同步', async ({ page 
   await expect(position).toHaveText('4 / 14 张')
   await expect(active).toHaveAttribute('aria-label', /^第 4 张影像，/)
   await expect(page).toHaveURL(/page=4/)
-  await expect.poll(() => pages.nth(3).evaluate(el => el.clientHeight / el.parentElement!.clientHeight)).toBeGreaterThan(1.67)
+  await expect.poll(() => pages.nth(3).evaluate(el => el.clientHeight / el.closest('.preview-stage')!.clientHeight)).toBeGreaterThan(1.67)
   await seek(1)
   await expect(position).toHaveText('2 / 14 张')
   await expect(active).toHaveAttribute('aria-label', /^第 2 张影像，/)

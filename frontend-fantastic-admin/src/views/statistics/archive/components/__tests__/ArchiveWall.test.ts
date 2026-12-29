@@ -111,7 +111,8 @@ it('低配滚动中一闪而过的图片不请求，留在视口的图片正常�
   let unmounted = false
   try {
     await nextTick()
-    const [, brief, kept, pending, first] = wrapper.findAll('.archive-wall-card')
+    const cards = wrapper.findAll('.archive-wall-card')
+    const [, brief, kept, , first] = cards
     const wall = wrapper.get('.archive-wall')
     await wall.trigger('scroll')
     enter.get(first.element)!(true)
@@ -129,18 +130,45 @@ it('低配滚动中一闪而过的图片不请求，留在视口的图片正常�
     await vi.advanceTimersByTimeAsync(34)
     expect(skipped.hasAttribute('src')).toBe(false)
     expect(kept.get('img').attributes('src')).toBe('/sample/2')
-    // 静置后一次跨过半屏，第一批仍需等一个稳定帧。其间继续滚动不能提前开始。
-    await vi.advanceTimersByTimeAsync(120)
+    await first.get('img').trigger('load')
+    await kept.get('img').trigger('load')
+
     Object.defineProperty(wall.element, 'clientHeight', { value: 600 })
-    wall.element.scrollTop = 480
-    await wall.trigger('scroll')
-    enter.get(pending.element)!(true)
-    await nextTick()
-    const abandoned = pending.get('img').element
+    async function movePage(top: number, index: number) {
+      await vi.advanceTimersByTimeAsync(120)
+      wall.element.scrollTop = top
+      await wall.trigger('scroll')
+      enter.get(cards[index].element)!(true)
+      await nextTick()
+      const img = cards[index].get('img')
+      expect(img.attributes('src')).toBeUndefined()
+      vi.advanceTimersToNextFrame()
+      return img
+    }
+
+    // 第一屏等一帧确认停滚。上一批已完成后，同向逐屏阅读在本帧就能发起请求。
+    const firstPage = await movePage(480, 5)
+    expect(firstPage.attributes('src')).toBeUndefined()
+    vi.advanceTimersToNextFrame()
+    expect(firstPage.attributes('src')).toBe('/sample/5')
+    await firstPage.trigger('load')
+    const nextPage = await movePage(960, 6)
+    expect(nextPage.attributes('src')).toBe('/sample/6')
+
+    // 上一批未完成或反向翻动时仍先保护快滚。后续滚动和卸载都不能提前放行。
+    const busy = await movePage(1440, 7)
+    expect(busy.attributes('src')).toBeUndefined()
+    vi.advanceTimersToNextFrame()
+    await nextPage.trigger('load')
+    await busy.trigger('load')
+    const abandoned = (await movePage(960, 3)).element
     expect(abandoned.hasAttribute('src')).toBe(false)
-    await vi.advanceTimersByTimeAsync(16)
-    await wall.trigger('scroll')
-    await vi.advanceTimersByTimeAsync(16)
+    // 持续滚动超过原来的 50ms 到期点，队列中的图片仍需等待停滚。
+    for (let frame = 0; frame < 4; frame++) {
+      wall.element.scrollTop -= 40
+      await wall.trigger('scroll')
+      vi.advanceTimersToNextFrame()
+    }
     expect(abandoned.hasAttribute('src')).toBe(false)
     wrapper.unmount()
     unmounted = true

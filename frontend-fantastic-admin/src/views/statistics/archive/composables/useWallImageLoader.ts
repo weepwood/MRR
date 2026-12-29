@@ -23,6 +23,7 @@ export function useWallImageLoader(root: Ref<HTMLElement | null>, scheduled: () 
   let scrollingUntil = 0
   let lastScroll = -Infinity
   let lastTop = 0
+  let lastPageDirection = 0
   let refillScheduled = false
   let settleFrame: number | undefined
 
@@ -37,22 +38,37 @@ export function useWallImageLoader(root: Ref<HTMLElement | null>, scheduled: () 
     drain()
   }
 
+  function waitOneFrame() {
+    settleFrame = requestAnimationFrame(settle)
+  }
+
   useEventListener(root, 'scroll', () => {
     const scroller = root.value
     if (!scroller || !scheduled()) { return }
     const now = performance.now()
-    // 一次跨过半屏时也先等一个静止帧，避免首批请求都落在快速掠过的卡片上。
     const top = scroller.scrollTop
-    const distance = Math.abs(top - lastTop)
+    const delta = top - lastTop
     lastTop = top
-    if (now - lastScroll < RAPID_SCROLL_INTERVAL_MS || distance > scroller.clientHeight / 2) {
-      scrollingUntil = now + SCROLL_DELAY_MS
-      if (settleFrame !== undefined) { cancelAnimationFrame(settleFrame) }
-      settleFrame = requestAnimationFrame(() => {
-        settleFrame = requestAnimationFrame(settle)
-      })
-    }
+    const rapid = now - lastScroll < RAPID_SCROLL_INTERVAL_MS
     lastScroll = now
+    let direction = 0
+    if (!rapid) {
+      const distance = Math.abs(delta)
+      const height = scroller.clientHeight
+      if (distance <= height / 2) {
+        lastPageDirection = 0
+        return
+      }
+      if (limited && distance <= height) { direction = Math.sign(delta) }
+    }
+
+    // 低配逐屏阅读时，上一批已完成且连续同向移动半屏到一屏，可在本帧更新卡片后补图。
+    // 首次大幅移动、反向、跨屏跳转或连续快滚仍等一个静止帧，跳过短暂经过的原图。
+    const reading = direction !== 0 && direction === lastPageDirection && !waiting.size && !loading.size
+    lastPageDirection = direction
+    scrollingUntil = now + SCROLL_DELAY_MS
+    if (settleFrame !== undefined) { cancelAnimationFrame(settleFrame) }
+    settleFrame = requestAnimationFrame(reading ? settle : waitOneFrame)
   }, { passive: true })
 
   function removeWaiting(image: HTMLImageElement) {
@@ -86,7 +102,8 @@ export function useWallImageLoader(root: Ref<HTMLElement | null>, scheduled: () 
     if (disposed || timer !== undefined) { return }
     for (const [image, item] of waiting) {
       if (limited && loading.size >= MAX_LOADING) { return }
-      const delay = item.after - performance.now()
+      // 连续滚动时，上一帧入队的图可能在离屏前先到期。兜底时间也要跟随最近一次滚动。
+      const delay = Math.max(item.after, scrollingUntil) - performance.now()
       if (delay > 0) {
         timer = window.setTimeout(() => {
           timer = undefined

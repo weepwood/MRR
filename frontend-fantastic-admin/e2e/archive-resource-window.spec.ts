@@ -165,6 +165,22 @@ for (const layout of ['standard', 'wall']) {
       const fetched = requests.filter(path => path.includes(`/${sjh}/`)).length
       expect(fetched).toBeGreaterThan(0)
       if (total >= 100) { expect(fetched).toBeLessThan(total) }
+      if (layout === 'wall' && i === sizes.length - 1) {
+        // 首次进入虚拟网格时，旧观察器可能通过响应式集合的元素键保留整批首屏图片。
+        const firstScreen = await page.evaluateHandle(() =>
+          Array.from(document.querySelectorAll<HTMLImageElement>('.archive-wall-card img[src]'), img => new WeakRef(img)))
+        try {
+          expect(await firstScreen.evaluate(images => images.length)).toBeGreaterThan(0)
+          await page.locator('.archive-wall-card').first().press('End')
+          const last = page.locator(`[data-wall-index="${total - 1}"] img.is-loaded`)
+          await expect(last).toHaveAttribute('src', `/synthetic-page/${sjh}/${total - 1}`)
+          await expect.poll(async () => {
+            await client.send('HeapProfiler.collectGarbage')
+            return firstScreen.evaluate(images => images.filter(image => image.deref()).length)
+          }).toBe(0)
+        }
+        finally { await firstScreen.dispose() }
+      }
       if (i % sizes.length === 0) { await client.send('HeapProfiler.collectGarbage') }
       samples.push({ total, mounted, fetched, heap: (await client.send('Runtime.getHeapUsage')).usedSize })
     }

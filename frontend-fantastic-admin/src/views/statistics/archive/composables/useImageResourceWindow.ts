@@ -1,14 +1,16 @@
 import type { Ref } from 'vue'
-import { onBeforeUnmount, shallowReactive, watch } from 'vue'
+import { onBeforeUnmount, shallowReactive, shallowRef, watch } from 'vue'
 
 /** 保留有序的页面和卡片外壳，仅挂载接近视口的原图。小档案使用浏览器原生懒加载。 */
 export function useImageResourceWindow(root: Ref<HTMLElement | null>, enabled: () => boolean, selector: string, margin = '400px') {
-  // 按元素追踪可见性。单张进出视口时，无需替换整个集合或通知其他连续页分组。
-  const visible = shallowReactive(new Set<Element>())
+  // 按元素追踪可见性，每个观察器独占一个集合。仅清空旧集合时，Vue 的依赖键仍可能保留离屏卡片。
+  const viewport = shallowRef<Set<Element>>()
   const supported = typeof IntersectionObserver !== 'undefined' && typeof MutationObserver !== 'undefined'
 
   const stop = watch([root, enabled], ([container, active], _, onCleanup) => {
     if (!container || !active || !supported) { return }
+    const visible = shallowReactive(new Set<Element>())
+    viewport.value = visible
     let current = true
     const observed = new Set<Element>()
     const observer = new IntersectionObserver((entries) => {
@@ -54,9 +56,9 @@ export function useImageResourceWindow(root: Ref<HTMLElement | null>, enabled: (
       mutations.disconnect()
       observer.disconnect()
       observed.clear()
-      visible.clear()
+      viewport.value = undefined
     })
   }, { flush: 'post', immediate: true })
   onBeforeUnmount(stop)
-  return (element: HTMLElement | null | undefined) => !enabled() || !supported || (!!element && visible.has(element))
+  return (element: HTMLElement | null | undefined) => !enabled() || !supported || (!!element && viewport.value?.has(element) === true)
 }

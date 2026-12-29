@@ -1,5 +1,6 @@
 import type { ComputedRef } from 'vue'
 import { computed, ref, watch } from 'vue'
+import { LARGE_ARCHIVE_THRESHOLD } from '../constants'
 
 export type SelectionIntent = 'select' | 'deselect' | 'toggle'
 
@@ -104,12 +105,42 @@ export function useSelection<T extends Selectable>(validItems: ComputedRef<T[]>)
     commit(new Set())
   }
 
-  const selectedItems = computed(() => selectedCount.value ? validItems.value.filter(isSelected) : [])
+  // 大档案首次少量勾选时才建立索引。保留重复键的全部位置，输出仍按本次原档顺序。
+  const positions = computed(() => {
+    const result = new Map<string, number | number[]>()
+    validItems.value.forEach((item, index) => {
+      const key = keyOf(item)
+      const previous = result.get(key)
+      if (previous === undefined) { result.set(key, index) }
+      else if (typeof previous === 'number') { result.set(key, [previous, index]) }
+      else { previous.push(index) }
+    })
+    return result
+  })
+
+  const selectedItems = computed(() => {
+    const count = selectedCount.value
+    if (!count) { return [] }
+    const items = validItems.value
+    // 密集选择时直接顺序过滤，避免为全选另行分配、排序上千个下标。
+    if (items.length < LARGE_ARCHIVE_THRESHOLD || count * 8 >= items.length) { return items.filter(isSelected) }
+    const lookup = positions.value
+    const indices: number[] = []
+    for (const key of selectedIds.value) {
+      const position = lookup.get(key)
+      if (position === undefined) { continue }
+      if (typeof position === 'number') { indices.push(position) }
+      else { for (const index of position) { indices.push(index) } }
+    }
+    return indices.sort((a, b) => a - b).map(index => items[index])
+  })
 
   watch(validItems, () => {
     clearUndo()
     if (!selectedIds.value.size) { return }
-    const validKeys = new Set(validItems.value.map(keyOf))
+    const validKeys = validItems.value.length >= LARGE_ARCHIVE_THRESHOLD
+      ? positions.value
+      : new Set(validItems.value.map(keyOf))
     const filtered = new Set([...selectedIds.value].filter(k => validKeys.has(k)))
     if (filtered.size !== selectedIds.value.size) {
       selectedIds.value = filtered

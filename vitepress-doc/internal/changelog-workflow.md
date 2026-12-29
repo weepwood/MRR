@@ -12,7 +12,7 @@ MRR 的更新日志由 `vitepress-doc/scripts/generate-git-changelog.mjs` 自动
 vitepress-doc/user-guide/changelog.md
 ```
 
-生成器默认刷新并读取远程主分支的全部可达 Git 提交历史。在浅克隆无法补全历史时，生成结果会明确标记为“当前可用的浅层历史”。在提供 GitHub Token 时，还会补充：
+目标分支依次取 `MRR_CHANGELOG_BASE_BRANCH`、`GITHUB_BASE_REF`、`origin/HEAD`，最后使用 `main`。生成器默认刷新 `origin/<目标分支>` 并读取其全部可达提交。刷新失败时优先使用已有远程跟踪引用，引用也不存在时再读本地历史。浅克隆无法补全时会标明范围。启用 GitHub 数据后，还可读取以下内容。
 
 - 已合并 Pull Request 的标题、作者和链接；
 - PR 正文中 `Closes`、`Fixes`、`Resolves`、`Related to` 等关联的 Issue；
@@ -29,7 +29,7 @@ GitHub API 不可用时，生成器会自动降级为纯 Git 日志，不会阻�
 需要安装：
 
 - Git；
-- Node.js `^20.19.0` 或 `>=22.12.0`（VitePress 要求；仓库 `.node-version` 为 `24.15.0`）；
+- 建议使用 `frontend-fantastic-admin/.node-version` 指定的 Node.js，保证前端与文档构建使用同一基准。
 - npm；
 - GitHub CLI，建议安装但不是强制要求。
 
@@ -61,63 +61,26 @@ gh auth login
 
 ### 3. 常用参数
 
-跳过拉取远程代码：
+- `-SkipPull` 只跳过 PowerShell 脚本里的 `git pull --ff-only`，生成器仍可能执行 `git fetch`。
+- `-GitOnly` 只关闭 GitHub API 补充，不能单独保证离线。
+- 要保留现有工作分支并且只读本机已有历史，安装好依赖后，在 `vitepress-doc` 用下方命令直接运行生成器。它会更新工作区中的 `user-guide/changelog.md`，不会切换分支。
+
+### 只用本机已有历史
 
 ```powershell
-.\update-changelog.ps1 -SkipPull
+$oldFetch = $env:MRR_CHANGELOG_FETCH_REMOTE
+$oldGitHub = $env:MRR_CHANGELOG_GITHUB
+try {
+    $env:MRR_CHANGELOG_FETCH_REMOTE = 'false'
+    $env:MRR_CHANGELOG_GITHUB = 'false'
+    npm run docs:changelog
+} finally {
+    $env:MRR_CHANGELOG_FETCH_REMOTE = $oldFetch
+    $env:MRR_CHANGELOG_GITHUB = $oldGitHub
+}
 ```
 
-只读取本地 Git 历史，不访问 GitHub API：
-
-```powershell
-.\update-changelog.ps1 -GitOnly
-```
-
-两个参数可以组合：
-
-```powershell
-.\update-changelog.ps1 -SkipPull -GitOnly
-```
-
-## 手动执行
-
-### 使用 GitHub CLI Token
-
-```powershell
-cd vitepress-doc
-
-$env:GITHUB_TOKEN = gh auth token
-$env:MRR_CHANGELOG_GITHUB = 'true'
-
-npm run docs:changelog
-
-git diff -- user-guide/changelog.md
-
-Remove-Item Env:GITHUB_TOKEN
-Remove-Item Env:MRR_CHANGELOG_GITHUB
-```
-
-### 使用个人访问令牌
-
-```powershell
-cd vitepress-doc
-
-$env:GITHUB_TOKEN = 'github_pat_xxxxxxxxx'
-$env:MRR_CHANGELOG_GITHUB = 'true'
-
-npm run docs:changelog
-```
-
-令牌需要能够读取仓库内容、Issue 和 Pull Request。不要把令牌写入 Git 跟踪的文件。
-
-### 纯 Git 模式
-
-```powershell
-cd vitepress-doc
-
-$env:MRR_CHANGELOG_GITHUB = 'false'
-npm run docs:changelog
-```
+同样的变量适用于 `npm run docs:build`。可在上面的 `try` 中替换命令。需要补充 GitHub 数据时使用已授权的本机凭据，不要在脚本、文档或命令历史中写入明文令牌。
 
 ## 验证与预览
 
@@ -147,17 +110,9 @@ npm run docs:build
 
 开发和构建命令会在执行 VitePress 前自动刷新更新日志。
 
-## 提交生成结果
+## 核对生成结果
 
-确认内容正确后，在仓库根目录执行：
-
-```powershell
-git add vitepress-doc/user-guide/changelog.md
-git commit -m "docs(changelog): refresh GitHub changes"
-git push
-```
-
-更新日志是生成文件，不应直接手工编辑条目。需要调整格式或筛选规则时，应修改生成器及其测试。
+在 `vitepress-doc` 执行 `git diff --stat -- user-guide/changelog.md`，核对生成范围、目标分支和历史完整性。普通正文修改无需捎带提交整份生成记录。发布摘要与实际制品另按[发布流程](./release.md)核对。
 
 ## 环境变量
 

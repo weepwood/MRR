@@ -6,6 +6,8 @@ import { ARCHIVE_PRINT_MAX_IMAGES } from '@/utils/archive-export-budget'
 import { exportProgress } from '../utils/export-presentation'
 
 const props = defineProps<{
+  compact?: boolean
+  finished: ArchiveExportControl[]
   wall?: boolean
   pending: boolean
   changed: boolean
@@ -17,6 +19,15 @@ defineEmits<{ restore: [], review: [] }>()
 
 const selectionBusy = computed(() => props.active.some(item => item.requiresSelection))
 const overLimit = computed(() => props.selectedCount > ARCHIVE_PRINT_MAX_IMAGES)
+
+function finalStatus(item: ArchiveExportControl) {
+  if (item.job?.status === 'FAILED') { return '生成失败，请重新导出' }
+  if (item.job?.status === 'EXPIRED') { return '任务已过期，请重新导出' }
+  const until = new Date(item.job?.expiresAt ?? '')
+  if (Number.isNaN(until.getTime())) { return '已生成' }
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `有效至 ${pad(until.getMonth() + 1)}-${pad(until.getDate())} ${pad(until.getHours())}:${pad(until.getMinutes())}`
+}
 
 function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
   if (!item.issue?.retryable) { return }
@@ -31,8 +42,8 @@ function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
 
 <template>
   <div
-    v-if="pending || changed || active.length || overLimit"
-    class="output-notices" :class="{ 'is-wall': wall }"
+    v-if="pending || changed || active.length || finished.length || overLimit"
+    class="output-notices" :class="{ 'is-wall': wall, 'is-compact': compact }"
   >
     <div v-if="pending || changed" class="notice-row archive-lookup-notice" :class="pending ? 'is-info' : 'is-warning'">
       <component :is="pending ? Clock3 : CircleAlert" :size="16" aria-hidden="true" />
@@ -52,6 +63,11 @@ function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
       >
         重新查询进度
       </button>
+    </div>
+    <div v-for="item in finished" :key="item.name" class="notice-row export-result" :class="item.job?.status === 'SUCCESS' ? 'is-info' : 'is-warning'">
+      <Clock3 v-if="item.job?.status === 'SUCCESS'" :size="16" aria-hidden="true" />
+      <CircleAlert v-else :size="16" aria-hidden="true" />
+      <span role="status">{{ item.name }} · {{ finalStatus(item) }}</span>
     </div>
     <div v-if="selectionBusy" class="notice-row is-warning" role="status">
       <TriangleAlert :size="16" aria-hidden="true" />
@@ -185,5 +201,21 @@ function retryProgress(event: MouseEvent, item: ArchiveExportControl) {
   .is-wall .export-state {
     flex-basis: 23em;
   }
+}
+
+.output-notices.is-compact .notice-row {
+  gap: var(--mrr-space-1);
+  min-height: 20px;
+  padding-block: 0;
+}
+
+.is-compact:not(.is-wall) .export-state,
+.is-compact:not(.is-wall) .export-result {
+  flex: 1 1 auto;
+}
+
+.is-compact .export-state > svg:not(.interrupted),
+.is-compact .export-result.is-info > svg {
+  display: none;
 }
 </style>

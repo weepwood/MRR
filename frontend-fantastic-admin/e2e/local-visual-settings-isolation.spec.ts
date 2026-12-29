@@ -14,7 +14,7 @@ test('本地视觉测试的写入不泄漏至共享设置接口，其他写入�
   await isolateLocalVisualSettings(page)
   await page.goto('/synthetic-fixture.html')
 
-  const visual = { adminAppSettings: JSON.stringify({ app: { colorScheme: 'dark' } }) }
+  const visual = { _expected: { adminAppSettings: null }, adminAppSettings: JSON.stringify({ app: { colorScheme: 'dark' } }) }
   const ordinary = { 'audit.retentionDays': '180' }
   const mixed = { ...visual, ...ordinary }
   const invalid = { adminAppSettings: 42 }

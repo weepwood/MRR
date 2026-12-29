@@ -1,8 +1,16 @@
+import type { ApiResult } from '../types'
 import { deleteRequest, getRequest, putRequest } from '../index'
 
 /** GET /api/v1/settings — 获取全部系统设置 */
-export async function getSystemSettings() {
-  const response = await getRequest<Record<string, string>>('/api/v1/settings')
+export function getSystemSettings() {
+  return getRequest<Record<string, string>>('/api/v1/settings').then(validateSettings)
+}
+
+export function getArchiveSettings(signal?: AbortSignal) {
+  return getRequest<Record<string, string>>('/api/v1/settings/archive', signal ? { signal, timeout: 1800, retry: false, skipGlobalError: true } : undefined).then(validateSettings)
+}
+
+function validateSettings(response: ApiResult<Record<string, string>>) {
   const settings = response?.data
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)
     || Object.values(settings).some(value => typeof value !== 'string')) {
@@ -17,18 +25,18 @@ export function getSetting(key: string) {
 }
 
 /** PUT /api/v1/settings — 批量保存系统设置 */
-export function saveSystemSettings(settings: Record<string, string>) {
-  return putRequest<void>('/api/v1/settings', settings)
+export function saveSystemSettings(settings: Record<string, string>, expected: Record<string, string | null>) {
+  return putRequest<void>('/api/v1/settings', { ...settings, _expected: expected })
 }
 
 /** PUT /api/v1/settings/{key} — 保存单个设置值 */
-export function setSetting(key: string, value: string) {
-  return putRequest<void>(`/api/v1/settings/${encodeURIComponent(key)}`, { value })
+export function setSetting(key: string, value: string, original: string | null) {
+  return putRequest<void>(`/api/v1/settings/${encodeURIComponent(key)}`, { value, _expected: { [key]: original } })
 }
 
 /** DELETE /api/v1/settings/{key} — 清除数据库覆盖值，回落到文件与环境变量的默认配置 */
-export function deleteSetting(key: string) {
-  return deleteRequest<void>(`/api/v1/settings/${encodeURIComponent(key)}`)
+export function deleteSetting(key: string, original: string | null) {
+  return deleteRequest<void>(`/api/v1/settings/${encodeURIComponent(key)}`, { data: { _expected: { [key]: original } } })
 }
 
 /** 可配置项的值类型，与服务端 SettingType 对应 */

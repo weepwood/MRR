@@ -70,3 +70,60 @@ test('历史配色使用共享弹窗，关闭和恢复草稿不自动写入', as
   await expect(page.getByRole('button', { name: '保存科室配色', exact: true })).toBeEnabled()
   expect(writes).toBe(0)
 })
+
+test('科室配色冲突和重读失败保留草稿，保存回执丢失按实际服务端值核对', async ({ page }) => {
+  const config = (folderColor: string) => JSON.stringify([{ department: '合成科室', folderColor, stripColor: '#112233' }])
+  let stored = config('#123456')
+  let readFailure = false
+  const writes: { value: string, _expected: { archiveDepartmentThemes: string } }[] = []
+  await page.route('**/api/v1/settings', async (route) => {
+    if (route.request().method() !== 'GET') { return route.fallback() }
+    if (readFailure) { return route.fulfill({ status: 503, json: { code: 503, message: '合成读取失败' } }) }
+    await route.fulfill({ json: { code: 200, data: { archiveDepartmentThemes: stored } } })
+  })
+  await page.route('**/api/v1/settings/archiveDepartmentThemes', async (route) => {
+    if (route.request().method() !== 'PUT') { return route.fallback() }
+    const body = route.request().postDataJSON()
+    writes.push(body)
+    if (body._expected.archiveDepartmentThemes !== stored) {
+      return route.fulfill({ status: 409, json: { code: 409, message: '合成原值冲突' } })
+    }
+    stored = body.value
+    await route.fulfill({ status: 503, json: { code: 503, message: '合成回执中断' } })
+  })
+  await page.goto('/settings?section=department')
+  const input = page.getByRole('textbox', { name: '档案袋主色值' }).first()
+  const save = page.getByRole('button', { name: '保存科室配色' })
+  const active = () => page.evaluate(() => localStorage.getItem('MRR-ADMIN:archive-department-themes'))
+  await expect(input).toHaveValue('#123456')
+  stored = config('#654321')
+  await input.fill('#332211')
+  await save.click()
+  await expect(page.locator('.settings-actions')).toContainText('科室配色待重新核对')
+  await expect(save).toBeDisabled()
+  expect(await active()).toBe(config('#123456'))
+  expect(writes).toHaveLength(1)
+  expect(writes[0]._expected.archiveDepartmentThemes).toBe(config('#123456'))
+  const reload = page.getByRole('button', { name: '重新读取配色' })
+  const dialog = page.getByRole('dialog', { name: '重新读取配色' })
+  await reload.click()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(input).toHaveValue('#332211')
+  readFailure = true
+  await reload.click()
+  await dialog.getByRole('button', { name: '重新读取', exact: true }).click()
+  await expect(page.getByText(/服务端配色读取失败/)).toBeVisible()
+  await expect(input).toHaveValue('#332211')
+  expect(await active()).toBe(config('#123456'))
+  readFailure = false
+  await reload.click()
+  await dialog.getByRole('button', { name: '重新读取', exact: true }).click()
+  await expect(input).toHaveValue('#654321')
+  await input.fill('#332211')
+  await save.click()
+  await expect(page.locator('.settings-actions')).toContainText('科室配色已与服务器同步')
+  expect(writes).toHaveLength(2)
+  expect(writes[1]._expected.archiveDepartmentThemes).toBe(config('#654321'))
+  expect(stored).toBe(config('#332211'))
+  expect(await active()).toBe(stored)
+})

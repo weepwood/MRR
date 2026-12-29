@@ -19,7 +19,7 @@ MRR 的发布必须能够回答五个问题：运行的是什么产品版本、�
 - Windows ZIP 名称、`manifest.json` 和 GitHub Release 由工作流读取 `VERSION` 生成；
 - `frontend-fantastic-admin/package.json` 的版本只表示前端模板/Node 包版本，不再作为 MRR 产品版本展示。
 
-修改产品版本时只先修改 `VERSION`，随后同步 Maven 的 `revision`。`scripts/release_baseline.py validate` 会阻止二者不一致的提交进入发布流程。
+先修改 `VERSION`，同步 Maven 的 `revision`、README 和 `release-notes/<版本>.md`。同时更新两份摘要，根目录 `CHANGELOG.md` 面向维护人员，`vitepress-doc/user-guide/release-notes.md` 面向使用人员。两份摘要均使用以完整版本号开头的二级或三级标题，例如 `### [1.2.4 候选]` 和 `## 1.2.4 重点变化`。发布前可标注候选，正式日期在 Release 公开后按北京时间核实。
 
 ## 发布兼容性来源
 
@@ -161,9 +161,12 @@ SHA256SUMS
 
 ## 发布前检查
 
+以下各组命令都从仓库根目录开始执行。版本标题与发布基线分开检查，发布内容和公开日期仍需人工复核。
+
 ### 基线
 
 ```bash
+python3 -m scripts.check_repository
 python3 scripts/release_baseline.py validate
 ```
 
@@ -199,6 +202,7 @@ pnpm build
 ```bash
 cd vitepress-doc
 npm ci
+npm test
 npm run docs:build
 ```
 

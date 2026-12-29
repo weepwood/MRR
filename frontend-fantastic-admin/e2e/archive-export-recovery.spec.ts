@@ -97,9 +97,9 @@ test('三类导出创建已受理但响应丢失，再次点击分别复用原�
 for (const wall of [false, true]) {
   test(`${wall ? '全景断网' : '侧栏 503'}，三类任务分别恢复且不重复创建，取消另需确认`, async ({ page }) => {
     const { creations, polls, cancellations } = await interceptJobs(page, wall)
-    if (wall) {
-      await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveLayoutMode: 'wall' })))
-    }
+    await page.addInitScript(isWall => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify(
+      isWall ? { archiveLayoutMode: 'wall' } : { archiveCompactExport: true },
+    )), wall)
     await page.goto(`/archive?bah=${firstBah}`)
     const actions = page.locator(wall ? '.archive-wall-toolbar' : '.archive-bottom-actions')
     await expect(actions.getByRole('button', { name: /下载病案/ })).toBeEnabled()
@@ -112,6 +112,7 @@ for (const wall of [false, true]) {
     await expect(actions).toContainText('修改选页将停止本次导出')
     const recover = actions.getByRole('button', { name: /^重新查询.*进度$/ })
     await expect(recover).toHaveCount(3)
+    await expect(actions.locator('.output-notices.is-compact')).toHaveCount(wall ? 0 : 1)
     // 同时出现三项进度时，容器本身可以完全放得下，但动作文字仍可能被图标挤掉。
     for (const width of [1366, 320]) {
       await page.setViewportSize({ width, height: wall && width === 320 ? 568 : 768 })
@@ -277,4 +278,35 @@ test('取消请求返回 500 后原任务生成成功，只有主动下载才交
   expect(await readFile(await file.path(), 'utf8')).toBe(payload)
   expect(transfers).toBe(1)
   expect(creations).toEqual(['whole'])
+})
+
+test('紧凑提示同时保留失败、过期和可下载文件有效期，不增加任务', async ({ page }) => {
+  const { creations } = await interceptJobs(page)
+  await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archiveCompactExport: true })))
+  for (const { id, format, whole } of exportsToStart) {
+    await page.route(`${jobs}/${id}`, route => route.fulfill(reply({
+      id,
+      format,
+      scope: whole ? 'WHOLE_ARCHIVE' : 'SELECTED_IMAGES',
+      plannedCount: whole ? 6 : 1,
+      processedCount: 1,
+      failedCount: 0,
+      status: whole ? 'FAILED' : id === 'zip' ? 'EXPIRED' : 'SUCCESS',
+      expiresAt: '2030-03-22T11:30:00',
+      outputBytes: 32,
+    })))
+  }
+  await page.route(`${jobs}/pdf/download**`, route => route.fulfill({ status: 500 }))
+  await page.goto(`/archive?bah=${firstBah}`)
+  await page.locator('.thumb-check').first().click()
+  const actions = page.locator('.archive-bottom-actions')
+  for (const { name } of exportsToStart) {
+    await actions.getByRole('button', { name }).click()
+  }
+  const notices = actions.locator('.output-notices.is-compact')
+  await expect(notices).toContainText('整档 ZIP · 生成失败')
+  await expect(notices).toContainText('选页 ZIP · 任务已过期')
+  await expect(notices).toContainText('选页 PDF · 有效至 03-22 11:30')
+  await expect(actions.getByRole('button', { name: '下载已生成的 PDF' })).toBeEnabled()
+  expect(creations).toEqual(['whole', 'zip', 'pdf'])
 })

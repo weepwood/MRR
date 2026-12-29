@@ -6,8 +6,10 @@ import com.zjcxph.imgapi.dto.resp.DataExchangeImportResult;
 import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -21,10 +23,15 @@ public final class DataExchangeImportSupport {
     public static final int MAX_REPORTED_ERRORS = 200;
     public static final int MAX_CELL_LENGTH = 2_000;
     private static final BigInteger HIGH_BAH_THRESHOLD = BigInteger.valueOf(10_000_000L);
-    private static final List<DateTimeFormatter> DATE_FORMATTERS = List.of(
-            DateTimeFormatter.ofPattern("uuuu-M-d").withResolverStyle(ResolverStyle.STRICT),
-            DateTimeFormatter.ISO_LOCAL_DATE
-    );
+    private static final DateTimeFormatter CALENDAR_DATE = new DateTimeFormatterBuilder()
+            .appendPattern("uuuu-M-d")
+            .optionalStart().appendPattern(" H:m")
+                .optionalStart().appendPattern(":s")
+                    .optionalStart().appendFraction(ChronoField.NANO_OF_SECOND, 1, 9, true).optionalEnd()
+                .optionalEnd()
+                .optionalStart().appendOffsetId().optionalEnd()
+            .optionalEnd()
+            .toFormatter(Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
 
     private DataExchangeImportSupport() {
     }
@@ -114,21 +121,25 @@ public final class DataExchangeImportSupport {
         if (value == null) {
             return null;
         }
-        String normalized = value.replace('/', '-').replace('.', '-');
-        int space = normalized.indexOf(' ');
-        int separator = space >= 0 ? space : normalized.indexOf('T');
-        if (separator > 0) {
-            normalized = normalized.substring(0, separator);
+        LocalDate date = parseCalendarDate(value);
+        if (date == null) {
+            errors.add(rowNumber, field, "日期或附带时间无效，请核对后按 YYYY-MM-DD 填写", value);
         }
-        for (DateTimeFormatter formatter : DATE_FORMATTERS) {
-            try {
-                return LocalDate.parse(normalized, formatter);
-            } catch (DateTimeParseException ignored) {
-                // 尝试下一种日期格式。
-            }
+        return date;
+    }
+
+    /** 日期列兼容工作簿和 ISO 日期时间。完整校验时间后取源日期，不做时区换算。 */
+    public static LocalDate parseCalendarDate(String value) {
+        String normalized = value.replace('T', ' ');
+        int separator = normalized.indexOf(' ');
+        String date = separator < 0 ? normalized : normalized.substring(0, separator);
+        String time = separator < 0 ? "" : normalized.substring(separator);
+        try {
+            LocalDate result = LocalDate.parse(date.replace('/', '-').replace('.', '-') + time, CALENDAR_DATE);
+            return result.getYear() >= 1 && result.getYear() <= 9999 ? result : null;
+        } catch (DateTimeParseException invalid) {
+            return null;
         }
-        errors.add(rowNumber, field, "日期必须是 YYYY-MM-DD", value);
-        return null;
     }
 
     public static Integer parseNonNegativeInteger(

@@ -18,6 +18,11 @@ export function forgetArchiveKey(storage: Storage, key: string) {
   }
 }
 
+export function forgetLocalArchiveKey(key: string) {
+  try { forgetArchiveKey(window.localStorage, key) }
+  catch { storageInaccessible = true }
+}
+
 export function clearArchiveCaseLocalState(storage?: Storage): void {
   try { storage ??= window.localStorage }
   catch {

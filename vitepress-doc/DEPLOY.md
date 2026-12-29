@@ -13,7 +13,7 @@
 
 ## 环境要求
 
-- Node.js `^20.19.0` 或 `>=22.12.0`（VitePress 要求；仓库 `.node-version` 为 `24.15.0`）；
+- 建议使用 `frontend-fantastic-admin/.node-version` 指定的 Node.js，保证前端与文档构建使用同一基准。
 - npm，使用 `package-lock.json`；
 - 仓库根目录必须存在 `VERSION`；
 - 刷新 Git 更新记录时需要可用的 Git 历史。

@@ -104,6 +104,21 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
     return true
   }
 
+  // 文件可能在生成成功与实际传输之间失效。保留网络失败的重下入口，不自动重建任务。
+  function handleUnavailableDownload(error: unknown) {
+    if (dismissDenied(error)) { return true }
+    const status = getRequestErrorStatus(error)
+    if (status === 410 && job.value) {
+      job.value.status = 'EXPIRED'
+      ElMessage.warning('导出文件已过期，请重新导出')
+      return true
+    }
+    if (status !== 404) { return false }
+    dismiss()
+    ElMessage.warning('导出文件已不可用，请重新导出')
+    return true
+  }
+
   function isCurrent(id: string, token: number) {
     return !disposed && token === generation && job.value?.id === id
   }
@@ -138,7 +153,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
             ElMessage.success('病案导出文件已生成，已开始下载')
           }
           catch (error: unknown) {
-            if (!isCurrent(id, token) || dismissDenied(error)) { return }
+            if (!isCurrent(id, token) || handleUnavailableDownload(error)) { return }
             const reason = (error as { message?: string })?.message || '请点击按钮重新下载'
             ElMessage.error(`导出文件已生成，但下载未完成：${reason}`)
           }
@@ -333,7 +348,7 @@ export function useArchiveExportJob(_formatHint?: 'ZIP' | 'PDF') {
         ElMessage.error(error.message)
         return
       }
-      if (dismissDenied(error)) { return }
+      if (handleUnavailableDownload(error)) { return }
       if ((error as { name?: string })?.name === 'AbortError') {
         ElMessage.info('已取消选择下载文件')
         return

@@ -7,19 +7,20 @@ import type { ImageShape } from '../utils/image-geometry'
 import type { ReaderViewportSession, ViewportNavigation } from '../utils/reader-viewport'
 import type { ToolCommand } from './ReaderToolbarTool.vue'
 import type { ArchivePreviewMode } from '@/utils/system-settings'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { useContinuousPageTracking } from '../composables/useContinuousPageTracking'
 import { useImageResourceWindow } from '../composables/useImageResourceWindow'
 import { usePreviewPreload } from '../composables/usePreviewPreload'
 import { useViewerImageShape } from '../composables/useViewerImageShape'
-import { ARCHIVE_EMPTY_COPY } from '../constants'
+import { ARCHIVE_EMPTY_COPY, LARGE_ARCHIVE_THRESHOLD } from '../constants'
 import { classifyImage, isLoadedImage, isLongImage } from '../utils/image-geometry'
 import { focusReadingSurface } from '../utils/reader-focus'
-import { readReaderPreferences } from '../utils/reader-settings'
+import { useReaderBehavior } from '../utils/reader-settings'
 import { createWheelTurnGate } from '../utils/reader-viewport'
 import ArchiveEmptyIllustration from './ArchiveEmptyIllustration.vue'
 import ArchiveFullscreenViewer from './ArchiveFullscreenViewer.vue'
+import ContinuousPageBatch from './ContinuousPageBatch.vue'
 import FloatingViewerToolbar from './FloatingViewerToolbar.vue'
 import LongImageReader from './LongImageReader.vue'
 import PreviewActionBar from './PreviewActionBar.vue'
@@ -51,7 +52,6 @@ const props = withDefaults(defineProps<{
   fitMode: 'height',
   previewScale: 100,
 })
-
 const emit = defineEmits<{
   viewerClose: []
   printPage: [image: GalleryImage]
@@ -61,22 +61,35 @@ const emit = defineEmits<{
   select: [index: number]
   viewport: [value: ViewportNavigation | null]
 }>()
-
+const { autoLong } = useReaderBehavior()
 const displayMode = defineModel<ArchivePreviewMode>('displayMode', { default: 'single' })
 const panelRoot = ref<HTMLElement | null>(null)
 const isImageViewerOpen = ref(false)
+const pageStack = useTemplateRef<HTMLElement>('pageStack')
 const { previewScroller, pageRefs, setPageRef, scheduleVisiblePage } = useContinuousPageTracking(
   props,
+  pageStack,
   () => displayMode.value === 'scroll',
   isImageViewerOpen,
   index => emit('select', index),
 )
 const pageRatios = ref<Record<string, number>>({})
-const shouldMountPage = useImageResourceWindow(previewScroller, () => props.previewList.length >= 100, '.continuous-page', '600px 0px')
-function pageSizeStyle(url: string) {
-  if (props.previewList.length < 100) { return undefined }
-  return { '--reader-page-ratio': String(pageRatios.value[url] || 0.75), '--reader-page-padding': `${100 / (pageRatios.value[url] || 0.75)}%` }
+const windowed = computed(() => props.previewList.length >= LARGE_ARCHIVE_THRESHOLD)
+const shouldMountPage = useImageResourceWindow(previewScroller, () => windowed.value, '.continuous-page', '600px 0px')
+function shouldMountAt(index: number) {
+  return shouldMountPage(pageRefs.value[index])
 }
+
+// 每组独立追踪自己的可见性和尺寸，滚动、切换当前页不会让全部页壳参与更新。
+const pageBatches = computed(() => {
+  const batches: { imageUrl: string, pageIndex: number }[][] = []
+  const size = 32
+  const urls = props.previewList
+  for (let start = 0; start < urls.length; start += size) {
+    batches.push(urls.slice(start, start + size).map((imageUrl, offset) => ({ imageUrl, pageIndex: start + offset })))
+  }
+  return batches
+})
 const failedImageUrls = ref<Set<string>>(new Set())
 const scrollReady = ref(false)
 function syncScrollReady() {
@@ -84,7 +97,7 @@ function syncScrollReady() {
     && isLoadedImage(pageRefs.value[props.index]?.querySelector('img'), props.image?.imageUrl)
 }
 // 连续浏览时，当前页可能在成为阅读目标之前就已加载。
-watch([displayMode, () => props.image, () => props.index, () => shouldMountPage(pageRefs.value[props.index])], syncScrollReady, { flush: 'post' })
+watch([displayMode, () => props.image, () => props.index, () => shouldMountAt(props.index)], syncScrollReady, { flush: 'post' })
 const imageViewerIndex = ref(0)
 const shapes = ref<Record<string, ImageShape>>({})
 const knownShapes = new Set<string>()
@@ -230,25 +243,17 @@ function handleImageViewerSwitch(index: number) {
   handlePreviewSwitch(index)
 }
 
-function imageUnavailable(imageUrl: string | undefined) {
-  return !imageUrl || failedImageUrls.value.has(imageUrl)
-}
-
 function retryImage(imageUrl: string | undefined) {
   if (!imageUrl) { return }
   focusReader()
-  const next = new Set(failedImageUrls.value)
-  next.delete(imageUrl)
-  failedImageUrls.value = next
+  failedImageUrls.value.delete(imageUrl)
 }
 
 function markImageFailed(imageUrl: string | undefined) {
   if (!imageUrl) {
     return
   }
-  const next = new Set(failedImageUrls.value)
-  next.add(imageUrl)
-  failedImageUrls.value = next
+  failedImageUrls.value.add(imageUrl)
   if (imageUrl === props.image?.imageUrl) { scrollReady.value = false }
 }
 
@@ -263,7 +268,7 @@ function onImgLoad(event: Event) {
     const url = target.getAttribute('src')
     if (url) {
       recordShape(url, shape)
-      if (props.previewList.length >= 100 && pageRatios.value[url] !== target.naturalWidth / target.naturalHeight) {
+      if (windowed.value && pageRatios.value[url] !== target.naturalWidth / target.naturalHeight) {
         pageRatios.value[url] = target.naturalWidth / target.naturalHeight
       }
       if (url === props.image?.imageUrl && displayMode.value === 'single') {
@@ -347,7 +352,7 @@ watch(() => props.previewList, (urls) => {
                 inline
                 :direction="direction"
                 :collapsed="collapsed"
-                :auto-long="readReaderPreferences().autoLong"
+                :auto-long="autoLong"
                 :active-index="props.index"
                 :total="props.total"
                 :is-long="!!inlineReader?.special"
@@ -429,39 +434,22 @@ watch(() => props.previewList, (urls) => {
       </ArchiveFullscreenViewer>
 
       <div v-if="displayMode === 'scroll'" ref="previewScroller" class="preview-stage archive-scroll-region" :style="scrollPreviewStyle" @scroll.passive="scheduleVisiblePage">
-        <article
-          v-for="(imageUrl, pageIndex) in props.previewList"
-          :key="imageUrl || pageIndex"
-          :ref="(element: Element | ComponentPublicInstance | null) => setPageRef(pageIndex, element)"
-          class="continuous-page"
-          :class="[`is-fit-${props.fitMode}`, { 'is-resource-windowed': props.previewList.length >= 100 }]"
-          :style="pageSizeStyle(imageUrl)"
-          :data-index="pageIndex"
-        >
-          <div v-if="imageUnavailable(imageUrl)" class="preview-image-placeholder continuous-placeholder" role="group" :aria-label="`第 ${pageIndex + 1} 张影像加载失败`">
-            <svg viewBox="0 0 48 48" aria-hidden="true">
-              <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
-            </svg>
-            <strong>P{{ pageIndex + 1 }} 加载失败</strong>
-            <span>当前图片暂不可用</span>
-            <el-button v-if="imageUrl" size="small" @click="retryImage(imageUrl)">
-              重试当前影像
-            </el-button>
-          </div>
-          <img
-            v-else-if="shouldMountPage(pageRefs[pageIndex])"
-            class="preview-image fit-scroll-image"
-            :class="`fit-${props.fitMode}`"
-            :src="imageUrl"
-            :alt="`第 ${pageIndex + 1} 张影像`"
-            loading="lazy"
-            decoding="async"
-            @load="onImgLoad"
-            @error="markImageFailed(imageUrl)"
-          >
-          <div v-else class="continuous-resource-slot" aria-hidden="true" />
-          <span class="img-loading-tip" aria-hidden="true">P{{ pageIndex + 1 }} 加载中…</span>
-        </article>
+        <div ref="pageStack">
+          <ContinuousPageBatch
+            v-for="pages in pageBatches"
+            :key="pages[0].pageIndex"
+            :pages="pages"
+            :windowed="windowed"
+            :fit-mode="props.fitMode"
+            :ratios="pageRatios"
+            :failed-urls="failedImageUrls"
+            :set-page-ref="setPageRef"
+            :should-mount="shouldMountAt"
+            @loaded="onImgLoad"
+            @failed="markImageFailed"
+            @retry="retryImage"
+          />
+        </div>
       </div>
     </template>
     <div v-else class="archive-preview-empty" :aria-busy="props.loading">
@@ -551,50 +539,13 @@ watch(() => props.previewList, (urls) => {
   background: var(--surface-alt);
 }
 
-/* Keep the loading surface still during rapid page navigation. */
-.preview-image:not(.is-loaded) {
-  background-color: var(--surface-alt);
-}
-
-/* 加载提示与 img 相邻，img 完成加载（is-loaded）后相邻选择器自动失效隐藏 */
-.img-loading-tip {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: none;
-  font-size: 12px;
-  color: var(--text-secondary);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-}
-
-.preview-image:not(.is-loaded) + .img-loading-tip {
-  display: block;
-}
-
-.preview-image {
-  display: block;
-  height: auto;
-  margin: 0 auto;
-  background: var(--el-bg-color);
-}
-
 /* 单页与连续阅读共用纸张外沿，不占用视口或改变原图尺寸。 */
 .preview-panel :deep(.preview-image.is-loaded) {
   outline: 1px solid var(--mrr-border-strong);
   box-shadow: var(--mrr-shadow-sm);
 }
 
-/* 滚动模式：每页图片按容器最大宽度显示（乘以缩放设置），高度随比例自适应——不裁切不变形 */
-.fit-scroll-image.fit-width,
-.fit-scroll-image.fit-height {
-  width: calc(100% * var(--scroll-preview-scale));
-  height: auto;
-}
-
-.preview-image-placeholder {
+.preview-stage :deep(.preview-image-placeholder) {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -612,63 +563,27 @@ watch(() => props.previewList, (urls) => {
   border-radius: var(--mrr-radius-card);
 }
 
-.preview-image-placeholder svg {
+.preview-stage :deep(.preview-image-placeholder svg) {
   width: 52px;
   height: 52px;
   color: var(--text-tertiary);
   opacity: 0.72;
 }
 
-.preview-image-placeholder strong {
+.preview-stage :deep(.preview-image-placeholder strong) {
   font-size: 16px;
   color: var(--text-primary);
 }
 
-.preview-image-placeholder span {
+.preview-stage :deep(.preview-image-placeholder span) {
   max-width: 420px;
   font-size: 13px;
   line-height: 1.6;
 }
 
-.continuous-placeholder {
+.preview-stage :deep(.continuous-placeholder) {
   width: min(100%, 980px);
   min-height: 420px;
-}
-
-/* 图片按容器宽定宽后，页容器统一占满滚动宽度（不再按内容收缩，避免百分比宽度在 max-content 盒里循环解析） */
-.continuous-page {
-  position: relative;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-
-  /* 慢速网络下图片未就绪时给页容器保底高度，避免内容随加载逐页塌陷跳动 */
-  min-height: 200px;
-  padding: 8px;
-  margin-bottom: 16px;
-}
-
-/* Keep unloaded and loaded pages the same width and intrinsic ratio. */
-.continuous-resource-slot,
-.is-resource-windowed .fit-scroll-image {
-  width: calc(100% * var(--scroll-preview-scale));
-  aspect-ratio: var(--reader-page-ratio, 3 / 4);
-  margin-inline: auto;
-}
-
-.continuous-resource-slot {
-  background: var(--surface);
-}
-
-.is-resource-windowed .fit-scroll-image {
-  object-fit: contain;
-}
-
-@supports not (aspect-ratio: 1 / 1) {
-  .continuous-resource-slot {
-    height: 0;
-    padding-top: calc(var(--reader-page-padding, 133.3333%) * var(--scroll-preview-scale));
-  }
 }
 
 /* 全屏影像之上留一层悬浮工具条，样式与层级由 PreviewActionBar 自身维护。 */
@@ -678,7 +593,7 @@ watch(() => props.previewList, (urls) => {
     padding: var(--mrr-space-2);
   }
 
-  .preview-image-placeholder {
+  .preview-stage :deep(.preview-image-placeholder) {
     min-height: 320px;
     padding: 20px;
   }

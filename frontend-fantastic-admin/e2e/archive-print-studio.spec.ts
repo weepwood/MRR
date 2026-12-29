@@ -243,11 +243,37 @@ test('多个命名打印预设独立保存、恢复、更新和删除', async ({
   const open = () => page.getByRole('button', { name: '打印选中页面（1）' }).click()
   await open()
   const dialog = page.getByRole('dialog', { name: '打印预览' })
-  const saveAs = async (name: string) => {
+  const saveAs = async (name: string, withContention = false) => {
     await dialog.getByRole('button', { name: '预设管理' }).click()
     await page.getByText('另存为', { exact: true }).click()
-    await dialog.getByRole('textbox', { name: '预设名称' }).fill(name)
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    const input = dialog.getByRole('textbox', { name: '预设名称' })
+    await input.fill(name)
+    if (withContention) {
+      const key = 'MRR-ADMIN:archive-print-layouts'
+      const peer = await page.context().newPage()
+      try {
+        await peer.route('**/synthetic-preset-owner', route => route.fulfill({ contentType: 'text/html', body: '<title>合成窗口</title>' }))
+        await peer.goto('/synthetic-preset-owner')
+        await peer.evaluate(key => new Promise<void>((resolve) => {
+          void navigator.locks.request(key, () => new Promise<void>(() => resolve()))
+        }), key)
+        const accepted = await input.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          isComposing: true,
+          cancelable: true,
+        })))
+        expect(accepted).toBe(true)
+        await input.press('Enter')
+        await expect(dialog.getByText('其他页面正在保存打印预设，请稍后重试')).toBeVisible()
+        await expect(input).toHaveValue(name)
+        expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull()
+      }
+      finally { await peer.close() }
+      await expect.poll(() => page.evaluate(async key => (await navigator.locks.query()).held?.some(lock => lock.name === key), key)).toBe(false)
+      await input.press('Enter')
+    }
+    else { await dialog.getByRole('button', { name: '保存', exact: true }).click() }
     await expect(dialog.getByRole('status').filter({ hasText: '已保存新预设' })).toBeVisible()
   }
   const apply = async (name: string) => {
@@ -256,11 +282,14 @@ test('多个命名打印预设独立保存、恢复、更新和删除', async ({
     await expect(dialog.getByRole('status').filter({ hasText: '已应用预设' })).toBeVisible()
   }
   const width = dialog.getByRole('spinbutton', { name: '边框宽度' })
-  await saveAs('标准复印')
+  await saveAs('标准复印', true)
   await settingsTab(dialog, '横向')
   await width.fill('1.2')
   await width.press('Enter')
+  // 内网非安全上下文可能缺少 Web Locks，仍应合并保留第一份预设。
+  await page.evaluate(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }) })
   await saveAs('横向归档')
+  await page.evaluate(() => Reflect.deleteProperty(navigator, 'locks'))
   await apply('标准复印')
   await expect(width).toHaveValue('0.2')
   await apply('横向归档')

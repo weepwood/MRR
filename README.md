@@ -42,7 +42,7 @@ MRR 不是 DICOM 诊断工作站，不提供窗宽窗位、医学测量、多帧
 | 扫描记录 | 大表分页、记录查询、病案类型、扫描统计与明细 |
 | 影像档案袋 | 按病案号、上架号或身份证查询，分类浏览、全屏预览、选择、打印、ZIP/PDF 导出 |
 | 异步导出 | 后台生成 ZIP/PDF、进度、取消、重新下载、临时文件过期和 Range 续传 |
-| 多来源图片 | OSS 或非 OSS 优先；Nginx、NAS/HTTP、本地目录降级读取 |
+| 多来源图片 | 逐张解析 OSS、Nginx、本地目录或指定的 NAS、HTTP 节点 |
 | OSS 迁移 | Nginx 原图迁移、等待补齐、失败重置确认、任务分页监控与恢复 |
 | 文件浏览 | 只读 OSS/Nginx 浏览；OSS 支持失败导航重试与过期预览隔离 |
 | 目录路由与设置 | 精确目录/年月节点规则、命中预览、恢复内置规则；敏感运行参数确认与核对 |
@@ -74,17 +74,11 @@ MRR 不是 DICOM 诊断工作站，不提供窗宽窗位、医学测量、多帧
 - 病案号小于 `10000000` 时可以单独查询；
 - 病案号大于或等于 `10000000` 时必须同时提供上架号；
 - 非空且唯一的上架号可以单独查询；
-- 身份证首次查询可使用 `/archive?id=<身份证号>`，成功后 URL 替换为不透明令牌。
+- 身份证号只在档案袋查询表单中输入。新调用通过 POST 请求体提交，禁止拼入链接。查询成功后用绑定当前登录会话的短期令牌恢复关联住院，详见[查询接口](vitepress-doc/internal/api.md#身份证查询)。
 
 ### 图片降级顺序
 
-具体顺序取决于系统设置和 `archive.image-source.prefer-oss`：
-
-1. 优先来源（OSS 或非 OSS）；
-2. 非 OSS 图片优先通过配置的 Nginx 节点读取；
-3. 再尝试 NAS/HTTP 节点；
-4. 后端可直接访问文件时，最后回退本地目录；
-5. 单个病案允许同时存在已迁移和未迁移图片。
+同一病案可混合多种来源。影像网关、服务端 ZIP 和服务端 PDF 逐张选择可用来源。允许自动选择的记录可依次尝试符合条件的 OSS、Nginx 和本地文件。显式绑定 NAS 或 HTTP 时只使用指定节点。详见[来源选择与导出](vitepress-doc/internal/backend.md#图片存储边界)。
 
 ### 记录类权限
 
@@ -103,7 +97,7 @@ MRR 不是 DICOM 诊断工作站，不提供窗宽窗位、医学测量、多帧
 | 入口 | 路由或设置 | 访问要求 |
 | --- | --- | --- |
 | 管理端 | `/` | 登录及相应业务权限 |
-| 影像档案袋 | `/archive` 或 `/archive/embed` | `record:read` |
+| 影像档案袋 | `/archive` 或 `/archive/embed` | `record:read`。按身份证查关联住院还需 `search:read` 和有效登录会话 |
 | 外部影像调阅 | `/archive/external?ticket=...` | 有效的一次性 Ticket |
 | Nginx 文件浏览 | `/nginx-browser` | `record:read` |
 | OSS 文件浏览 | `/oss-browser` | `record:manage` |
@@ -240,11 +234,12 @@ pnpm dev
 
 ### 文档
 
+从仓库根目录安装文档依赖。需要同时预览两个站点时，在两个终端分别进入 `vitepress-doc`，一个执行 `npm run docs:dev:user`，另一个执行 `npm run docs:dev:internal`。启动和构建都会刷新已跟踪的 Git 更新记录，详见[生成规则](vitepress-doc/README.md#更新日志)。
+
 ```bash
 cd vitepress-doc
 npm ci
-npm run docs:dev:user
-npm run docs:dev:internal
+npm test
 npm run docs:build
 ```
 
@@ -311,37 +306,33 @@ MRR/
 
 ## 本地快速检查与 CI 验证
 
-本地开发默认运行快速静态检查和必要的手工冒烟，不需要每次启动或提交前执行全量测试。PR 上的 GitHub Actions 会按改动范围运行单测、PostgreSQL 集成测试和关键流程 E2E；完整覆盖率与发布/恢复验收在发布流程执行。只有在本地调试特定问题时，才手动运行对应测试。
-
-快速检查示例：
+日常检查按改动范围执行。PR 按累计变更选择测试，完整发布候选另有覆盖率、制品和恢复检查。先在仓库根目录核对代码边界、文档与版本。
 
 ```bash
-python scripts/release_baseline.py validate
-
-cd backend-repo
-./mvnw -B -ntp -DskipTests compile
-
-cd ../frontend-fantastic-admin
-pnpm lint:tsc
+python3 -m scripts.check_repository
+python3 scripts/check_main_branch_references.py
+python3 scripts/release_baseline.py validate
+python3 -m unittest discover -s scripts/tests -p 'test_*.py'
 ```
 
-Windows 后端命令使用 `mvnw.cmd`。以下为按需手动运行的完整验证命令，不是每次本地开发的必跑步骤：
+**后端集成测试会清表。** macOS 和 Linux 可使用[原生 PostgreSQL 16 隔离验证](docs/engineering/local-postgresql-verification.md)。第一条只检查工具，第二条创建独立的临时实例并执行后端验证。其他环境见[后端工程指南](backend-repo/ENGINEERING_GUIDE.md)，不得指向业务库或共享开发库。
 
 ```bash
-python -m unittest discover -s scripts/tests -p 'test_*.py' -v
-python scripts/release_baseline.py validate
+python3 scripts/local_backend_verify.py --check --scope all
+python3 scripts/local_backend_verify.py --scope all
+```
 
-cd backend-repo
-.\mvnw.cmd -B -ntp verify
+前端与文档依赖安装后，可从仓库根目录依次运行以下检查。浏览器示例仅使用 Chromium，双站构建会刷新 Git 更新记录，离线选项见[文档构建说明](vitepress-doc/README.md#更新日志)。
 
-cd ../frontend-fantastic-admin
+```bash
+cd frontend-fantastic-admin
 pnpm lint:tsc
 pnpm test:run
 pnpm build
-pnpm test:e2e
+pnpm exec playwright test --project=chromium
 
 cd ../vitepress-doc
-npm run docs:changelog:test
+npm test
 npm run docs:build
 ```
 

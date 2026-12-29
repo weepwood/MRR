@@ -381,6 +381,14 @@ public class TabularImportFileReader {
     }
 
     public record SourceRow(int rowNumber, List<String> values) {
+        /** 空字段须显式保留分隔符。缺少分隔符时无法推断是行尾留空还是中间列错位。 */
+        public String columnCountError(int expected) {
+            if (values.size() == expected) {
+                return null;
+            }
+            return "CSV 行与表头列数不一致，表头 " + expected + " 列，实际 " + values.size()
+                    + " 列。空字段请保留分隔符";
+        }
     }
 
     private record DecodedText(String text, String encoding) {

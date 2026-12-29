@@ -59,8 +59,8 @@ Spring Boot 常见优先级从高到低为：
 
 界面外观与「其他」菜单的外部链接保存在系统设置键 `adminAppSettings`（JSON）中，使同一科室各终端保持一致。
 
-- 写入：`PUT /api/v1/settings`，需 `system:manage` 权限；
-- 读取：`GET /api/v1/settings/ui`，**仅需登录会话**，因为外观需要被全体用户同步；
+- `PUT /api/v1/settings` 需要 `system:manage`。外观与链接共用一个 JSON 字符串，保存时按[条件写入约定](./api.md#系统设置的条件写入)提交原始字符串。不同管理员对该键的改动需要重新核对。
+- `GET /api/v1/settings/ui` 仅需登录会话。前端仅为具备管理权限的用户拉取该值。
 - 数据仅包含外观与导航白名单字段，**不包含** `menu.subMenuCollapse` 等本机状态，也不包含任何安全参数；
 - 前端仍在本机 localStorage 保留副本：服务端不可用时界面配置不回退为默认值；
 - 缺少 `system:manage` 权限的账号不参与全站同步（既不推送也不拉取），配置仅在本机生效，界面会明确标注生效范围，其本机调整也不会在下次登录时被服务端值静默覆盖。

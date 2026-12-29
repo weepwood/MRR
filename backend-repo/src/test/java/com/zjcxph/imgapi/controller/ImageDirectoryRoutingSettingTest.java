@@ -67,9 +67,7 @@ class ImageDirectoryRoutingSettingTest {
         var authorization = new AuthorizationInterceptor();
         for (String action : List.of("setSetting", "deleteSetting")) {
             String method = action.equals("setSetting") ? "PUT" : "DELETE";
-            var javaMethod = action.equals("setSetting")
-                    ? SystemSettingController.class.getMethod(action, String.class, Map.class)
-                    : SystemSettingController.class.getMethod(action, String.class);
+            var javaMethod = SystemSettingController.class.getMethod(action, String.class, Map.class);
             var handler = new HandlerMethod(controller, javaMethod);
             var request = new MockHttpServletRequest(method, "/api/v1/settings/" + ImageDirectoryRoutingRules.KEY);
             var response = new MockHttpServletResponse();

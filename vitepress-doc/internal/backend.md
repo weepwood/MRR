@@ -14,7 +14,7 @@
 - Caffeine Cache
 - Maven Wrapper 3.10.2（无需全局 Maven）
 
-Maven 坐标仍保留历史名称 `com.zjcxph:imgapi`；后端版本由 `${revision}` 注入，与根目录 `VERSION` 保持一致（当前为 `1.2.5`）。坐标和日志文件名不能作为产品边界的唯一依据。
+Maven 坐标保留历史名称 `com.zjcxph:imgapi`。后端版本由 `${revision}` 注入，默认值与根目录 `VERSION` 保持一致。用 `python3 scripts/release_baseline.py validate` 检查版本和基线。
 
 ## 分层约定
 
@@ -115,20 +115,18 @@ Actuator 与业务接口分离，默认只暴露 `health`、`info` 和 `promethe
 
 ## 图片存储边界
 
-图片访问通过 `ImageStorage` 抽象和本地实现统一处理：
+受控网关和 `ArchiveExportServiceImpl` 通过 `ImageStorage` 取图。默认实现 `ResolvedImageStorage` 调用 `ArchiveImageSourceResolver`，按每张影像的来源类型、对象键及节点配置筛选候选。服务端 ZIP 和服务端 PDF 均逐张打开文件。
 
-- 文件存在性与可读性检查。
-- 根目录边界检查。
-- 拒绝路径穿越、NUL、分隔符和 Windows 非法字符。
-- 区分非法路径、文件不存在和存储读取故障。
-- Controller 和导出服务不直接拼接 Windows 路径。
+| 影像来源类型 | 可尝试的来源，按打开顺序排列 |
+| --- | --- |
+| 空或 `AUTO` | 启用了 `archive.image-source.prefer-oss` 且有可用对象键时先试 OSS。再尝试可解析的 Nginx 节点、本地目录 |
+| `OSS` | 有对象键时先试 OSS。再尝试可解析的 Nginx 节点、本地目录 |
+| `LOCAL` | 可解析的 Nginx 节点、本地目录 |
+| `NAS` 或 `HTTP` | 仅匹配相应类型的指定节点。节点未配置或不可用时，不跨节点查找同名文件 |
 
-系统设置 `imageSource` 支持：
+只有打开失败、仍有预算且未取消时，才可能尝试下一来源。流打开后若中途出错或与已知长度不符，导出应报告失败。不能把探测成功或浏览器预览成功当作完整读取证明。迁移任务的来源规则另行核对。
 
-- `local`：默认，本地或 NAS 图片。
-- `oss`：存在 `oss_url` 时生成签名地址，失败时回退本地。
-
-服务端 ZIP 当前仍从本地存储流式读取；不要把大批量 ZIP 无限制回源 OSS。
+本地实现检查根目录、文件名、路径边界、存在性和可读性。Controller 和导出服务不直接拼接磁盘路径。排查步骤见[运行手册](./runbook.md#图片无法访问)。
 
 ## 大表查询
 
@@ -154,13 +152,7 @@ LIMIT :sizePlusOne;
 
 ## 身份证查询与 URL 令牌
 
-1. 前端通过 POST 提交明文身份证号。
-2. 后端查询患者关联病案。
-3. 返回脱敏值和 URL 安全令牌。
-4. 前端使用 `router.replace` 替换地址中的明文。
-5. 刷新或前进后退时通过令牌恢复。
-
-令牌使用 AES-GCM 与随机 IV，并验证篡改。响应和日志中不得返回完整身份证号。
+档案袋通过 `SearchController` 的 `archive-cases` 接口查询关联住院。表单提交使用 POST，成功后只将令牌交给路由。页面恢复使用 GET。两者都要求有效登录会话。协议及失效处理见[身份证查询](./api.md#身份证查询)。响应和日志中不得返回完整身份证号。
 
 ## 文档访问会话
 

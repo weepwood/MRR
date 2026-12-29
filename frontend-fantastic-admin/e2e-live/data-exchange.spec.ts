@@ -1,25 +1,13 @@
-import type { Page } from '@playwright/test'
 import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import JSZip from 'jszip'
+import { login } from './login'
 
 const card = '000000000000073'
 const csv = `bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei\r\nE2E-SYNTHETIC-0001,Synthetic Patient,${card},,,Synthetic Unit,,\r\n`
 const apiPrefix = process.env.MRR_LIVE_API_PREFIX ?? '/proxy'
-
-async function login(page: Page, account: string) {
-  await page.goto('/login')
-  await page.locator('#login-account').fill(account)
-  await page.locator('#login-password').fill(process.env.MRR_LIVE_PASSWORD!)
-  const response = page.waitForResponse(r => r.url().endsWith('/api/v1/auth/login') && r.request().method() === 'POST')
-  await page.locator('button[type=submit]').click()
-  const body = await (await response).json()
-  expect(body.code).toBe(200)
-  await expect(page).not.toHaveURL(/\/login/)
-  return body.data.token as string
-}
 
 test.describe.configure({ mode: 'serial' })
 

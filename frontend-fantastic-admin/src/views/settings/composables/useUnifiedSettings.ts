@@ -4,24 +4,26 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { saveSystemSettings } from '@/api/modules/settings'
 import { actionDialog } from '@/ui/components/ActionDialog'
-import { getRawRequestErrorMessage } from '@/utils/request-error-message'
+import { printTemplateLayout } from '@/utils/archive-print-template'
+import { getRawRequestErrorMessage, getRequestErrorStatus } from '@/utils/request-error-message'
+import { hasPermission } from '@/utils/session'
 import {
   createDefaultSystemSettings,
   loadEffectiveSystemSettings,
   parseSystemSettings,
   serializeSystemSettings,
-  writeLocalSystemSettings,
 } from '@/utils/system-settings'
-import { describeSettingChanges } from '../settings-changes'
+import { describeSettingChanges, expectedValues, formatSettingValue, sectionKeys } from '../settings-changes'
 import { settingsValidationError } from '../settings-validation'
 
-export type SettingsSection = 'system' | 'login-support' | 'documentation' | 'archive' | 'ocr' | 'security' | 'runtime' | 'developer' | 'department' | 'external-links' | 'appearance'
+export type SettingsSection = 'system' | 'login-support' | 'documentation' | 'archive' | 'print' | 'ocr' | 'security' | 'runtime' | 'developer' | 'department' | 'external-links' | 'appearance'
 
 export const settingsNavItems = [
   { key: 'system', title: '系统信息', description: '名称、机构与系统简介', icon: 'i-lucide:info' },
   { key: 'login-support', title: '登录与支持', description: '登录展示与管理员联系', icon: 'i-lucide:headset' },
   { key: 'documentation', title: '帮助与文档', description: '用户、开发与运维文档链接', icon: 'i-lucide:book-open' },
   { key: 'archive', title: '档案浏览', description: '图片来源与加载策略', icon: 'i-lucide:image' },
+  { key: 'print', title: '打印与导出', description: 'A4 模板与导出限制', icon: 'i-lucide:printer' },
   { key: 'ocr', title: 'OCR 与智能分类', description: '引擎、词库与分类安全阈值', icon: 'i-lucide:scan' },
   { key: 'security', title: '访问安全', description: '水印、身份证与 IP 限制', icon: 'i-lucide:shield-check' },
   { key: 'runtime', title: '运行参数', description: '限流阈值、会话与日志留存', icon: 'i-lucide:layout-dashboard' },
@@ -35,6 +37,7 @@ export function useUnifiedSettings() {
   const route = useRoute()
   const router = useRouter()
   const activeSection = ref<SettingsSection>('system')
+  const canManage = computed(() => hasPermission('system:manage'))
   const loading = ref(false)
   const saving = ref(false)
   const confirmingOtherAction = ref(false)
@@ -43,11 +46,15 @@ export function useUnifiedSettings() {
   onScopeDispose(() => { disposed = true })
   /**
    * 是否已从服务器读到可保存的基线。读取成功前表单里只有默认值（或上一次成功读取的值），
-   * 既不算修改，也不能保存：保存会提交全部字段，回退值会整批覆盖服务器设置。
+   * 既不算修改，也不能作为条件写入的原值。
    */
   const loaded = ref(false)
   const loadError = ref('')
   const savedSnapshot = ref<Record<string, string>>({})
+  const originals = ref<Record<string, string>>({})
+  const needsCheck = ref(false)
+  const conflicts = ref<{ key: string, label: string, before: string, server: string, mine: string }[]>([])
+  const saveBlocked = computed(() => !canManage.value || needsCheck.value || conflicts.value.length > 0)
   const settings = ref<EffectiveSystemSettings>(createDefaultSystemSettings())
 
   const activeMeta = computed(() => settingsNavItems.find(item => item.key === activeSection.value)!)
@@ -56,6 +63,7 @@ export function useUnifiedSettings() {
     'login-support',
     'documentation',
     'archive',
+    'print',
     'security',
     'developer',
   ].includes(activeSection.value))
@@ -68,6 +76,9 @@ export function useUnifiedSettings() {
     currentSnapshot.value,
     savedSnapshot.value,
   ))
+  const groupKeys = computed(() => sectionKeys(activeSection.value))
+  const groupDirty = computed(() => changedItems.value.some(item => item.section === activeSection.value))
+  const storedCount = computed(() => groupKeys.value.filter(key => originals.value[key] !== undefined).length)
   const developerModeChanged = computed(() => changedKeys.value.some(key => [
     'developerModeEnabled',
     'developerModeAllowedSources',
@@ -78,13 +89,14 @@ export function useUnifiedSettings() {
     return settingsNavItems.some(item => item.key === value)
   }
 
-  /**
-   * 记录已保存状态。
-   * 保存成功后必须用「实际提交的快照」而不是实时表单值：请求在途时用户仍可继续
-   * 输入，用实时值会让这些未提交的改动被标记为已保存，静默丢失。
-   */
-  function markAsSaved(snapshot: Record<string, string> = currentSnapshot.value) {
-    savedSnapshot.value = { ...snapshot }
+  function acceptServer(settingsFromServer: EffectiveSystemSettings, raw: Record<string, string>) {
+    originals.value = { ...raw }
+    savedSnapshot.value = serializeSystemSettings(settingsFromServer)
+    settings.value = { ...settingsFromServer }
+    needsCheck.value = false
+    conflicts.value = []
+    loadError.value = ''
+    loaded.value = true
   }
 
   /**
@@ -95,6 +107,7 @@ export function useUnifiedSettings() {
   function discardUnsavedChanges() {
     if (disposed || saving.value || loading.value || confirmingOtherAction.value) { return }
     settings.value = parseSystemSettings({ ...savedSnapshot.value })
+    conflicts.value = []
   }
 
   async function loadSettings(showMessage = false): Promise<boolean> {
@@ -109,10 +122,7 @@ export function useUnifiedSettings() {
         return false
       }
       // 服务器可达但还没有任何设置（全新部署）时以默认值为基线，不采用可能来自其他会话的本地缓存。
-      settings.value = result.source === 'server' ? result.settings : createDefaultSystemSettings()
-      markAsSaved()
-      loaded.value = true
-      loadError.value = ''
+      acceptServer(result.source === 'server' ? result.settings : createDefaultSystemSettings(), result.originals ?? {})
       if (showMessage) { ElMessage.success('设置已重新加载') }
       return true
     }
@@ -136,17 +146,28 @@ export function useUnifiedSettings() {
     }
   }
 
+  function printChangeSummary() {
+    if (!changedItems.value.some(item => item.section === 'print')) { return '' }
+    // 未改动的另一套参数可以被独立保存，不能把旧页面上的值当作本次发布内容。
+    const prefix = settings.value.archivePrintTemplate === 'double' ? 'archivePrintDouble' : 'archivePrintSingle'
+    if (!changedKeys.value.some(key => key === 'archivePrintTemplate' || key.startsWith(prefix))) {
+      return '本次打印设置仅调整备用打印模板，不切换全院默认模板。'
+    }
+    const layout = printTemplateLayout(settings.value)
+    return `跟随全院的新预览将使用 A4 ${layout.perPage === 1 ? '单图' : '双图'}，${layout.orientation === 'portrait' ? '纵向' : '横向'}，四边 ${layout.margins.top} mm，${layout.autoRotate ? '自动旋转' : '不旋转'}，${layout.pageNumbers ? '显示页码' : '无页码'}。已打开的预览保持不变。`
+  }
+
   /** 保存前列出本次修改，确认后才写入系统数据库。 */
   async function confirmSaveChanges(): Promise<boolean> {
     try {
       await actionDialog.confirm(
-        '以下改动将写入系统数据库，保存后立即对全站生效。',
+        `将保存下列分区的全部修改。其他终端下次读取时应用全院设置，个人阅读偏好继续保留。${printChangeSummary()}`,
         '确认保存设置',
         {
           confirmButtonText: '确认保存',
           cancelButtonText: '返回修改',
           details: changedItems.value,
-          detailsCaption: `共 ${changedItems.value.length} 项修改`,
+          detailsCaption: `共 ${changedItems.value.length} 项修改 · ${settingsNavItems.filter(section => changedItems.value.some(item => item.section === section.key)).map(section => section.title).join('、')}`,
         },
       )
       return true
@@ -156,12 +177,72 @@ export function useUnifiedSettings() {
     }
   }
 
+  // 回读真实快照，保留本地未提交的编辑，不将旧页面里的其他字段广播给全站。
+  async function reconcile(submitted?: Record<string, string>, patch?: Record<string, string>): Promise<boolean> {
+    const result = await loadEffectiveSystemSettings(true).catch(() => undefined)
+    if (disposed) { return false }
+    if (!result?.serverReachable) {
+      needsCheck.value = true
+      ElMessage.warning('暂时无法核对保存结果，已保留草稿。请重新核对后再操作。')
+      return false
+    }
+    const raw = result.originals ?? {}
+    const latest = result.source === 'server' ? result.settings : createDefaultSystemSettings()
+    const server = serializeSystemSettings(latest)
+    const saved = patch && Object.entries(patch).every(([key, value]) => raw[key] === value)
+    const previous = savedSnapshot.value
+    const draft = settings.value
+    const live = currentSnapshot.value
+    const retained = Object.keys(live).filter(key => live[key] !== previous[key] || (submitted && live[key] !== submitted[key]))
+    acceptServer(latest, raw)
+    for (const key of retained) {
+      if (saved && submitted && live[key] === submitted[key]) { continue }
+      Object.assign(settings.value, { [key]: draft[key as keyof EffectiveSystemSettings] })
+    }
+    if (saved) {
+      window.dispatchEvent(new CustomEvent('mrr:login-page-settings-updated', {
+        detail: { ...latest, systemAdminContactVisible: latest.systemAdminContactEnabled && latest.systemAdminPublicVisible },
+      }))
+      return true
+    }
+    conflicts.value = describeSettingChanges(retained, server, previous)
+      .filter(item => live[item.key] !== server[item.key])
+      .map(item => ({
+        key: item.key,
+        label: item.label,
+        before: item.before,
+        server: item.after,
+        mine: formatSettingValue(item.key, live[item.key]),
+      }))
+    if (conflicts.value.length) { ElMessage.warning('其他管理员已修改相同设置，请核对差异') }
+    else if (isDirty.value) { ElMessage.warning('已刷新服务器配置，保留了未保存的修改，请重新确认') }
+    else { ElMessage.success('已核对，当前内容与服务器一致') }
+    return false
+  }
+
+  async function checkLatest() {
+    if (disposed || actionPending.value || loading.value) { return }
+    loading.value = true
+    try { await reconcile() }
+    finally { loading.value = false }
+  }
+
+  function resolveConflict(key: string, useServer: boolean) {
+    if (actionPending.value || loading.value || !conflicts.value.some(item => item.key === key)) { return }
+    if (useServer) {
+      const latest = parseSystemSettings(savedSnapshot.value)
+      Object.assign(settings.value, { [key]: latest[key as keyof EffectiveSystemSettings] })
+    }
+    conflicts.value = conflicts.value.filter(item => item.key !== key)
+  }
+
   async function handleSave(options: { confirmChanges?: boolean } = {}): Promise<boolean> {
     if (disposed || saving.value || loading.value || confirmingOtherAction.value) { return false }
     if (!loaded.value) {
       ElMessage.warning('系统设置尚未从服务器读取成功，请重新加载后再保存')
       return false
     }
+    if (saveBlocked.value || !isDirty.value) { return false }
     const validationError = settingsValidationError(settings.value)
     if (validationError) {
       ElMessage.warning(validationError)
@@ -169,9 +250,11 @@ export function useUnifiedSettings() {
     }
 
     // Reserve the operation and its exact payload before either confirmation.
-    const payload = { ...currentSnapshot.value }
+    const snapshot = { ...currentSnapshot.value }
+    const payload = Object.fromEntries(changedKeys.value.map(key => [key, snapshot[key]]))
+    const expected = expectedValues(changedKeys.value, originals.value, snapshot)
     const developerChangeRequested = developerModeChanged.value
-    const unchanged = () => Object.keys(payload).every(key => currentSnapshot.value[key] === payload[key])
+    const unchanged = () => Object.keys(snapshot).every(key => currentSnapshot.value[key] === snapshot[key])
     saving.value = true
     try {
       if (options.confirmChanges !== false && isDirty.value && !await confirmSaveChanges()) { return false }
@@ -185,26 +268,26 @@ export function useUnifiedSettings() {
         return false
       }
 
-      await saveSystemSettings(payload)
-      if (disposed) { return false }
-      const savedSettings = parseSystemSettings({ ...payload })
-      writeLocalSystemSettings(savedSettings)
-      window.dispatchEvent(new CustomEvent('mrr:login-page-settings-updated', {
-        detail: {
-          ...savedSettings,
-          systemAdminContactVisible: savedSettings.systemAdminContactEnabled && savedSettings.systemAdminPublicVisible,
-        },
-      }))
-      markAsSaved(payload)
+      await saveSystemSettings(payload, expected)
+      if (disposed || !await reconcile(snapshot, payload)) { return false }
       ElMessage.success(developerChangeRequested
-        ? `开发者模式配置已保存，当前状态：${payload.developerModeEnabled === 'true' ? '启用' : '关闭'}`
+        ? `开发者模式配置已保存，当前状态：${snapshot.developerModeEnabled === 'true' ? '启用' : '关闭'}`
         : '系统设置已保存')
       return true
     }
     catch (error) {
       if (disposed) { return false }
-      if (developerChangeRequested && unchanged()) { settings.value.developerModeEnabled = savedDeveloperModeEnabled.value }
-      ElMessage.error(getRawRequestErrorMessage(error, '服务端保存失败，设置未生效'))
+      const status = getRequestErrorStatus(error) ?? Number((error as { code?: unknown })?.code)
+      if (status === 409) {
+        await reconcile(snapshot)
+      }
+      else if (status >= 400 && status < 500 && status !== 408) {
+        ElMessage.error(getRawRequestErrorMessage(error, '设置未保存，请核对后重试'))
+      }
+      else {
+        needsCheck.value = true
+        ElMessage.warning('保存结果待核实，已保留草稿。请先核对最新值。')
+      }
       return false
     }
     finally {
@@ -212,21 +295,34 @@ export function useUnifiedSettings() {
     }
   }
 
-  async function handleReset() {
-    if (disposed || !loaded.value || saving.value || loading.value || confirmingOtherAction.value) { return }
+  async function handleReset(mode: 'group' | 'all' | 'discard' = 'group') {
+    if (disposed || !loaded.value || actionPending.value || loading.value || saveBlocked.value || !isServerSettingSection.value) { return }
+    const section = activeSection.value
+    const all = mode === 'all'
+    const discard = mode === 'discard'
+    const target = all ? '全部普通分区' : `「${activeMeta.value.title}」`
+    const source = discard ? parseSystemSettings(savedSnapshot.value) : createDefaultSystemSettings()
+    const keys = all ? Object.keys(source) as (keyof EffectiveSystemSettings)[] : groupKeys.value
+    const details = describeSettingChanges(keys, serializeSystemSettings(source), currentSnapshot.value)
+    if (!details.length) { ElMessage.info(all ? '各分区均为默认值' : '本组已是默认值'); return }
+    const summary = all
+      ? '将重置系统信息、登录与支持、帮助与文档、档案浏览、打印与导出、访问安全和开发者模式。目录路由等独立面板保持不变。'
+      : `仅修改${target}草稿，其他分区和独立设置保持不变。`
     confirmingOtherAction.value = true
     try {
-      await actionDialog.confirm('恢复默认会覆盖当前页面中的设置修改，恢复后仍需点击“保存”才会生效。确定继续吗？', '恢复默认设置', {
+      await actionDialog.confirm(discard ? `放弃${target}未保存的修改，回到上次读取的值？` : `${summary}保存后才生效。`, discard ? '放弃本组修改' : `恢复${target}默认值`, {
         type: 'warning',
-        confirmButtonText: '确认恢复',
+        confirmButtonText: discard ? '确认放弃' : '确认恢复',
         cancelButtonText: '取消',
+        details,
+        detailsCaption: `影响 ${details.length} 项`,
       })
-      if (disposed) { return }
-      settings.value = createDefaultSystemSettings()
-      ElMessage.info('已恢复默认值，保存后生效')
+      if (disposed || activeSection.value !== section) { return }
+      Object.assign(settings.value, Object.fromEntries(keys.map(key => [key, source[key]])))
+      ElMessage.info(discard ? '已放弃本组修改' : '已恢复默认值，保存后生效')
     }
     catch {
-      // Cancellation leaves the draft unchanged.
+      // 取消时保留全部草稿。
     }
     finally {
       confirmingOtherAction.value = false
@@ -280,9 +376,19 @@ export function useUnifiedSettings() {
     settings,
     changedKeys,
     changedItems,
+    groupDirty,
+    storedCount,
+    groupKeys,
+    canManage,
+    saveBlocked,
+    conflicts,
+    needsCheck,
+    checkLatest,
+    resolveConflict,
     isDirty,
     isServerSettingSection,
     selectSection,
+    printChangeSummary,
     handleSave,
     handleReload,
     handleReset,

@@ -1,4 +1,5 @@
 import type { PrintSettings } from './print-document'
+import { preferenceKey } from './preference-key'
 import { createPrintPlan, defaultPrintSettings } from './print-document'
 import { defaultEnhancement } from './print-enhancement'
 
@@ -36,9 +37,9 @@ function normalizeLayout(input: unknown): Layout {
 }
 
 export function readPrintPresets(storage: Storage): PrintPreset[] {
-  const saved = storage.getItem(PRINT_PRESETS_KEY)
+  const saved = storage.getItem(preferenceKey(PRINT_PRESETS_KEY, storage))
   if (saved === null) {
-    const legacy = storage.getItem(LEGACY_PRINT_PRESET_KEY)
+    const legacy = storage.getItem(preferenceKey(LEGACY_PRINT_PRESET_KEY, storage))
     if (!legacy) { return [] }
     return [{ name: '原有打印预设', layout: normalizeLayout(JSON.parse(legacy)) }]
   }
@@ -63,6 +64,9 @@ export function writePrintPresets(storage: Storage, presets: PrintPreset[]) {
     names.add(name)
     return { name, layout: normalizeLayout(item.layout) }
   })
-  storage.setItem(PRINT_PRESETS_KEY, JSON.stringify(safe))
+  const key = preferenceKey(PRINT_PRESETS_KEY, storage)
+  const serialized = JSON.stringify(safe)
+  storage.setItem(key, serialized)
+  if (storage.getItem(key) !== serialized) { throw new Error('预设写入结果不一致，请重新核对本机预设') }
   return safe
 }

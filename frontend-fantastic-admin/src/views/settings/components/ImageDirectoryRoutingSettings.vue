@@ -9,6 +9,7 @@ const rules = ref<DirectoryRule[]>([])
 const defaults = ref<DirectoryRule[]>([])
 const baseline = ref('[]')
 const overridden = ref(false)
+let original: string | null = null
 const loaded = ref(false)
 const loading = ref(false)
 const busy = ref(false)
@@ -38,6 +39,7 @@ async function load() {
     const item = response.data?.items.find(item => item.key === DIRECTORY_ROUTING_KEY)
     if (!item) { throw new Error('missing schema') }
     const builtIn = parseDirectoryRules(item.defaultValue)
+    original = item.overrideValue ?? null
     defaults.value = builtIn
     overridden.value = Boolean(item.overrideValue?.trim()) || (item.valid === false && item.overrideValue != null)
     loaded.value = true
@@ -86,11 +88,12 @@ async function save(restore = false) {
       ? '清除服务器上的规则覆盖，恢复原有内置日期分流；本页未保存编辑也会被丢弃。'
       : `本次保存 ${rules.value.length} 条规则${rules.value.length ? '' : '，所有有目录记录将使用通用节点'}。`
     if (!await confirm(`${message}保存后影响后续影像读取；正在运行的导出或迁移不会冻结旧规则，请先暂停相关任务。`, restore ? '恢复内置目录规则' : '确认保存目录规则')) { return }
-    if (restore) { await deleteSetting(DIRECTORY_ROUTING_KEY) }
-    else { await setSetting(DIRECTORY_ROUTING_KEY, snapshot) }
+    if (restore) { await deleteSetting(DIRECTORY_ROUTING_KEY, original) }
+    else { await setSetting(DIRECTORY_ROUTING_KEY, snapshot, original) }
     if (!isCurrent(attempt)) { return }
     rules.value = restore ? defaults.value.map(rule => ({ ...rule })) : parseDirectoryRules(snapshot)
     baseline.value = JSON.stringify(rules.value)
+    original = restore ? null : snapshot
     overridden.value = !restore
     needsReload.value = false
     feedbackType.value = 'success'
@@ -106,6 +109,8 @@ async function save(restore = false) {
   }
   finally { if (alive) { busy.value = false } }
 }
+
+defineExpose({ isDirty, busy, save })
 
 onMounted(load)
 onActivated(() => { active.value = true })

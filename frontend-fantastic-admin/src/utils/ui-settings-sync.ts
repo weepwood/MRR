@@ -22,13 +22,17 @@ const RETRY_INTERVAL_MS = 5000
 export function installUiSettingsSync(router: Router, pinia: Pinia): Promise<void> {
   const settingsStore = useSettingsStore(pinia)
   let synced = false
+  let sessionToken = ''
   let lastAttemptAt = 0
 
   async function attemptSync() {
-    if (synced) {
-      return
+    const token = readAuthStorage().token
+    if (sessionToken !== token) {
+      sessionToken = token
+      synced = false
+      lastAttemptAt = 0
     }
-    if (!readAuthStorage().token) {
+    if (!token || synced) {
       return
     }
     const now = Date.now()
@@ -36,7 +40,8 @@ export function installUiSettingsSync(router: Router, pinia: Pinia): Promise<voi
       return
     }
     lastAttemptAt = now
-    synced = await settingsStore.loadUiSettings()
+    const success = await settingsStore.loadUiSettings()
+    if (token === sessionToken) { synced = success }
   }
 
   router.afterEach(() => {

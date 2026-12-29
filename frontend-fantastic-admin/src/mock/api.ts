@@ -4,6 +4,7 @@ import JSZip from 'jszip'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { MEDICAL_RECORD_TYPES } from '@/constants/medical-record-types'
 import { createCsvText } from '@/utils/file-download'
+import { hasKey } from '@/utils/object'
 import { demoClock } from '../mock-support/clock'
 import { mockOperationInsights } from '../mock-support/operation-insights'
 import { demoRecords, matchesLegacyScan, matchesPatient } from '../mock-support/records'
@@ -11,6 +12,7 @@ import { demoError, demoOk } from '../mock-support/response'
 import { registeredRuntimeSetting, runtimeSchema, validateRuntimeSetting } from '../mock-support/runtime-settings'
 import { calendarDay, demoStatisticsRows, filterDemoStatistics } from '../mock-support/statistics'
 import { createAdditionalMockUsers, createBaseMockUsers, filterMockUsers, orderMockUsers } from '../mock-support/users'
+import { defaultPrintTemplates, includePrintOriginals } from '../utils/archive-print-template'
 
 type QueryValue = string | string[] | undefined
 
@@ -57,6 +59,25 @@ let settings: Record<string, string> = {
   'audit.retentionDays': '180',
   'oss.enabled': 'true',
   'oss.bucket': 'mrr-mock',
+}
+
+const archiveKeys = new Set([
+  ...Object.keys(defaultPrintTemplates),
+  'archiveLayoutMode',
+  'archiveFullscreenAutoLong',
+  'archiveToolbarAutoHide',
+  'archiveDefaultView',
+  'archivePreviewMode',
+  'archiveThumbnailSize',
+  'archivePreloadCount',
+  'archiveAutoFit',
+  'archiveRememberSelection',
+])
+
+function matchesSettings(expected: unknown, keys: string[]) {
+  if (!expected || typeof expected !== 'object' || Array.isArray(expected) || !keys.length) { return false }
+  return keys.every(key => hasKey(expected, key))
+    && Object.entries(expected).every(([key, value]) => (settings[key] ?? null) === value)
 }
 
 const logs = Array.from({ length: 72 }, (_, index) => {
@@ -980,10 +1001,18 @@ export default defineFakeRoute([
     url: '/api/v1/settings',
     method: 'PUT',
     response: ({ body }) => {
-      if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.entries(body).every(([key, value]) => validateRuntimeSetting(key, value))) { return demoError(400, '无效演示设置值') }
-      settings = { ...settings, ...body }
+      const { _expected, ...changes } = body ?? {}
+      if (!Object.entries(changes).every(([key, value]) => validateRuntimeSetting(key, value))) { return demoError(400, '无效演示设置值') }
+      const keys = new Set(Object.keys(changes))
+      includePrintOriginals(keys, changes.archivePrintTemplate)
+      if (!matchesSettings(_expected, [...keys])) { return demoError(409, '设置已变化，请重新核对') }
+      settings = { ...settings, ...changes }
       return ok(null, '设置保存成功')
     },
+  },
+  {
+    url: '/api/v1/settings/archive',
+    response: () => ok(Object.fromEntries(Object.entries(settings).filter(([key]) => archiveKeys.has(key)))),
   },
   {
     url: '/api/v1/settings/ui',
@@ -996,9 +1025,12 @@ export default defineFakeRoute([
   {
     url: '/api/v1/settings/:key',
     method: 'DELETE',
-    response: ({ params }) => {
+    response: ({ params, body }) => {
       const key = decodeURIComponent(String(params.key))
-      if (!registeredRuntimeSetting(key)) { return demoError(400, '仅支持恢复已登记的演示运行参数') }
+      const keys = new Set([key])
+      includePrintOriginals(keys, defaultPrintTemplates.archivePrintTemplate)
+      if (!matchesSettings(body?._expected, [...keys])) { return demoError(409, '设置已变化，请重新核对') }
+      if (!archiveKeys.has(key) && !registeredRuntimeSetting(key)) { return demoError(400, '仅支持恢复已登记的演示参数') }
       delete settings[key]
       return ok(null, '演示参数已恢复默认')
     },
@@ -1013,6 +1045,9 @@ export default defineFakeRoute([
     response: ({ params, body }) => {
       const key = decodeURIComponent(String(params.key))
       const value = String(body.value ?? '')
+      const keys = new Set([key])
+      includePrintOriginals(keys, value)
+      if (!matchesSettings(body?._expected, [...keys])) { return demoError(409, '设置已变化，请重新核对') }
       if (!validateRuntimeSetting(key, value)) { return demoError(400, '无效演示设置值') }
       settings[key] = value
       return ok(null, '设置保存成功')

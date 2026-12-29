@@ -26,7 +26,10 @@ export async function isolateLocalVisualSettings(page: Page) {
       return
     }
     if (body && typeof body === 'object' && !Array.isArray(body)
-      && Object.keys(body).length === 1 && 'adminAppSettings' in body
+      && Object.keys(body).length === 2 && 'adminAppSettings' in body && '_expected' in body
+      && body._expected && typeof body._expected === 'object' && Object.keys(body._expected).length === 1
+      && 'adminAppSettings' in body._expected
+      && (body._expected.adminAppSettings === null || typeof body._expected.adminAppSettings === 'string')
       && typeof body.adminAppSettings === 'string' && body.adminAppSettings.length <= 65536) {
       await route.fulfill({ json: { code: 200, data: null, message: '设置保存成功' } })
       return

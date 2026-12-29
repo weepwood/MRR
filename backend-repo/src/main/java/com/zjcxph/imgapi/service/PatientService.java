@@ -68,6 +68,9 @@ public class PatientService {
     @Transactional
     public Patient update(Integer id, PatientUpdateRequest request) {
         // 与导入按相同顺序取锁。等待其他写事务提交后再检查权限、版本和登记冲突。
+        if (searchMapper.hasIncompatiblePatientIsolation()) {
+            throw new BusinessException(409, "无法在当前事务中复核患者登记，请使用 READ COMMITTED 事务重新修改");
+        }
         searchMapper.lockPatientRegistrations();
         medicalAccess.requireCurrentWrite("record:edit");
         if (id == null || id <= 0) {

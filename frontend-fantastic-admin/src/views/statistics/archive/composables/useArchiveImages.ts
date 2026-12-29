@@ -295,7 +295,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
       return
     }
 
-    bindDownloadArchive(requestBah, requestSjh)
+    if (externalSession) { bindDownloadArchive(requestBah, requestSjh) }
 
     if (!externalSession) {
       submittedImageQuery.value = { bah: requestBah, sjh: requestSjh }
@@ -345,6 +345,8 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
           import.meta.env.DEV ? '/proxy' : import.meta.env.VITE_APP_API_BASEURL,
         ),
       }))
+      // 按上架号检索时请求可省略病案号，整档 ZIP 绑定的却是已核实的影像病案号。
+      if (!externalSession && images.value.length) { bindDownloadArchive(images.value[0].bah ?? '', requestSjh) }
       loadedImageQuery.value = images.value.length ? { bah, sjh } : null
       const patientBah = normalizeMedicalRecordCode(rawList[0]?.bah || bah)
       if (externalSession) {

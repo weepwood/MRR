@@ -24,6 +24,7 @@ test('取消不提交，确认期间防重且固定提交内容', async ({ page 
   })
   const { panel, save, input } = await openRuntime(page)
   await expect(input).toHaveValue('7')
+  await expect(input).toBeEditable()
   await input.fill('10')
   await expect(panel.locator('.mrr-status-tag--warning')).toHaveText('待保存')
   await save.click()
@@ -40,7 +41,7 @@ test('取消不提交，确认期间防重且固定提交内容', async ({ page 
   await expect(input).toHaveValue('10')
   await expect(panel).toContainText('运行参数已同步')
   await expect(panel.locator('.mrr-status-tag').filter({ hasText: '待保存' })).toHaveCount(0)
-  expect(writes).toEqual([{ loginMaxAttempts: '10' }])
+  expect(writes).toEqual([{ loginMaxAttempts: '10', _expected: { loginMaxAttempts: '7' } }])
 })
 
 for (const failure of ['write', 'read'] as const) {
@@ -65,6 +66,7 @@ for (const failure of ['write', 'read'] as const) {
     await expect(panel).toContainText(failure === 'write' ? '未能确认运行参数保存结果' : '运行参数已保存，但读取最新配置失败')
     await expect(page.locator('.settings-actions')).toContainText('运行参数待重新核对')
     await expect(save).toBeDisabled()
+    await expect(input).not.toBeEditable()
     await expect(input).toHaveValue('10')
     await expect(page.getByRole('dialog', { name: '确认修改敏感配置' })).toBeHidden()
     await panel.screenshot({ path: testInfo.outputPath(`runtime-${failure}-failure.png`) })
@@ -80,12 +82,22 @@ test('首次加载失败保存区保持未核对，重新读取后可编辑', as
   let reads = 0
   await page.route(/\/api\/v1\/settings\/schema$/, async (route) => {
     reads++
-    await route.fulfill({ status: reads === 1 ? 503 : 200, json: { code: reads === 1 ? 503 : 200, data: reads === 1 ? null : schema() } })
+    if (reads === 1) { return route.fulfill({ status: 503, json: { code: 503, data: null } }) }
+    const data = schema()
+    if (reads === 3) { data.items[0].effect = 'RESTART_REQUIRED' }
+    await route.fulfill({ json: { code: 200, data } })
   })
   const { panel, save, input } = await openRuntime(page)
   await expect(page.locator('.settings-actions')).toContainText('运行参数待重新核对')
   await expect(save).toBeDisabled()
-  await panel.getByRole('button', { name: '重新加载', exact: true }).click()
+  const reload = panel.getByRole('button', { name: '重新加载', exact: true })
+  await reload.click()
   await expect(input).toHaveValue('7')
+  await expect(input).toBeEditable()
   await expect(page.locator('.settings-actions')).toContainText('运行参数已同步')
+  await reload.click()
+  await expect(input).toBeDisabled()
+  await reload.click()
+  await expect(input).toBeEditable()
+  await expect(input).toHaveValue('7')
 })

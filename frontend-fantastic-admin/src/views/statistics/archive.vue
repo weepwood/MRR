@@ -3,12 +3,12 @@ import type { ArchiveLocalPreferences, ArchiveTypeDisplayMode } from './archive/
 import type { SelectionIntent } from './archive/composables/useSelection'
 import type { ArchiveEmptyKind } from './archive/constants'
 import type { GalleryImage, ViewMode } from './archive/types'
-import type { PrintPlan } from './archive/utils/print-document'
+import type { InitialPrintLayout, PrintPlan } from './archive/utils/print-document'
 import type { ReadingSettingsTab } from './archive/utils/reader-settings'
 import type { ViewportNavigation } from './archive/utils/reader-viewport'
 import type { IdCardArchiveCase } from '@/api/modules/search'
 import type { ArchiveSearchHistoryItem } from '@/features/archive/lookup/useArchiveSearchHistory'
-import type { ArchivePreviewMode, EffectiveSystemSettings } from '@/utils/system-settings'
+import type { ArchivePreviewMode, EffectiveSystemSettings, SettingsSource } from '@/utils/system-settings'
 import { useElementSize } from '@vueuse/core'
 import { ElMessage } from 'element-plus'
 import { ListFilter, Settings } from 'lucide-vue-next'
@@ -16,6 +16,7 @@ import { computed, nextTick, onMounted, onUnmounted, provide, reactive, ref, sha
 import { useRoute, useRouter } from 'vue-router'
 import { getSelectedImagesPdfExportPlan } from '@/api/modules/archive-export'
 import { logoutExternalArchive } from '@/api/modules/external-archive'
+import { getArchiveSettings } from '@/api/modules/settings'
 import AppEmpty from '@/components/AppEmpty/index.vue'
 import { getArchiveIdCardError } from '@/features/archive/lookup/archive-search-rules'
 import ArchiveRecentLookups from '@/features/archive/lookup/ArchiveRecentLookups.vue'
@@ -30,9 +31,10 @@ import { ID_CARD_PATTERN, normalizeIdCardInput } from '@/utils/identifier-input'
 import { getArchiveLookupValidationMessage, requiresSjhForBah } from '@/utils/medical-record-code'
 import { notify } from '@/utils/notification'
 import { hasPermission } from '@/utils/session'
+import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import {
   createDefaultSystemSettings,
-  loadEffectiveSystemSettings,
+  loadArchiveDefaults,
   SYSTEM_SETTINGS_UPDATED_EVENT,
 } from '@/utils/system-settings'
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
@@ -63,10 +65,11 @@ import { useArchiveSelectionStorage } from './archive/composables/useArchiveSele
 import { useSelection } from './archive/composables/useSelection'
 import { buildTypeStats, getTypeLabel, LARGE_ARCHIVE_THRESHOLD, TYPE_OPTION_MAP } from './archive/constants'
 import { isExportActive } from './archive/utils/export-presentation'
+import { initialPrintLayout } from './archive/utils/print-document'
 import { archivePrintFilename } from './archive/utils/print-filename'
 import { createPrintLayoutPdf, supportsDirectPdf } from './archive/utils/print-output'
 import { archiveScrollbarModeKey } from './archive/utils/reader-scrollbar'
-import { openReadingSettings, readingSettingsOpen } from './archive/utils/reader-settings'
+import { openReadingSettings, provideReaderBehavior, readingSettingsOpen } from './archive/utils/reader-settings'
 import { viewportNavigationKey } from './archive/utils/reader-viewport'
 import './archive/reader-scrollbar.css'
 
@@ -118,7 +121,9 @@ const {
   saveImageType,
 } = lookup
 
+const readingSource = ref<SettingsSource>()
 const archiveSettings = reactive<EffectiveSystemSettings>(createDefaultSystemSettings())
+const readerBehavior = provideReaderBehavior(archiveSettings)
 const selectedType = ref<number | 'all'>('all')
 const selectedImageIndex = ref(0)
 const readyPositionKey = ref('')
@@ -133,12 +138,9 @@ function takePendingLocalPosition(): PendingLocalPosition | null {
 }
 // 首次渲染即采用已验证的本地偏好，避免等待远端设置期间先构建另一种目录。
 const archiveLocalPreferences = ref<ArchiveLocalPreferences>(readArchiveLocalPreferences())
-const viewMode = ref<ViewMode>(archiveLocalPreferences.value.archiveViewMode ?? archiveSettings.archiveDefaultView)
-let viewModeRevision = 0
-function selectViewMode(mode: ViewMode) {
-  viewModeRevision++
-  viewMode.value = mode
-}
+const recentExpanded = ref(!archiveLocalPreferences.value.archiveRecentCollapsed)
+watch(() => archiveLocalPreferences.value.archiveRecentCollapsed, (collapsed) => { recentExpanded.value = !collapsed })
+const viewMode = computed<ViewMode>(() => archiveLocalPreferences.value.archiveViewMode ?? archiveSettings.archiveDefaultView)
 const previewMode = ref<ArchivePreviewMode>(archiveLocalPreferences.value.archivePreviewMode ?? archiveSettings.archivePreviewMode)
 const typeDisplayMode = ref<ArchiveTypeDisplayMode>(archiveLocalPreferences.value.archiveTypeDisplayMode ?? 'double-column')
 const searchBarRef = ref<InstanceType<typeof ArchiveSearchBar>>()
@@ -280,7 +282,7 @@ const { selectionStorageKey, forgetSelection } = useArchiveSelectionStorage(
   loadedImageQuery,
   selectedIds,
   keyOf,
-  () => archiveSettings.archiveRememberSelection,
+  () => readingSource.value && showSelectionStatus.value ? archiveSettings.archiveRememberSelection : undefined,
 )
 
 function sanitizeParam(val: unknown): string {
@@ -289,11 +291,8 @@ function sanitizeParam(val: unknown): string {
   return text.startsWith(':') ? '' : text
 }
 
-function applyArchiveSettings(settings: EffectiveSystemSettings, applyDefaultView = true) {
+function applyArchiveSettings(settings: EffectiveSystemSettings) {
   Object.assign(archiveSettings, settings)
-  if (applyDefaultView) {
-    viewMode.value = archiveLocalPreferences.value.archiveViewMode ?? settings.archiveDefaultView
-  }
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
@@ -306,14 +305,12 @@ function updateArchiveLocalPreferences(preferences: ArchiveLocalPreferences) {
 }
 
 function changeViewMode(mode: ViewMode) {
-  selectViewMode(mode)
   updateArchiveLocalPreferences({ archiveViewMode: mode })
 }
 
 function resetArchiveLocalPreferences() {
   clearArchiveLocalPreferences()
   archiveLocalPreferences.value = {}
-  selectViewMode(archiveSettings.archiveDefaultView)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
@@ -323,26 +320,56 @@ function resetArchiveCategory(tab: ReadingSettingsTab) {
     display: ['archiveViewMode', 'archiveLayoutMode', 'archiveTypeDisplayMode', 'archiveThumbnailSize', 'archiveScrollbarMode', 'archiveDepartmentColorsEnabled', 'archiveWallCardWidth', 'archiveWallArrangement', 'archiveWallDensity', 'archiveWallShowMeta', 'archiveShowTypeCode'],
     image: ['archivePreviewMode', 'archiveFitMode', 'archivePreviewScale'],
     feedback: ['archiveNotifySelected', 'archiveNotifyDeselected'],
+    workflow: ['archivePrintLayout', 'archiveSearchFocus', 'archiveRecentCollapsed', 'archiveCompactExport'],
   }
   const next = { ...archiveLocalPreferences.value }
   for (const key of keys[tab] ?? []) { delete next[key] }
-  if (tab === 'display') { selectViewMode(archiveSettings.archiveDefaultView) }
   archiveLocalPreferences.value = next
   writeArchiveLocalPreferences(next)
   previewMode.value = archiveDisplaySettings.value.archivePreviewMode
   typeDisplayMode.value = archiveDisplaySettings.value.archiveTypeDisplayMode
 }
 
+const overriddenReadingFields = computed(() => {
+  const local = archiveLocalPreferences.value
+  return [
+    local.archiveViewMode && '影像列表',
+    local.archiveThumbnailSize && '缩略图宽度',
+    local.archivePreviewMode && '预览模式',
+    local.archiveFitMode && '小图缩放',
+    local.archiveLayoutMode && '阅片布局',
+    readerBehavior.longOverride.value !== undefined && '全屏长图',
+    readerBehavior.hideOverride.value !== undefined && '工具栏自动隐藏',
+  ].filter(Boolean).join('、')
+})
+
+function followReadingDefaults() {
+  const next = { ...archiveLocalPreferences.value }
+  delete next.archiveViewMode
+  delete next.archiveThumbnailSize
+  delete next.archivePreviewMode
+  delete next.archiveFitMode
+  delete next.archiveLayoutMode
+  readerBehavior.follow('autoHide')
+  readerBehavior.follow('autoLong')
+  archiveLocalPreferences.value = next
+  writeArchiveLocalPreferences(next)
+  previewMode.value = archiveSettings.archivePreviewMode
+}
+
 async function loadArchiveSettings() {
-  const revision = viewModeRevision
-  const { settings } = await loadEffectiveSystemSettings()
-  applyArchiveSettings(settings, revision === viewModeRevision)
+  const epoch = userStore.sessionEpoch
+  const { settings, source } = await loadArchiveDefaults(hasPermission('system:read'))
+  if (epoch !== userStore.sessionEpoch) { return }
+  readingSource.value = source
+  applyArchiveSettings(settings)
 }
 
 function handleRuntimeSettingsUpdated(event: Event) {
   const settings = (event as CustomEvent<EffectiveSystemSettings>).detail
   if (settings) {
-    applyArchiveSettings(settings, viewModeRevision === 0)
+    readingSource.value = 'server'
+    applyArchiveSettings(settings)
   }
 }
 
@@ -445,6 +472,10 @@ function applyPositionFromRoute() {
   if (readyPositionKey.value !== positionRouteKey() || loading.value || idCardLoading.value || !images.value.length) {
     return
   }
+  restoreImagePosition()
+}
+
+function restoreImagePosition() {
   const rawType = route.query.type
   const type = typeof rawType === 'string' && /^\d+$/.test(rawType) ? Number(rawType) : NaN
   const nextType = TYPE_OPTION_MAP.has(type) && images.value.some(item => Number(item.btype) === type) ? type : 'all'
@@ -577,7 +608,6 @@ async function handleSearch() {
 
 async function handleRefresh() {
   forgetSelection()
-  selectedIds.value = new Set()
   await syncSearchFromRoute(true)
 }
 
@@ -777,6 +807,9 @@ function handleSaveType(image: GalleryImage, type: number) {
 }
 
 const printOpen = ref(false)
+const printInitial = shallowRef<InitialPrintLayout>()
+let templateRequest: AbortController | undefined
+const waitingForTemplate = computed(() => printOpen.value && !printInitial.value)
 const printSnapshot = shallowRef<GalleryImage[]>([])
 // 打印清单打开时只读当前档案已经加载的图片。只传选图序号，不保存原图或链接。
 function loadedPrintIndices() {
@@ -806,6 +839,9 @@ function canPrint() {
 }
 
 function closePrint() {
+  templateRequest?.abort()
+  templateRequest = undefined
+  printInitial.value = undefined
   studioPdfController?.abort()
   studioPdfController = undefined
   studioExporting.value = false
@@ -816,10 +852,10 @@ function closePrint() {
   cancelPrint()
 }
 
-function handlePrint(page?: GalleryImage) {
+async function handlePrint(page?: GalleryImage) {
   if (pagePrint.value !== 'enabled') { return }
   if (page && (page !== currentImage.value || !inlinePageReady())) { return }
-  const source = page ? [page] : selectedItems.value
+  const source = page ? [page] : selectedItems.value.slice()
   if (!source.length || source.length > ARCHIVE_PRINT_MAX_IMAGES) {
     ElMessage.warning(`请选择 1–${ARCHIVE_PRINT_MAX_IMAGES} 张影像，超出上限请分批打印`)
     return
@@ -834,6 +870,38 @@ function handlePrint(page?: GalleryImage) {
     ? `${resolveArchiveWatermarkUserId(userStore.profile, userStore.account)} · ${formatArchiveWatermarkTime(new Date())}`
     : ''
   printOpen.value = true
+  const local = archiveLocalPreferences.value.archivePrintLayout
+  if (local) {
+    printInitial.value = initialPrintLayout(local)
+    return
+  }
+
+  // 每次打开只取一次白名单。取消、换档和会话变化后丢弃迟到的响应。
+  const request = new AbortController()
+  templateRequest = request
+  let raw: Record<string, string> | undefined
+  try {
+    raw = (await getArchiveSettings(request.signal)).data
+  }
+  catch (error) {
+    if (request.signal.aborted) { return }
+    if (isSessionAccessDenied(error)) {
+      closePrint()
+      ElMessage.error('阅片访问已被拒绝，请重新确认权限')
+      return
+    }
+  }
+  if (request.signal.aborted || request !== templateRequest) { return }
+  templateRequest = undefined
+  const selectionChanged = page
+    ? page !== currentImage.value || !inlinePageReady()
+    : selectedItems.value.length !== source.length || selectedItems.value.some((image, index) => source[index] !== image)
+  if (!printOpen.value || !canPrint() || selectionChanged) {
+    closePrint()
+    return
+  }
+  if (!raw) { ElMessage.warning('未能读取全院打印模板，本次使用内置 A4 单图，请核对排版') }
+  printInitial.value = initialPrintLayout(undefined, raw)
 }
 
 watch(printOpen, (open) => { if (!open) { closePrint() } })
@@ -888,6 +956,7 @@ watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.i
 // 两种布局共享动作，三个导出实例仍各自校验会话、任务与选页范围。
 const outputControls = computed(() => ({
   internal: showSelectionStatus.value,
+  compact: archiveLocalPreferences.value.archiveCompactExport,
   selectedCount: selectedCount.value,
   pending: pendingResult.value,
   changed: draftChanged.value,
@@ -978,6 +1047,7 @@ function isActivatableTarget(target: HTMLElement | null): boolean {
 
 let viewerTurning = false
 function onKeydown(e: KeyboardEvent) {
+  if (waitingForTemplate.value && e.key === 'Escape') { e.preventDefault(); closePrint(); return }
   if (nextLookupOpen.value || selectionReviewOpen.value || printOpen.value || readingSettingsOpen.value) { return }
   if (e.defaultPrevented || e.isComposing || e.altKey) {
     return
@@ -1080,6 +1150,24 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+// 分类保存期间可能已经翻页或切换分类。只处理同档保存成功的等长替换。
+watch(images, (next, previous) => {
+  const type = selectedType.value
+  if (!savingType.value || type === 'all' || !previous.length || next.length !== previous.length) { return }
+  const index = selectedImageIndex.value
+  const current = previous.filter(item => Number(item.btype) === type)[index]
+  if (!current) { return }
+  if (!filteredImages.value.length) {
+    selectedType.value = 'all'
+    selectedImageIndex.value = previous.indexOf(current)
+  }
+  else {
+    const retained = filteredImages.value.indexOf(current)
+    selectedImageIndex.value = retained >= 0 ? retained : Math.min(index, filteredImages.value.length - 1)
+  }
+  if (type !== selectedType.value || index !== selectedImageIndex.value) { syncPositionToRoute() }
+}, { flush: 'sync' })
+
 watch(filteredImages, () => {
   selectionAnchor = null
   if (selectedImageIndex.value >= filteredImages.value.length) {
@@ -1088,6 +1176,12 @@ watch(filteredImages, () => {
   thumbStripRef.value?.resetVisible()
   nextTick(() => thumbStripRef.value?.scrollToIndex(selectedImageIndex.value))
 })
+
+// 影像清单通过归属与请求版本校验后即可翻页，首帧就用链接位置。
+// 患者资料返回前，用户操作仍由 pendingLocalPosition 暂存，不能提前回写 URL。
+watch(loadedImageQuery, (query) => {
+  if (query && !readyPositionKey.value) { restoreImagePosition() }
+}, { flush: 'sync' })
 
 watch(
   [() => route.query.bah, () => route.query.sjh, () => route.query.id],
@@ -1104,9 +1198,23 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener(SYSTEM_SETTINGS_UPDATED_EVENT, handleRuntimeSettingsUpdated)
   void loadArchiveSettings()
+  if (document.documentElement.dataset.mrrStartup === 'pending') {
+    window.addEventListener('mrr:app-ready', focusInitialField, { once: true })
+  }
+  else { focusInitialField() }
 })
 
+function focusInitialField() {
+  // 启动壳隐藏期间 focus() 无效。只在空白页尚无人操作时应用偏好。
+  const field = archiveLocalPreferences.value.archiveSearchFocus
+  if (!field || !showSelectionStatus.value || showViewer.value || searchPending.value || Object.keys(route.query).length) { return }
+  if (document.activeElement !== document.body || searchBah.value || searchSjh.value || searchIdCard.value) { return }
+  searchBarRef.value?.focusField(field)
+}
+
 onUnmounted(() => {
+  templateRequest?.abort()
+  window.removeEventListener('mrr:app-ready', focusInitialField)
   dismissSelectionMessage()
   document.body.classList.remove('archive-immersive')
   window.removeEventListener('keydown', onKeydown)
@@ -1115,7 +1223,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="archivePage" class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
+  <div ref="archivePage" v-loading="waitingForTemplate" element-loading-text="正在读取打印模板，按 Esc 取消" class="archive-page" :role="route.name === 'archiveEmbedded' ? undefined : 'main'" :class="`scrollbars-${archiveDisplaySettings.archiveScrollbarMode}`">
     <!-- 页面没有可见标题栏，这里提供主标题供读屏与路由定位；独立页与嵌入页共用。 -->
     <h1 class="sr-only">
       {{ isExternalTicketMode ? '外部影像档案袋' : '影像档案袋' }}
@@ -1151,9 +1259,10 @@ onUnmounted(() => {
       @remove="toggleImageSelection($event, 'deselect')"
     />
     <PrintStudio
-      v-if="printOpen"
+      v-if="printOpen && printInitial"
       v-model="printOpen"
       v-model:preparation="printPreparation"
+      :initial="printInitial"
       :images="printSnapshot"
       :loaded-indices="loadedPrintIndices"
       :retained-selection="retainedSelection"
@@ -1167,6 +1276,9 @@ onUnmounted(() => {
       @close="closePrint"
     />
     <ArchiveMoreSettings
+      :local="archiveLocalPreferences"
+      :reading-source="readingSource"
+      :overridden-fields="overriddenReadingFields"
       :view-mode="viewMode"
       :preview-mode="previewMode"
       :type-display-mode="typeDisplayMode"
@@ -1184,6 +1296,8 @@ onUnmounted(() => {
       :notify-selected="archiveDisplaySettings.archiveNotifySelected"
       :notify-deselected="archiveDisplaySettings.archiveNotifyDeselected"
       :selection-enabled="showSelectionStatus"
+      @local-change="updateArchiveLocalPreferences"
+      @follow-defaults="followReadingDefaults"
       @update:view-mode="changeViewMode"
       @update:preview-mode="updateArchiveLocalPreferences({ archivePreviewMode: $event })"
       @update:type-display-mode="updateArchiveLocalPreferences({ archiveTypeDisplayMode: $event })"
@@ -1364,14 +1478,20 @@ onUnmounted(() => {
 
           <!-- 尚未查询：用最近查询代替插画，一次点击即可回到上次的病案；外部访问没有搜索记录，保留原空态。 -->
           <template v-else-if="!showViewer && !loading && !idCardLoading && !errorMsg">
+            <el-button v-if="showSelectionStatus && !recentExpanded" text class="archive-history-link" @click="recentExpanded = true">
+              <FaIcon name="i-lucide:history" aria-hidden="true" />展开最近查询
+            </el-button>
             <ArchiveRecentLookups
-              v-if="showSelectionStatus"
+              v-else-if="showSelectionStatus"
               class="archive-empty-recent"
               heading-tag="h3"
               :limit="recentLookupLimit"
               @select="searchFromLookup"
             >
               <template #actions>
+                <el-button v-if="archiveLocalPreferences.archiveRecentCollapsed" class="archive-history-link" text size="small" @click="recentExpanded = false">
+                  收起
+                </el-button>
                 <el-button class="archive-history-link" text size="small" @click="archiveHeaderRef?.openAllHistory()">
                   全部记录
                   <FaIcon name="i-lucide:chevron-right" aria-hidden="true" />

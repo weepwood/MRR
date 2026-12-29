@@ -8,6 +8,7 @@ import { archiveDownloadLabel, isExportActive, isJobRunning, pdfCompactLabel, pd
 import ArchiveOutputNotices from './ArchiveOutputNotices.vue'
 
 const props = defineProps<{
+  compact?: boolean
   wall?: boolean
   internal: boolean
   selectedCount: number
@@ -21,7 +22,11 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ print: [], review: [], restore: [] }>()
 const reviewTrigger = ref<HTMLButtonElement>()
-const active = computed(() => [props.whole, props.zip, props.pdf].filter(isExportActive))
+const tasks = computed(() => [props.whole, props.zip, props.pdf])
+const active = computed(() => tasks.value.filter(isExportActive))
+const finished = computed(() => tasks.value.filter(item => !isExportActive(item) && (
+  item.job?.status === 'FAILED' || item.job?.status === 'EXPIRED' || (item.job?.status === 'SUCCESS' && item.job.expiresAt)
+)))
 const printLabel = computed(() => `打印选中页面（${props.selectedCount}）`)
 const wholeLabel = computed(() => archiveDownloadLabel(props.whole.job))
 const pdfLabel = computed(() => pdfExportLabel(props.pdf.job, props.selectedCount))
@@ -79,6 +84,7 @@ async function activate(item: ArchiveExportControl) {
   <div :class="wall ? 'archive-wall-toolbar-actions' : 'archive-bottom-actions'">
     <ArchiveOutputNotices
       :wall="wall" :pending="internal && pending" :changed="internal && changed"
+      :compact="compact" :finished="finished"
       :active="active" :blocked="blocked" :selected-count="selectedCount"
       @restore="emit('restore')" @review="adjustSelection"
     />

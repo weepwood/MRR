@@ -93,6 +93,16 @@ describe('ui-settings-sync — 全站界面配置同步安装', () => {
     expect(mocks.loadUiSettings).toHaveBeenCalledTimes(1)
   })
 
+  it('切换账号后重新读取一次，不沿用上一会话同步成功的状态', async () => {
+    const router = createRouterStub()
+    install(router)
+    await flush()
+    mocks.readAuthStorage.mockReturnValue({ token: 'second-session' })
+    router.navigate()
+    await flush()
+    expect(mocks.loadUiSettings).toHaveBeenCalledTimes(2)
+  })
+
   it('失败后在最小重试间隔内不重试，间隔结束后才重试', async () => {
     mocks.loadUiSettings.mockResolvedValue(false)
     const router = createRouterStub()

@@ -55,6 +55,106 @@ class DeveloperSettingTransactionPostgresqlIT extends PostgresqlIntegrationTestS
     }
 
     @Test
+    void settingsRejectAWriteFromAnExistingFixedSnapshot() {
+        var tx = new TransactionTemplate(manager);
+        tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        tx.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            String key = "archiveThumbnailSize";
+            settings.saveSettings(Map.of(key, "200"), "synthetic");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    settings.changeIfUnchanged(Map.of(key, "240"), null, Map.of(key, "200")))
+                    .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class).hasMessageContaining("READ COMMITTED");
+            assertThat(settings.getSetting(key)).isEqualTo("200");
+        });
+    }
+
+    @Test
+    void twoStaleEditorsMayChangeDifferentFieldsButCannotPartiallyOverwriteAConflict() {
+        var tx = new TransactionTemplate(manager);
+        tx.executeWithoutResult(status -> {
+            String width = "archiveThumbnailSize";
+            String help = "documentationUserGuideUrl";
+            settings.saveSettings(Map.of(width, "200", help, "/before"), "synthetic");
+            settings.changeIfUnchanged(Map.of(width, "240"), null, Map.of(width, "200"));
+            settings.changeIfUnchanged(Map.of(help, ""), null, Map.of(help, "/before"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> settings.changeIfUnchanged(
+                    Map.of(width, "280", help, "/after"), null, Map.of(width, "200", help, "")))
+                    .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                            failure -> assertThat(failure.getCode()).isEqualTo(409));
+            assertThat(settings.getSetting(width)).isEqualTo("240");
+            assertThat(settings.getSetting(help)).isEmpty();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    settings.changeIfUnchanged(Map.of(), width, Map.of(width, "200")))
+                    .hasMessageContaining("其他人修改");
+            assertThat(settings.getSetting(width)).isEqualTo("240");
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    void activatingAPrintTemplateChecksPreviewedParametersAndRejectsInvalidBatches() {
+        new TransactionTemplate(manager).executeWithoutResult(status -> {
+            String active = "archivePrintTemplate";
+            String margin = "archivePrintDoubleMargin";
+            var original = Map.of(active, "single", margin, "2", "archivePrintDoubleOrientation", "landscape",
+                    "archivePrintDoubleAutoRotate", "true", "archivePrintDoublePageNumbers", "false");
+            settings.saveSettings(original, "synthetic");
+            settings.changeIfUnchanged(Map.of(margin, "8"), null, original);
+            for (var stale : java.util.List.of(original, Map.of(active, "single"))) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        settings.changeIfUnchanged(Map.of(active, "double"), null, stale))
+                        .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,
+                                failure -> assertThat(failure.getCode()).isEqualTo(409));
+            }
+            assertThat(settings.getSetting(active)).isEqualTo("single");
+            var updated = new java.util.HashMap<>(original);
+            updated.put(margin, "8");
+            settings.changeIfUnchanged(Map.of(active, "double"), null, updated);
+            assertThat(settings.getSetting(active)).isEqualTo("double");
+            for (String invalid : java.util.List.of("-1", "51", "NaN", "3.5", "")) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        settings.saveSettings(Map.of(margin, invalid, active, "single"), "synthetic"))
+                        .hasMessageContaining("模板参数无效");
+            }
+            assertThat(settings.getSetting(margin)).isEqualTo("8");
+            assertThat(settings.getSetting(active)).isEqualTo("double");
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
+    void concurrentFirstWritesHaveExactlyOneWinner() throws Exception {
+        String key = "archivePreviewMode";
+        String before = settings.getSetting(key);
+        var writers = Executors.newFixedThreadPool(2);
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        try {
+            settings.deleteSetting(key);
+            var results = java.util.stream.Stream.of("scroll", "single").map(value -> writers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    settings.changeIfUnchanged(Map.of(key, value), null,
+                            java.util.Collections.singletonMap(key, null));
+                    return value;
+                } catch (com.zjcxph.imgapi.exception.BusinessException conflict) {
+                    assertThat(conflict.getCode()).isEqualTo(409);
+                    return "conflict";
+                }
+            })).toList();
+            var first = results.get(0).get(10, TimeUnit.SECONDS);
+            var second = results.get(1).get(10, TimeUnit.SECONDS);
+            assertThat(settings.getSetting(key)).isIn("single", "scroll");
+            assertThat(java.util.List.of(first, second))
+                    .containsExactlyInAnyOrder(settings.getSetting(key), "conflict");
+        } finally {
+            writers.shutdownNow();
+            if (before == null) settings.deleteSetting(key);
+            else settings.setSetting(key, before, "synthetic");
+        }
+    }
+
+    @Test
     void rollbackAndCommitDoNotPublishUncommittedSettingsToAnotherThread() throws Exception {
         assertThat(AopUtils.isAopProxy(settings)).isTrue();
         var tx = new TransactionTemplate(manager);

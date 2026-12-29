@@ -271,10 +271,14 @@ VALUES ('7654300','7654300','synthetic.jpg','synthetic',1,1,'LOCAL','synthetic.j
 INSERT INTO app.mr_auth_role (code,name,permissions)
 VALUES ('E2E_ZIP','Synthetic download','record:read,record:download'),
        ('E2E_AUDIT','Synthetic audit','log:read'),
+       ('E2E_SETTINGS','Synthetic settings','system:read,system:manage,record:read'),
+       ('E2E_SETTINGS_READ','Synthetic settings reader','system:read'),
        ('E2E_VIEW','Synthetic view','record:read');
 INSERT INTO app.mr_auth_user (username, display_name, password_hash, role_code, status)
 VALUES ('e2e_zip', 'Synthetic download', public.crypt('{password}', public.gen_salt('bf', 12)), 'E2E_ZIP', 'active'),
        ('e2e_auditor', 'Synthetic audit', public.crypt('{password}', public.gen_salt('bf', 12)), 'E2E_AUDIT', 'active'),
+       ('e2e_settings', 'Synthetic settings', public.crypt('{password}', public.gen_salt('bf', 12)), 'E2E_SETTINGS', 'active'),
+       ('e2e_observer', 'Synthetic observer', public.crypt('{password}', public.gen_salt('bf', 12)), 'E2E_SETTINGS_READ', 'active'),
        ('e2e_view', 'Synthetic view', public.crypt('{password}', public.gen_salt('bf', 12)), 'E2E_VIEW', 'active'),
        ('e2e_editor', 'Synthetic Editor', public.crypt('{password}', public.gen_salt('bf', 12)), 'DOCTOR', 'active'),
        ('e2e_reader', 'Synthetic Reader', public.crypt('{password}', public.gen_salt('bf', 12)), 'READER', 'active');

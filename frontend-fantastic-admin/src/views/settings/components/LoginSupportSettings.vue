@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
+import { missingPublicContact } from '../settings-validation'
 
 const settings = defineModel<EffectiveSystemSettings>({ required: true })
-const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhone || settings.value.systemAdminEmail))
 </script>
 
 <template>
@@ -99,7 +99,7 @@ const publicSupportReady = computed(() => Boolean(settings.value.systemAdminPhon
       <el-form-item label="补充说明">
         <el-input v-model="settings.systemAdminDescription" :disabled="!settings.systemAdminContactEnabled" type="textarea" :rows="2" maxlength="200" show-word-limit word-limit-position="outside" />
       </el-form-item>
-      <el-alert v-if="settings.systemAdminPublicVisible && !publicSupportReady" type="warning" :closable="false" show-icon title="公开显示已开启，请至少填写联系电话或联系邮箱。" />
+      <el-alert v-if="missingPublicContact(settings)" type="warning" :closable="false" show-icon title="公开显示已开启，请至少填写联系电话或联系邮箱。" />
     </div>
 
     <div class="login-preview">

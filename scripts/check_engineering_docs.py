@@ -44,6 +44,14 @@ def validate(root: Path) -> list[str]:
     for note in re.findall(r"\]\(release-notes/([^/)]+)\.md\)", readme.split("\n## ", 1)[0]):
         if note != version:
             problems.append(f"README.md: release note {note} differs from VERSION")
+    # Both hand-written summaries ship with the candidate, before a release date exists.
+    heading = re.compile(r"^#{2,3} +\[?" + re.escape(version) + r"(?=\]|\s|$)", re.M)
+    for relative in ("CHANGELOG.md", "vitepress-doc/user-guide/release-notes.md"):
+        path = root / relative
+        if not path.is_file():
+            problems.append(f"{relative}: missing release summary")
+        elif not heading.search(path.read_text(encoding="utf-8")):
+            problems.append(f"{relative}: missing heading for VERSION {version}")
     pom = root / "backend-repo/pom.xml"
     if pom.exists():
         ns = {"m": "http://maven.apache.org/POM/4.0.0"}

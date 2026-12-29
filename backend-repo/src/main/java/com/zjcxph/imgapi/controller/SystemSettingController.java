@@ -6,6 +6,7 @@ import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.service.SystemSettingService;
 import com.zjcxph.imgapi.setting.RuntimeSettingStore;
 import com.zjcxph.imgapi.setting.SettingDefinition;
+import com.zjcxph.imgapi.setting.ArchiveDefaults;
 import com.zjcxph.imgapi.setting.SettingRegistry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -68,7 +69,7 @@ public class SystemSettingController {
             "classificationAutoApplyEnabled");
 
     private boolean managedKey(String key) {
-        return key != null && (FORM_KEYS.contains(key) || settingRegistry.find(key).isPresent());
+        return key != null && (FORM_KEYS.contains(key) || ArchiveDefaults.manages(key) || settingRegistry.find(key).isPresent());
     }
 
     private static final Logger logger = LoggerFactory.getLogger(SystemSettingController.class);
@@ -159,6 +160,21 @@ public class SystemSettingController {
         return Result.success(visible);
     }
 
+    /** 仅提供档案袋消费的展示默认值，避免要求普通阅片者读取整份管理配置。 */
+    @Operation(summary = "获取影像档案袋阅读与打印默认值")
+    @GetMapping("/settings/archive")
+    @RequirePermissions("record:read")
+    public Result<Map<String, String>> getArchiveSettings() {
+        Map<String, String> defaults = new LinkedHashMap<>();
+        Map<String, String> stored = systemSettingService.getAllSettings();
+        for (String key : List.of("archiveDefaultView", "archivePreviewMode", "archiveThumbnailSize",
+                "archivePreloadCount", "archiveAutoFit", "archiveRememberSelection")) {
+            if (stored.containsKey(key)) defaults.put(key, stored.get(key));
+        }
+        ArchiveDefaults.addVisible(stored, defaults);
+        return Result.success(defaults);
+    }
+
     @Operation(summary = "获取全局界面外观与导航外链设置（仅需登录）")
     @GetMapping("/settings/ui")
     @AuthenticatedOnly
@@ -183,38 +199,55 @@ public class SystemSettingController {
         return Result.<String>successWithData(value);
     }
 
-    @Operation(summary = "批量保存系统设置")
+    @Operation(summary = "批量保存系统设置，_expected 提供修改前的原值")
     @PutMapping("/settings")
     @RequirePermissions("system:manage")
-    public Result<Void> saveSettings(@RequestBody Map<String, String> settings) {
-        if (settings == null || settings.isEmpty()) {
-            return Result.fail(400, "设置内容不能为空");
+    public Result<Void> saveSettings(@RequestBody Map<String, ?> body) {
+        if (body == null || body.isEmpty()) return Result.fail(400, "设置内容不能为空");
+        Map<String, String> changes = new LinkedHashMap<>();
+        for (var entry : body.entrySet()) {
+            if ("_expected".equals(entry.getKey())) continue;
+            if (!managedKey(entry.getKey()) || !(entry.getValue() instanceof String value)) {
+                return Result.fail(400, "包含不可管理的设置项或无效值");
+            }
+            changes.put(entry.getKey(), value);
         }
-        if (!settings.keySet().stream().allMatch(this::managedKey)) return Result.fail(400, "包含不可管理的设置项");
-        systemSettingService.saveSettings(settings, null);
-        logger.info("系统设置已更新: {} 项", settings.size());
-        return Result.<Void>success(null).message("设置已保存");
+        if (changes.isEmpty()) return Result.fail(400, "设置内容不能为空");
+        return apply(changes, null, body);
     }
 
     @Operation(summary = "保存单个设置值")
     @PutMapping("/settings/{key}")
     @RequirePermissions("system:manage")
-    public Result<Void> setSetting(@PathVariable String key, @RequestBody Map<String, String> body) {
-        String value = body != null ? body.get("value") : null;
-        if (value == null) {
-            return Result.fail(400, "value 不能为空");
-        }
+    public Result<Void> setSetting(@PathVariable String key, @RequestBody Map<String, ?> body) {
         if (!managedKey(key)) return Result.fail(400, "不可管理的设置项");
-        systemSettingService.setSetting(key, value, null);
-        return Result.<Void>success(null).message("设置已更新");
+        if (body == null || !(body.get("value") instanceof String value)) {
+            return Result.fail(400, "value 必须为字符串");
+        }
+        return apply(Map.of(key, value), null, body);
     }
 
     @Operation(summary = "删除单个设置")
     @DeleteMapping("/settings/{key}")
     @RequirePermissions("system:manage")
-    public Result<Void> deleteSetting(@PathVariable String key) {
+    public Result<Void> deleteSetting(@PathVariable String key, @RequestBody(required = false) Map<String, ?> body) {
         if (!managedKey(key)) return Result.fail(400, "不可管理的设置项");
-        systemSettingService.deleteSetting(key);
-        return Result.<Void>success(null).message("设置已删除");
+        return apply(Map.of(), key, body);
+    }
+
+    private Result<Void> apply(Map<String, String> changes, String deleteKey, Map<String, ?> body) {
+        if (body == null || !(body.get("_expected") instanceof Map<?, ?> raw)) {
+            return Result.fail(409, "缺少设置原值，请刷新页面后重新核对");
+        }
+        Map<String, String> expected = new LinkedHashMap<>();
+        for (var entry : raw.entrySet()) {
+            if (!(entry.getKey() instanceof String key) || !managedKey(key)
+                    || (entry.getValue() != null && !(entry.getValue() instanceof String))) {
+                return Result.fail(400, "设置原值格式无效");
+            }
+            expected.put(key, (String) entry.getValue());
+        }
+        systemSettingService.changeIfUnchanged(changes, deleteKey, expected);
+        return Result.<Void>success(null).message(deleteKey == null ? "设置已保存" : "设置已删除");
     }
 }

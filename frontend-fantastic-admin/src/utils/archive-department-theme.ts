@@ -83,6 +83,18 @@ export function normalizeArchiveDepartmentThemes(value: unknown): ArchiveDepartm
   return normalized
 }
 
+// 整表替换必须无损。预览和旧缓存仍允许自动补色，导入和服务器回读不能静默丢行或补色。
+export function parseArchiveDepartmentThemeJson(value: string): ArchiveDepartmentTheme[] {
+  const source: unknown = JSON.parse(value)
+  if (!Array.isArray(source) || source.some(row => typeof row?.department !== 'string'
+    || !isArchiveThemeColor(row.folderColor) || !isArchiveThemeColor(row.stripColor))) {
+    throw new TypeError('科室配色格式无效')
+  }
+  const themes = normalizeArchiveDepartmentThemes(source)
+  if (themes.length !== source.length) { throw new TypeError('科室名称为空或重复') }
+  return themes
+}
+
 function themeSignature(themes: ArchiveDepartmentTheme[]) {
   return JSON.stringify(themes)
 }

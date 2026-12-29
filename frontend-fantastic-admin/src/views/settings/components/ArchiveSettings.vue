@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { EffectiveSystemSettings } from '@/utils/system-settings'
+import { ref } from 'vue'
 import ImageDirectoryRoutingSettings from './ImageDirectoryRoutingSettings.vue'
 
 const settings = defineModel<EffectiveSystemSettings>({ required: true })
+const routing = ref<InstanceType<typeof ImageDirectoryRoutingSettings>>()
+defineExpose({ routing })
 </script>
 
 <template>
@@ -12,11 +15,11 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
         <strong data-settings-search-target="image-source" tabindex="-1">默认图片来源</strong><p>设置影像档案袋优先从本地图片服务器或 OSS 读取。</p>
       </div>
       <el-segmented v-model="settings.imageSource" :options="[{ label: '本地图片', value: 'local' }, { label: 'OSS 图片', value: 'oss' }]" block class="full-width image-source-select" />
-      <el-alert class="image-source-hint" type="info" :closable="false" show-icon :title="settings.imageSource === 'local' ? '默认从本地图片服务器读取。' : '优先从 OSS 读取；签名失败时自动回退本地图片。'" />
+      <el-alert class="image-source-hint" type="info" :closable="false" show-icon :title="settings.imageSource === 'local' ? '默认从本地图片服务器读取。' : '已迁移的影像优先使用 OSS。指定 NAS 或 HTTP 节点的影像仍按指定来源读取。'" />
     </div>
     <div class="setting-group">
       <div class="group-heading">
-        <strong data-settings-search-target="archive-view" tabindex="-1">默认浏览方式</strong><p>进入影像档案袋时自动应用。</p>
+        <strong data-settings-search-target="archive-view" tabindex="-1">默认浏览方式</strong><p>下次进入档案袋时应用。本机设置过的列表、预览和缩略图宽度优先。</p>
       </div>
       <div class="control-grid">
         <el-form-item label="影像列表">
@@ -44,13 +47,31 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
         </el-form-item>
       </div>
     </div>
-    <ImageDirectoryRoutingSettings />
+    <ImageDirectoryRoutingSettings ref="routing" />
     <div class="switch-list">
       <div class="switch-row">
-        <div><strong data-settings-search-target="archive-auto-fit" tabindex="-1">自动适应预览区域</strong><p>完整显示图片；关闭后按原始尺寸浏览。</p></div><el-switch v-model="settings.archiveAutoFit" aria-label="自动适应预览区域" />
+        <div><strong data-settings-search-target="archive-auto-fit" tabindex="-1">单页小图缩放</strong><p>普通单页适应窗口。开启后小图最多显示到原始大小，关闭后允许放大。要按 100% 查看，请在阅读器选择「原始尺寸」。</p></div>
+        <el-switch v-model="settings.archiveAutoFit" aria-label="不放大小图" active-text="不放大小图" />
       </div>
       <div class="switch-row">
         <div><strong data-settings-search-target="archive-selection" tabindex="-1">记住选择状态</strong><p>再次进入同一档案时恢复已选影像页。</p></div><el-switch v-model="settings.archiveRememberSelection" aria-label="记住选择状态" />
+      </div>
+    </div>
+    <div class="setting-group">
+      <div class="group-heading">
+        <strong data-settings-search-target="archive-tools" tabindex="-1">影像工具栏与阅读偏好</strong>
+        <p>进入档案袋时应用全院默认值。在「病案阅读设置」可单独调整，按钮顺序、位置、查询焦点和导出提示仅保存在本机。</p>
+      </div>
+      <el-form-item label="阅片布局">
+        <el-segmented v-model="settings.archiveLayoutMode" :options="[{ label: '标准布局', value: 'standard' }, { label: '全景平铺', value: 'wall' }]" class="full-width image-source-select" />
+      </el-form-item>
+      <div class="switch-row">
+        <div><strong>全屏自动长图</strong><p>进入全屏时自动按宽度展开长图，关闭后默认显示整图。</p></div>
+        <el-switch v-model="settings.archiveFullscreenAutoLong" aria-label="全屏自动长图" />
+      </div>
+      <div class="switch-row">
+        <div><strong>工具栏自动隐藏</strong><p>默认收起，悬停时展开。保留手动收起状态。</p></div>
+        <el-switch v-model="settings.archiveToolbarAutoHide" aria-label="工具栏自动隐藏" />
       </div>
     </div>
   </section>

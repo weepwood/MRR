@@ -5,14 +5,21 @@ import { keepReaderToolbarVisible, revealReaderToolbar } from './helpers/reading
 import { settleGeometry } from './helpers/settled-geometry'
 
 // Record only the synthetic image order emitted to the system frame. No device is used.
-async function observeOutputFrame(page: Page) {
-  await page.evaluate(() => {
+async function observeOutputFrame(page: Page, reorderOnFocus = false) {
+  await page.evaluate((reorder) => {
     const append = document.body.appendChild.bind(document.body)
     const outputs: string[][] = []
     document.body.dataset.readerOutputs = '[]'
     document.body.appendChild = ((node: Node) => {
       const result = append(node)
       if (node instanceof HTMLIFrameElement && node.style.width === '0px' && node.contentWindow) {
+        if (reorder) {
+          reorder = false
+          node.contentWindow.focus = () => {
+            const [first, second] = Array.from(node.contentDocument!.images)
+            second.after(first)
+          }
+        }
         node.contentWindow.print = () => {
           outputs.push(Array.from(node.contentDocument!.images, img => new URL(img.src).pathname))
           document.body.dataset.readerOutputs = JSON.stringify(outputs)
@@ -21,7 +28,7 @@ async function observeOutputFrame(page: Page) {
       }
       return result
     }) as typeof document.body.appendChild
-  })
+  }, reorderOnFocus)
   return () => page.evaluate(() => JSON.parse(document.body.dataset.readerOutputs!))
 }
 
@@ -237,4 +244,31 @@ test('已有工具栏配置保持，打印本页可从更多打开，全屏不�
   await viewer.getByRole('button', { name: '更多工具', exact: true }).click()
   await expect(print(viewer)).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('MRR-ADMIN:archive-viewer-toolbar-items'))).toBe('["selection"]')
+})
+
+test('预览或聚焦后清单换序均不送印，修正后仅手动确认的原序两张可输出', async ({ page }) => {
+  await prepareReader(page)
+  await page.goto(`/archive?bah=${firstBah}`)
+  await expect(page.locator('.archive-download-all')).toBeEnabled()
+  const outputs = await observeOutputFrame(page, true)
+  await page.locator('.thumb-check').nth(0).click()
+  await page.locator('.thumb-check').nth(4).click()
+  await page.getByRole('button', { name: '打印选中页面（2）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  await expect(confirm).toBeEnabled()
+  await dialog.locator('.print-paper-frame').evaluate((frame: HTMLIFrameElement) => {
+    const [first, second] = Array.from(frame.contentDocument!.images)
+    second.after(first)
+  })
+  await confirm.click()
+  await expect(dialog).toContainText('预览影像与当前清单不一致')
+  expect(await outputs()).toEqual([])
+  await dialog.getByRole('button', { name: '重新加载', exact: true }).click()
+  await confirm.click()
+  await expect(dialog).toContainText('打印影像清单不符，未送印')
+  expect(await outputs()).toEqual([])
+  await dialog.getByRole('button', { name: '重试打印' }).click()
+  await expect.poll(outputs).toEqual([['/reader-sample/00009401-0.svg', '/reader-sample/00009401-4.svg']])
+  await expect(confirm).toBeEnabled()
 })

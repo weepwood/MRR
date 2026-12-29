@@ -11,7 +11,7 @@ MRR 同时维护根 README、用户手册、内部文档、实时 OpenAPI 和更
 | 内部文档 | 开发、测试、数据库、部署和运维人员 | 架构、配置、迁移、部署、安全、运行手册和故障排查 |
 | Springdoc | 接口调用方和开发者 | 当前运行版本的请求、响应和接口模型 |
 | `CHANGELOG.md` | 发布与审计 | 人工整理的重要新增、变更、修复和已知限制 |
-| 自动 Git 更新记录 | 维护人员 | 当前分支第一父级提交历史 |
+| 自动 Git 更新记录 | 维护人员 | 目标分支可达的提交历史，范围和降级行为见[生成规则](./changelog-workflow.md) |
 
 ## 事实来源优先级
 
@@ -155,6 +155,7 @@ MRR 同时维护根 README、用户手册、内部文档、实时 OpenAPI 和更
 在仓库根目录执行：
 
 ```bash
+python3 -m scripts.check_repository
 python3 scripts/release_baseline.py validate
 ```
 
@@ -162,6 +163,7 @@ python3 scripts/release_baseline.py validate
 
 ```bash
 npm ci
+npm test
 npm run docs:build
 ```
 

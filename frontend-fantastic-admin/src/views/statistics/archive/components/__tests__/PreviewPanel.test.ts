@@ -23,7 +23,7 @@ describe('连续影像滚动同步', () => {
     const wrapper = shallowMount(PreviewPanel, {
       attachTo: document.body,
       props: { image: { imageUrl: '/a.png' } as GalleryImage, previewList: ['/a.png', '/b.png', '/c.png'], index: 0, total: 3, isSelected: false, displayMode: 'scroll', onSelect },
-      global: { directives: { loading: () => {} }, stubs: { ElButton: true } },
+      global: { directives: { loading: () => {} }, stubs: { ElButton: true, ContinuousPageBatch: false } },
     })
     const runFrame = () => {
       const callbacks = [...frames.values()]

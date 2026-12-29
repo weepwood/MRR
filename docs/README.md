@@ -58,4 +58,6 @@
 
 ## 更新时检查
 
-在根目录运行 `python3 scripts/check_engineering_docs.py` 和 `python3 scripts/check_main_branch_references.py`。前者检查入门版本、分支示例及 Agent 入口的本地文件链接，不验证外部网址和页内锚点。用户或内部手册有改动时，再构建对应文档站点。
+菜单路径需同时核对[路由与权限](../frontend-fantastic-admin/src/router/routes.ts)和[菜单合并规则](../frontend-fantastic-admin/src/store/menu-workspaces.ts)。同一路由可能是独立入口，也可能只在工作区中显示为一个视图。
+
+在根目录运行 `python3 -m scripts.check_repository` 和 `python3 scripts/check_main_branch_references.py`。前者包括入门版本、产品与用户更新说明的版本标题、分支示例和主要入口的本地文件链接。外部网址和页内锚点需另验。修改手册后在 `vitepress-doc` 运行 `npm test` 和 `npm run docs:build`，再检查两个站点的导航、搜索及图示。生成记录的处理见[文档构建说明](../vitepress-doc/README.md#更新日志)。

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { UploadFile, UploadFiles, UploadInstance, UploadRawFile, UploadUserFile } from 'element-plus'
 import type { DataExchangeDataset, DataExchangeImportResult } from '@/api/modules/data-exchange'
+import dayjs from 'dayjs'
 import { ElMessage, genFileId } from 'element-plus'
 import { Download, Upload as UploadFilled } from 'lucide-vue-next'
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, useTemplateRef, watch } from 'vue'
@@ -32,6 +33,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   imported: [result: DataExchangeImportResult]
+  writeUnconfirmed: []
 }>()
 
 const uploadRef = ref<UploadInstance>()
@@ -58,6 +60,26 @@ const datasetCodes: Record<DataExchangeDataset, DataExchangeImportResult['datase
   'archive-boxes': 'MR_ARCHIVE_BOX_RECORD',
   'scan': 'MR_SCAN',
 }
+const unconfirmedMessage = '未能确认导入结果，请核对数据后再操作'
+
+// 回执也决定是否允许正式写入。旧服务可缺少展示字段，但不能忽略错误或混用两次请求。
+function validReceipt(receipt: DataExchangeImportResult | undefined, dryRun: boolean): receipt is DataExchangeImportResult {
+  if (!receipt || receipt.dataset !== datasetCodes[props.dataset] || receipt.dryRun !== dryRun) { return false }
+  const { validRows, insertedRows, updatedRows, duplicateRows, errorRows, totalRows, errors, errorsTruncated } = receipt
+  const counts = [validRows, insertedRows, updatedRows, duplicateRows, errorRows]
+  if (totalRows !== undefined) { counts.push(totalRows) }
+  if (!counts.every(value => Number.isSafeInteger(value) && value >= 0)
+    || (errorsTruncated !== undefined && typeof errorsTruncated !== 'boolean')
+    || !Array.isArray(errors)) { return false }
+  if (receipt.canImport === true) {
+    return errorRows === 0 && !errors.length && !errorsTruncated
+      && (totalRows === undefined || validRows <= totalRows) && insertedRows + updatedRows <= validRows
+  }
+  return receipt.canImport === false && errorRows > 0 && errors.length > 0 && !insertedRows && !updatedRows
+    && errors.every(item => item && Number.isSafeInteger(item.rowNumber) && item.rowNumber > 0
+      && typeof item.message === 'string' && typeof item.field === 'string' && typeof item.value === 'string')
+}
+
 // 新旧服务可能交替响应。只有本次回执明确提供了变化数时才显示，不能把缺失当作零。
 function statisticsCounts(receipt: DataExchangeImportResult) {
   const { matchedRows, changedRows } = receipt
@@ -94,7 +116,7 @@ onBeforeUnmount(() => { mounted.value = false })
 
 const canCommit = computed(() => {
   return available.value && !!selectedFile.value && selectedFile.value === validatedFile.value
-    && !!result.value?.canImport
+    && result.value?.canImport === true
     && result.value.dryRun
     && result.value.errorRows === 0
 })
@@ -118,11 +140,20 @@ function resetResult() {
   fileIssue.value = ''
 }
 
-// 文件级拒绝没有可展示的行级回执。只接收当前文件的业务错误，其余异常沿用统一处理。
-function reportFileIssue(error: unknown, version: number) {
-  if (!(error instanceof Error) || !('code' in error) || error.code !== 400) { throw error }
-  if (version !== generation || !available.value) { return }
-  fileIssue.value = getRequestErrorMessage(error)
+function markUnconfirmed() {
+  fileIssue.value = unconfirmedMessage
+  emit('writeUnconfirmed')
+}
+
+// 文件级拒绝有明确的修正提示。写入失联则提示先核对，不能断言没有写入。
+function reportFileIssue(error: unknown, version: number, writing = false) {
+  const current = version === generation && available.value
+  if (error instanceof Error && 'code' in error && error.code === 400) {
+    if (current) { fileIssue.value = getRequestErrorMessage(error) }
+    return
+  }
+  if (writing && current) { markUnconfirmed() }
+  throw error
 }
 
 function handleFileChange(uploadFile: UploadFile, uploadFiles: UploadFiles) {
@@ -156,8 +187,9 @@ async function validateFile() {
   try {
     const response = await importDataExchangeFile(props.dataset, file, true)
     if (version !== generation || !available.value) { return }
-    if (response.data?.dataset !== datasetCodes[props.dataset] || response.data.dryRun !== true) {
-      ElMessage.warning('校验回执不匹配，请重新校验')
+    if (!validReceipt(response.data, true)) {
+      fileIssue.value = '校验回执不匹配，请重新校验'
+      ElMessage.warning(fileIssue.value)
       return
     }
     validatedFile.value = file
@@ -199,8 +231,9 @@ async function commitImport() {
     resetResult()
     const response = await importDataExchangeFile(dataset, file, false)
     if (version !== generation || !available.value) { return }
-    if (response.data?.dataset !== datasetCodes[dataset] || response.data.dryRun !== false) {
-      ElMessage.warning('未能确认导入结果，请核对数据后再操作')
+    if (!validReceipt(response.data, false)) {
+      markUnconfirmed()
+      ElMessage.warning(fileIssue.value)
       return
     }
     result.value = response.data
@@ -212,17 +245,21 @@ async function commitImport() {
     ElMessage.success(`导入完成：新增 ${response.data.insertedRows} 条${updates}，跳过重复 ${response.data.duplicateRows} 条`)
     emit('imported', response.data)
   }
-  catch (error) { reportFileIssue(error, version) }
+  catch (error) { reportFileIssue(error, version, true) }
   finally {
     importing.value = false
   }
 }
 
 async function downloadTemplate() {
+  if (!available.value || downloadingTemplate.value) { return }
+  const dataset = props.dataset
+  const epoch = user.sessionEpoch
   downloadingTemplate.value = true
   try {
-    const response = await downloadDataExchangeTemplate(props.dataset)
-    downloadResponseBlob(response, `${props.dataset}-template.csv`)
+    const response = await downloadDataExchangeTemplate(dataset)
+    if (!available.value || epoch !== user.sessionEpoch || props.dataset !== dataset) { return }
+    downloadResponseBlob(response, `${dataset}-template.csv`)
   }
   finally {
     downloadingTemplate.value = false
@@ -243,11 +280,7 @@ function downloadErrorReport() {
       error.value,
     ]),
   )
-  downloadBlob(report, `${props.dataset}-validation-errors-${today()}.csv`)
-}
-
-function today() {
-  return new Date().toISOString().slice(0, 10)
+  downloadBlob(report, `${props.dataset}-validation-errors-${dayjs().format('YYYY-MM-DD')}.csv`)
 }
 </script>
 
@@ -291,7 +324,7 @@ function today() {
             <div class="el-upload__tip">
               支持 CSV / XLSX / XLS，{{ maxFileSize }}，最多 100,000 行。CSV 支持 UTF-8、UTF-16 和 GB18030。
               <p class="import-safety">
-                <strong>先校验，后写入。</strong>表头必须与模板一致。存在格式或关联错误时，本次文件不会写入数据库。
+                <strong>先校验，后写入。</strong>表头必须与模板一致。CSV 空字段请保留分隔符。存在格式或关联错误时，本次文件不会写入数据库。
               </p>
               <p v-if="dataset === 'scan'" class="import-safety">
                 导入命中停用或状态未知的同路径记录时，整批暂停。
@@ -360,11 +393,11 @@ function today() {
         <div class="result-summary mrr-stat-strip" :class="{ 'result-summary--statistics': statistics }">
           <div class="summary-item mrr-stat-tile">
             <span class="mrr-stat-tile__label">文件编码</span>
-            <strong class="mrr-stat-tile__value">{{ result.encoding }}</strong>
+            <strong class="mrr-stat-tile__value">{{ result.encoding || '—' }}</strong>
           </div>
           <div class="summary-item mrr-stat-tile">
             <span class="mrr-stat-tile__label">数据行</span>
-            <strong class="mrr-stat-tile__value">{{ result.totalRows }}</strong>
+            <strong class="mrr-stat-tile__value">{{ result.totalRows ?? '—' }}</strong>
           </div>
           <div class="summary-item mrr-stat-tile">
             <span class="mrr-stat-tile__label">有效唯一行</span>

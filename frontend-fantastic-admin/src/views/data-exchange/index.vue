@@ -8,6 +8,7 @@ import type {
   ScanExchangeFilters,
   StatisticsExchangeFilters,
 } from '@/api/modules/data-exchange'
+import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 import { Download } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref, useId, watch } from 'vue'
@@ -237,7 +238,7 @@ async function exportDataset(tab: ExchangeTab, next = false) {
       : await readDatasetVolume(tab, response.data, response.headers, cursor?.toString())
     if (version !== exportVersion) { return }
     const suffix = cursor ? `-after-${cursor}` : ''
-    downloadBlob(response.data, `${files[tab]}-${today()}${suffix}.csv`)
+    downloadBlob(response.data, `${files[tab]}-${dayjs().format('YYYY-MM-DD')}${suffix}.csv`)
     volume.value = receipt
   }
   catch {
@@ -301,10 +302,6 @@ function resetScanFilters() {
     afterId: undefined,
   })
 }
-
-function today() {
-  return new Date().toISOString().slice(0, 10)
-}
 </script>
 
 <template>
@@ -358,6 +355,8 @@ function today() {
             description="系统会跳过文件内完全重复的行，以及与数据库已有记录完全重复的行。"
             :fields="patientFields"
             max-file-size="单文件不超过 20 MB"
+            @imported="resetVolume"
+            @write-unconfirmed="resetVolume"
           />
           <MrrSectionCard v-else title="患者数据字段" description="当前账号只能导出；以下为导出文件包含的字段。">
             <div class="mrr-field-grid">
@@ -407,6 +406,8 @@ function today() {
             description="按上架号匹配已有登记，只更新内容有变化的行。无上架号的记录按完整业务字段去重。新增和更新会触发主档同步。"
             :fields="statisticsFields"
             max-file-size="单文件不超过 50 MB"
+            @imported="resetVolume"
+            @write-unconfirmed="resetVolume"
           />
         </div>
       </el-tab-pane>
@@ -504,6 +505,8 @@ function today() {
             description="导入前解析稳定 archive_id；无法唯一关联病案主档或同一病案存在冲突时整批拒绝。"
             :fields="archiveBoxFields"
             max-file-size="单文件不超过 20 MB"
+            @imported="resetVolume"
+            @write-unconfirmed="resetVolume"
           />
         </div>
       </el-tab-pane>
@@ -577,6 +580,8 @@ function today() {
             description="系统按 folder 和 filename 定位文件，跳过完全重复的记录，已有路径的分类或受保护的文件大小冲突时整批退回。新路径创建扫描记录并关联病案主档。浏览器仅支持小批量导入。全量迁移请使用分卷 CSV 和后端批量处理流程。"
             :fields="scanFields"
             max-file-size="单文件不超过 50 MB"
+            @imported="resetVolume"
+            @write-unconfirmed="resetVolume"
           />
         </div>
       </el-tab-pane>

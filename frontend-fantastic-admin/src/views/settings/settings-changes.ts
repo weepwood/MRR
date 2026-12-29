@@ -1,4 +1,6 @@
 import type { SettingsSection } from './composables/useUnifiedSettings'
+import type { EffectiveSystemSettings } from '@/utils/system-settings'
+import { includePrintOriginals } from '@/utils/archive-print-template'
 
 export interface SettingsChange {
   key: string
@@ -57,8 +59,22 @@ const settingFields: Record<string, SettingFieldMeta> = {
   archivePreviewMode: { label: '预览模式', section: 'archive', options: { single: '单页', scroll: '连续滚动' } },
   archiveThumbnailSize: { label: '缩略图宽度', section: 'archive', unitSuffix: ' px' },
   archivePreloadCount: { label: '首批渲染数量', section: 'archive', unitSuffix: ' 张' },
-  archiveAutoFit: { label: '自动适应预览区域', section: 'archive', type: 'boolean' },
+  archiveAutoFit: { label: '单页小图缩放', section: 'archive', options: { true: '不放大小图', false: '允许放大小图' } },
   archiveRememberSelection: { label: '记住选择状态', section: 'archive', type: 'boolean' },
+
+  archiveLayoutMode: { label: '阅片布局', section: 'archive', options: { standard: '标准布局', wall: '全景平铺' } },
+  archiveFullscreenAutoLong: { label: '全屏自动长图', section: 'archive', type: 'boolean' },
+  archiveToolbarAutoHide: { label: '工具栏自动隐藏', section: 'archive', type: 'boolean' },
+
+  archivePrintTemplate: { label: '默认打印模板', section: 'print', options: { single: 'A4 单图', double: 'A4 双图' } },
+  archivePrintSingleOrientation: { label: '单图方向', section: 'print', options: { portrait: '纵向', landscape: '横向' } },
+  archivePrintSingleMargin: { label: '单图页边距', section: 'print', unitSuffix: ' mm' },
+  archivePrintSingleAutoRotate: { label: '单图自动旋转', section: 'print', type: 'boolean' },
+  archivePrintSinglePageNumbers: { label: '单图页码', section: 'print', type: 'boolean' },
+  archivePrintDoubleOrientation: { label: '双图方向', section: 'print', options: { portrait: '纵向', landscape: '横向' } },
+  archivePrintDoubleMargin: { label: '双图页边距', section: 'print', unitSuffix: ' mm' },
+  archivePrintDoubleAutoRotate: { label: '双图自动旋转', section: 'print', type: 'boolean' },
+  archivePrintDoublePageNumbers: { label: '双图页码', section: 'print', type: 'boolean' },
 
   archiveWatermarkEnabled: { label: '显示访问水印', section: 'security', type: 'boolean' },
   archiveWatermarkOpacity: { label: '水印透明度', section: 'security', unitSuffix: '%' },
@@ -69,6 +85,22 @@ const settingFields: Record<string, SettingFieldMeta> = {
   developerModeEnabled: { label: '兼容旧版影像档案袋调用', section: 'developer', type: 'boolean' },
   developerModeApiAccessEnabled: { label: '登录后跳过 API 业务权限', section: 'developer', type: 'boolean' },
   developerModeAllowedSources: { label: '允许访问的客户端 IP / 网段', section: 'developer' },
+} satisfies Record<keyof EffectiveSystemSettings, SettingFieldMeta>
+
+export function sectionKeys(section: SettingsSection) {
+  return Object.keys(settingFields).filter(key => settingFields[key].section === section) as (keyof EffectiveSystemSettings)[]
+}
+
+export function expectedValues(changedKeys: string[], originals: Record<string, string>, snapshot?: Record<string, string>) {
+  const keys = new Set(changedKeys)
+  includePrintOriginals(keys, snapshot?.archivePrintTemplate)
+  for (const group of [
+    ['systemAdminContactEnabled', 'systemAdminPublicVisible', 'systemAdminPhone', 'systemAdminEmail'],
+    ['developerModeEnabled', 'developerModeAllowedSources', 'developerModeApiAccessEnabled'],
+  ]) {
+    if (group.some(key => keys.has(key))) { group.forEach(key => keys.add(key)) }
+  }
+  return Object.fromEntries([...keys].map(key => [key, originals[key] ?? null]))
 }
 
 // 声明顺序即清单顺序，与左侧分类、页面分组从上到下保持一致。

@@ -8,6 +8,7 @@ import com.zjcxph.imgapi.mapper.SystemSettingMapper;
 import com.zjcxph.imgapi.service.DeveloperApiAccessService;
 import com.zjcxph.imgapi.service.DeveloperModeService;
 import com.zjcxph.imgapi.service.SystemSettingService;
+import com.zjcxph.imgapi.setting.ArchiveDefaults;
 import com.zjcxph.imgapi.setting.SettingRegistry;
 import com.zjcxph.imgapi.utils.AuthContext;
 import org.slf4j.Logger;
@@ -20,6 +21,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -74,6 +77,44 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         return setting != null ? setting.getSettingValue() : null;
     }
 
+    private static final List<Set<String>> RELATED_KEYS = List.of(
+            Set.of("systemAdminContactEnabled", "systemAdminPublicVisible", "systemAdminPhone", "systemAdminEmail"),
+            Set.of(DeveloperModeService.SETTING_KEY, DeveloperModeService.ALLOWED_SOURCES_SETTING_KEY,
+                    DeveloperApiAccessService.SETTING_KEY),
+            Set.of(OCR_ENABLED, OCR_PROFILE));
+
+    @Override
+    @Transactional
+    public void changeIfUnchanged(Map<String, String> changes, String deleteKey, Map<String, String> expected) {
+        if ((deleteKey == null) == changes.isEmpty()) {
+            throw new BusinessException(400, "请指定一组修改或一个待恢复的设置");
+        }
+        Set<String> keys = deleteKey == null ? changes.keySet() : Set.of(deleteKey);
+        if (!expected.keySet().containsAll(keys)
+                || ArchiveDefaults.missingOriginals(changes, deleteKey, expected.keySet())
+                || RELATED_KEYS.stream()
+                .anyMatch(group -> group.stream().anyMatch(keys::contains) && !expected.keySet().containsAll(group))) {
+            throw new BusinessException(409, "设置缺少原值，请刷新页面后重新核对");
+        }
+
+        // 已有固定快照的外层事务在等到表锁之后仍可能看到旧值，不能用它判定原值一致。
+        if (systemSettingMapper.hasIncompatibleChangeIsolation()) {
+            throw new BusinessException(409, "无法在当前事务中核对系统设置，请使用 READ COMMITTED 事务重新提交");
+        }
+        // 比较和写入共用一个短事务，包含尚未插入的键。普通读取不需等待。
+        systemSettingMapper.lockForChange();
+        Map<String, String> current = getAllSettings();
+        if (expected.entrySet().stream().anyMatch(entry ->
+                !Objects.equals(current.get(entry.getKey()), entry.getValue()))) {
+            throw new BusinessException(409, "设置已被其他人修改，请核对最新值后再保存");
+        }
+        if (deleteKey == null) {
+            saveSettings(changes, null);
+        } else {
+            deleteSetting(deleteKey);
+        }
+    }
+
     @Override
     @Transactional
     public void saveSettings(Map<String, String> settings, String updatedBy) {
@@ -116,6 +157,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         // 注册表驱动的校验：负责类型与安全值域，未注册的键不受约束（保持既有设置键行为）。
         for (Map.Entry<String, String> entry : settings.entrySet()) {
             settingRegistry.validate(entry.getKey(), entry.getValue());
+            ArchiveDefaults.validate(entry.getKey(), entry.getValue());
             if (ImageDirectoryRoutingRules.KEY.equals(entry.getKey())) {
                 var routing = ImageDirectoryRoutingRules.parse(entry.getValue());
                 if (!routing.inherited()) {

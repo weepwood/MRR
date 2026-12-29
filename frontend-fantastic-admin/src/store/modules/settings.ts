@@ -143,6 +143,8 @@ export const useSettingsStore = defineStore(
      * 而这些键并不在推送白名单里——原实现每次都会向服务端写一遍完全相同的内容。
      */
     let lastSyncedUiSettings = ''
+    let originalUiSettings: string | null = null
+    let pendingUiPush: Promise<boolean> | undefined
 
     /** 当前登录会话是否具备把界面配置写入服务端的能力。 */
     function canSyncUiSettingsToServer(): boolean {
@@ -376,21 +378,23 @@ export const useSettingsStore = defineStore(
       }
       try {
         const { saveSystemSettings } = await import('@/api/modules/settings')
-        await saveSystemSettings({
-          [UI_SETTINGS_SERVER_KEY]: payload,
-        })
+        if (readAuthStorage().token !== session.token) { return false }
+        await saveSystemSettings({ [UI_SETTINGS_SERVER_KEY]: payload }, { [UI_SETTINGS_SERVER_KEY]: originalUiSettings })
+        if (readAuthStorage().token !== session.token) { return false }
+        originalUiSettings = payload
         lastSyncedUiSettings = payload
         uiSettingsSyncState.value = 'synced'
         return true
       }
       catch (error) {
+        if (readAuthStorage().token !== session.token) { return false }
         if (isForbiddenError(error)) {
           // 权限可能在会话期内被回收，此时同样降级为仅本机生效。
           uiSettingsSyncState.value = 'local-only'
           return false
         }
         uiSettingsSyncState.value = 'failed'
-        notify.error('界面外观已保存在本机，但同步到全站失败，请稍后重试')
+        notify.error('界面外观已保存在本机，但同步到全站失败，请重新加载核对全站设置')
         return false
       }
     }
@@ -402,9 +406,21 @@ export const useSettingsStore = defineStore(
       if (uiSettingsPushTimer !== undefined) {
         window.clearTimeout(uiSettingsPushTimer)
       }
+      const token = readAuthStorage().token
       uiSettingsPushTimer = window.setTimeout(() => {
         uiSettingsPushTimer = undefined
-        void pushUiSettings()
+        // 等待上一次写入确认后再取最新草稿和原值。切换账号或结果未知时不补发。
+        const previous = pendingUiPush
+        const push = async () => {
+          if (previous && !await previous) { return false }
+          if (readAuthStorage().token !== token) { return false }
+          return pushUiSettings()
+        }
+        const current = push()
+        pendingUiPush = current
+        void current.finally(() => {
+          if (current === pendingUiPush) { pendingUiPush = undefined }
+        })
       }, UI_SETTINGS_PUSH_DELAY_MS)
     }
 
@@ -431,14 +447,18 @@ export const useSettingsStore = defineStore(
       try {
         const { getUiSettings } = await import('@/api/modules/settings')
         const response = await getUiSettings()
+        if (readAuthStorage().token !== session.token) { return false }
         const raw = response.data?.[UI_SETTINGS_SERVER_KEY]
         if (!raw) {
+          originalUiSettings = null
+          lastSyncedUiSettings = ''
           return true
         }
         const parsed = JSON.parse(raw)
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           return true
         }
+        originalUiSettings = raw
         settings.value = merge(parsed as Partial<Settings.all>, settings.value)
         settings.value.app.routeBaseOn = 'frontend'
         writeLocalAppSettings()

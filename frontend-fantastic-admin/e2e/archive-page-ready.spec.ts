@@ -111,11 +111,22 @@ test('连续浏览只按当前页判断，失败页重试成功后恢复按键�
   await prepareReader(page)
   await page.addInitScript(() => localStorage.setItem('MRR-ADMIN:archive-local-preferences', JSON.stringify({ archivePreviewMode: 'scroll' })))
   await page.route('**/reader-sample/*-1.svg', route => fail ? route.fulfill({ status: 503, body: '' }) : route.fallback())
-  await page.goto(`/archive?bah=${firstBah}&page=2`)
-  await expect(page.locator('.archive-download-all')).toBeEnabled()
+  const first = holdRequest()
+  await page.route('**/reader-sample/*-0.svg', async (route) => {
+    await first.ready
+    await route.fallback()
+  })
   const panel = page.locator('.preview-panel')
   const category = panel.getByRole('combobox', { name: '影像分类' })
   const retry = panel.getByRole('button', { name: '重试当前影像' })
+  try {
+    await page.goto(`/archive?bah=${firstBah}&page=2`, { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('.archive-download-all')).toBeEnabled()
+    await expect(retry).toBeVisible()
+  }
+  finally { first.release() }
+  // 上一页的原图撑开占位页，当前失败页的重试操作仍要可见。
+  await expect(panel.locator('.continuous-page').first().locator('img')).toHaveClass(/is-loaded/)
   await expect(retry).toBeInViewport()
   await panel.press('Enter')
   await expect(selection(page)).toHaveText('已选 0 张')

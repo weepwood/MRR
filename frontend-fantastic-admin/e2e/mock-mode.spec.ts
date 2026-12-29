@@ -65,7 +65,7 @@ test.describe('无后端 Mock 模式', () => {
     expect(filtered.data.list.every((item: { btype: number }) => item.btype === 1)).toBe(true)
 
     const settingsResponse = await request.put('/proxy/api/v1/settings/mock.test', {
-      data: { value: 'enabled' },
+      data: { value: 'enabled', _expected: { 'mock.test': null } },
     })
     expect(settingsResponse.ok()).toBe(true)
 

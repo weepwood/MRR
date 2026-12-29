@@ -38,11 +38,46 @@ OpenAPI YAML：/v3/api-docs.yaml
 | 系统监控 | 数据库、连接池、运行指标 | `system:read` |
 | 数据质量 | 手动执行、批次和问题明细 | 摘要 system:read；异常样本 system:read + record:read；检查写入 system:manage；工单与人工决策 system:manage + record:manage |
 | 系统设置 | 读取、保存和删除运行时设置 | 读 `system:read`，写与删 `system:manage` |
+| 阅片与打印默认值 | 影像列表、预览模式、缩略图宽度、首批渲染数量、小图缩放、记住选择、工作区布局、全屏长图、工具栏自动隐藏和 A4 模板 | `record:read`（`GET /api/v1/settings/archive`） |
 | 界面外观设置 | 全局外观与导航外链 | 仅需登录（`GET /api/v1/settings/ui`） |
 | 文档会话 | 签发用户或内部文档 Cookie | 按目标文档校验 |
 | 公开状态 | 当前状态、每日可用率、异常区间 | 公开且脱敏 |
 
-关于界面外观设置的例外：`GET /api/v1/settings/ui` 由 `@AuthenticatedOnly` 保护，只要求登录会话，不要求 `system:read`。原因是它只承载需要被全体登录用户同步的展示型配置，且**仅返回 `adminAppSettings` 一个键**，不暴露任何安全或运维参数。写入仍走 `PUT /api/v1/settings`，需要 `system:manage`；因此无该权限的账号只能在本机生效，前端会明确提示生效范围。
+阅片接口只返回白名单内已配置的键，未配置的项使用内置默认值。它不会返回水印、身份证策略、目录规则或运维参数。另一个独立接口 `GET /api/v1/settings/ui` 只返回已配置的 `adminAppSettings`，不要求 `system:read`。前端仅为有管理权限的账号同步全局外观与外链。
+
+下表列出新增白名单。所有值以字符串传输。打印预览在每次跟随全院打开时读取一次，服务端校验取值，投影时过滤不合规的新字段。
+
+| 键 | 值与内置默认 |
+| --- | --- |
+| `archiveLayoutMode` | `standard`（默认）或 `wall` |
+| `archiveFullscreenAutoLong`、`archiveToolbarAutoHide` | `true` 或 `false`，分别默认关闭和开启 |
+| `archivePrintTemplate` | `single`（默认）或 `double` |
+| `archivePrintSingleOrientation`、`archivePrintDoubleOrientation` | `portrait` 或 `landscape`，分别默认纵向和横向 |
+| `archivePrintSingleMargin`、`archivePrintDoubleMargin` | 0 至 50 的十进制整数，默认 2 mm |
+| `archivePrintSingleAutoRotate`、`archivePrintDoubleAutoRotate` | `true`（默认）或 `false` |
+| `archivePrintSinglePageNumbers`、`archivePrintDoublePageNumbers` | `true` 或 `false`（默认） |
+
+### 系统设置的条件写入
+
+批量保存、单项保存与清除覆盖都需要 `system:manage`。请求体中的 `_expected` 逐项提供上次读取的原始字符串。键不存在时传 JSON 的 `null`，已保存的空串传 `""`。运行参数取 `overrideValue`，不能用格式化后的值或 `effectiveValue` 代替原值。
+
+| 操作 | 合成请求体示例 |
+| --- | --- |
+| `PUT /api/v1/settings` | `{"archiveThumbnailSize":"240","_expected":{"archiveThumbnailSize":"200"}}` |
+| `PUT /api/v1/settings/archiveThumbnailSize` | `{"value":"240","_expected":{"archiveThumbnailSize":null}}` |
+| `DELETE /api/v1/settings/archiveThumbnailSize` | `{"_expected":{"archiveThumbnailSize":"240"}}` |
+
+批量正文只写改动的键。以下联动组中，只要修改或删除其中任一键，就要在 `_expected` 中附上全组原值。
+
+- `systemAdminContactEnabled`、`systemAdminPublicVisible`、`systemAdminPhone`、`systemAdminEmail`。
+- `developerModeEnabled`、`developerModeAllowedSources`、`developerModeApiAccessEnabled`。
+- `ocrEnabled`、`ocrProfile`。
+
+编辑或删除某套模板的任一排版参数，需核对该套全部四项和 `archivePrintTemplate`。切换默认模板时核对选择器和目标套的四项，删除选择器时核对单图。一次涉及多套时合并应核对的键。模板之外的阅读默认值仍独立核对。
+
+比较和写入在同一事务中完成。缺少原值或原值已变化时返回业务码 `409`，本批不落库。重新读取后核对差异，再确认保存。响应丢失时先查最新值，避免重复提交。
+
+升级时同步更新前端、后端及其他写入方，刷新已打开的旧页面。现场确认代理保留 DELETE 的 JSON 请求体。回退前暂停编辑并核对已写入内容，前后端一起回退。
 
 关于文档会话：`/v3/api-docs`、`/v3/api-docs.yaml`、`/swagger-ui/**` 与 `/swagger-ui.html` 由后端文档访问拦截器校验 `MRR_DOCS_ACCESS` Cookie，未携带有效会话时返回 401，权限不足时返回 403。
 
@@ -133,7 +168,19 @@ search:read
 
 ### 身份证查询
 
-前端 POST 提交明文身份证号，后端返回脱敏信息和不透明令牌。浏览器刷新恢复使用令牌 GET 查询。具体 DTO 以 Springdoc 为准。
+档案袋的关联住院查询使用 `/api/v1/search/archive-cases`，需要 `search:read` 和有效登录会话。患者精确查询、扫描页搜索和外部 Ticket 各自使用独立接口。
+
+| 操作 | 请求与结果 |
+| --- | --- |
+| 首次查询 | 通过 HTTPS 发出 POST，请求体字段为 `idCard`。返回脱敏号码、关联住院和不透明令牌 |
+| 页面恢复 | 以 GET 参数 `id` 传递原令牌。返回相同令牌，刷新不续期 |
+| 令牌过期、版本不符或会话改变 | 请用户重新登录或重新填写表单。不得改用明文 URL 重试 |
+
+令牌有效期及会话绑定见[身份证令牌](./security.md#aes-与身份证令牌)。禁止记录完整号码、令牌或完整查询地址。
+
+## 统计导入回执
+
+`POST /api/v1/data-exchange/statistics/import` 需要 `record:edit`。在成功回执中，`insertedRows` 为新增数，`matchedRows` 为匹配已有行数，兼容字段 `updatedRows` 也表示匹配数。`changedRows` 在预检时代表预计变化，正式提交后代表实际变化。原样重放一条已有上架号的记录会匹配 1 行、变化 0 行。旧回执缺少变化数时，客户端应显示「匹配已有（含未变化）」，不能据此推断写入量。
 
 ## 公开状态接口
 

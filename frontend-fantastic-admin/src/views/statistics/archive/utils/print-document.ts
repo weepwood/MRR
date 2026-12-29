@@ -1,6 +1,8 @@
 import type { GalleryImage } from '../types'
 import type { PrintEnhancement } from './print-enhancement'
+import type { LocalPrintLayout } from '@/utils/archive-print-template'
 import { ARCHIVE_PRINT_MAX_IMAGES } from '@/utils/archive-export-budget'
+import { defaultPrintTemplates, parsePrintTemplates, printGrid, printTemplateLayout } from '@/utils/archive-print-template'
 import { getTypeLabel } from '../constants'
 import { defaultEnhancement, validateEnhancement } from './print-enhancement'
 
@@ -53,6 +55,20 @@ export function defaultPrintSettings(): PrintSettings {
   }
 }
 
+export function initialPrintLayout(local?: LocalPrintLayout, raw?: Record<string, string>) {
+  const templates = local ? defaultPrintTemplates : parsePrintTemplates(raw ?? {})
+  const id = local ?? templates.archivePrintTemplate
+  const layout = printTemplateLayout(templates, id === 'four' ? 'single' : id)
+  const perPage: PrintSettings['perPage'] = id === 'four' ? 4 : layout.perPage
+  const prefix = id === 'double' ? 'archivePrintDouble' : 'archivePrintSingle'
+  const configured = raw && Object.keys(defaultPrintTemplates).some(key => (key.startsWith(prefix) || key === 'archivePrintTemplate') && raw[key] !== undefined)
+  const source = local ? '本机' : configured ? '全院' : '内置'
+  const label = id === 'four' ? '四图' : id === 'double' ? '双图' : '单图'
+  return { layout: { ...layout, perPage } as const, label: `${source} A4 ${label}` }
+}
+
+export type InitialPrintLayout = ReturnType<typeof initialPrintLayout>
+
 function escape(value: unknown) {
   return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
@@ -93,16 +109,7 @@ export function createPrintPlan(images: readonly GalleryImage[], settings: Print
     }
     return { ...image, imageUrl: src }
   })
-  const columns = settings.perPage === 4 || (settings.perPage === 2 && width > height) ? 2 : 1
-  const rows = settings.perPage / columns
-  const headerHeight = settings.header ? 7 : 0
-  const footerHeight = settings.pageNumbers || settings.footer ? 7 : 0
-  const gap = 3
-  const contentWidth = width - margins.left - margins.right
-  // A small fixed allowance prevents rounding into an extra blank sheet.
-  const contentHeight = height - 0.6 - margins.top - margins.bottom - headerHeight - footerHeight
-  const cellWidth = (contentWidth - gap * (columns - 1)) / columns
-  const cellHeight = (contentHeight - gap * (rows - 1)) / rows
+  const { columns, rows, headerHeight, footerHeight, gap, cellWidth, cellHeight } = printGrid(width, height, settings)
   const borderWidth = settings.borderEnabled ? settings.borderWidth : 0
   const imageBoxHeight = cellHeight - (settings.originalPages ? 5 : 0)
   const imageWidth = cellWidth - borderWidth * 2
@@ -163,7 +170,8 @@ export function buildPrintDocument(plan: PrintPlan, previewIndex?: number) {
     .print-page { position:relative; width:${width}mm; height:${height - 0.6}mm; padding:${s.margins.top}mm ${s.margins.right}mm ${s.margins.bottom}mm ${s.margins.left}mm; overflow:hidden; break-after:page; page-break-after:always; break-inside: avoid; page-break-inside:avoid; }
     .print-page:last-child { break-after:auto; page-break-after:auto; }
     header,footer { height:7mm; font-size:9pt; display:flex; align-items:center; overflow:hidden; white-space:nowrap; }
-    footer { justify-content:space-between; gap:3mm; }
+    footer > :first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    footer > :last-child:not(:empty) { flex:0 0 20mm; text-align:right; }
     .print-grid { display:grid; grid-template-columns:repeat(${plan.columns},${cellWidth}mm); grid-template-rows:repeat(${plan.rows},${cellHeight}mm); gap:${plan.gap}mm; }
     .print-cell { width:${cellWidth}mm; height:${cellHeight}mm; overflow:hidden; }
     .print-image-box { position:relative; width:${cellWidth}mm; height:${imageBoxHeight}mm; border:${borderWidth}mm solid #111827; overflow:hidden; }

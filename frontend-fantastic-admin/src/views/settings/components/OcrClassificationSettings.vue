@@ -20,6 +20,7 @@ interface OcrSettingsModel {
   classificationAutoApplyEnabled: boolean
 }
 
+const props = defineProps<{ readOnly?: boolean }>()
 const defaults: OcrSettingsModel = {
   ocrEnabled: false,
   ocrProfile: '',
@@ -35,6 +36,7 @@ const defaults: OcrSettingsModel = {
 
 const settings = reactive<OcrSettingsModel>({ ...defaults })
 const savedSnapshot = ref('')
+let originals: Record<string, string> = {}
 const loading = ref(false)
 /**
  * 是否已从服务器读到真实配置。读取成功前表单里只有前端默认值：
@@ -86,6 +88,7 @@ async function loadSettings() {
   try {
     const response = await getSystemSettings()
     const values = response.data || {}
+    originals = { ...values }
     settings.ocrEnabled = parseBoolean(values.ocrEnabled, defaults.ocrEnabled)
     settings.ocrProfile = String(values.ocrProfile ?? defaults.ocrProfile).trim()
     settings.ocrLanguages = String(values.ocrLanguages ?? defaults.ocrLanguages).trim()
@@ -134,6 +137,7 @@ function validate() {
 }
 
 async function saveSettings() {
+  if (saving.value || loading.value || props.readOnly) { return false }
   if (!loaded.value) {
     ElMessage.warning('OCR 设置尚未从服务器读取成功，请重新加载后再保存')
     return false
@@ -143,8 +147,18 @@ async function saveSettings() {
   }
   saving.value = true
   try {
-    await saveSystemSettings(serialize())
-    savedSnapshot.value = JSON.stringify(serialize())
+    const snapshot = serialize()
+    const before = JSON.parse(savedSnapshot.value) as Record<string, string>
+    const changes = Object.fromEntries(Object.entries(snapshot).filter(([key, value]) => before[key] !== value))
+    const keys = new Set(Object.keys(changes))
+    if (!keys.size) { return true }
+    if (keys.has('ocrEnabled') || keys.has('ocrProfile')) {
+      keys.add('ocrEnabled')
+      keys.add('ocrProfile')
+    }
+    await saveSystemSettings(changes, Object.fromEntries([...keys].map(key => [key, originals[key] ?? null])))
+    Object.assign(originals, changes)
+    savedSnapshot.value = JSON.stringify(snapshot)
     ElMessage.success('OCR 与智能分类设置已保存')
     return true
   }
@@ -185,21 +199,21 @@ onMounted(loadSettings)
             <strong>已验收类别自动归类总开关</strong>
             <p>仅对已通过独立验收的类别生效，每个历史批次仍需单独授权。关闭后停止自动改类，文字识别可以继续。</p>
           </div>
-          <el-switch v-model="settings.classificationAutoApplyEnabled" aria-label="已验收类别自动归类总开关" />
+          <el-switch v-model="settings.classificationAutoApplyEnabled" :disabled="readOnly || saving" aria-label="已验收类别自动归类总开关" />
         </div>
         <div class="switch-row">
           <div>
             <strong data-settings-search-target="ocr-switches" tabindex="-1">启用本地 OCR</strong>
             <p>默认关闭。启用后才允许创建单病案 OCR 和智能分类任务。</p>
           </div>
-          <el-switch v-model="settings.ocrEnabled" aria-label="启用本地 OCR" />
+          <el-switch v-model="settings.ocrEnabled" :disabled="readOnly || saving" aria-label="启用本地 OCR" />
         </div>
         <div class="switch-row">
           <div>
             <strong>新扫描自动 OCR</strong>
             <p>仅影响后续接入的新图片，不会启动历史图片全量识别。</p>
           </div>
-          <el-switch v-model="settings.ocrAutoProcessNewScans" aria-label="新扫描自动 OCR" :disabled="!settings.ocrEnabled" />
+          <el-switch v-model="settings.ocrAutoProcessNewScans" aria-label="新扫描自动 OCR" :disabled="readOnly || saving || !settings.ocrEnabled" />
         </div>
       </div>
 
@@ -208,7 +222,7 @@ onMounted(loadSettings)
           <strong data-settings-search-target="ocr-engine" tabindex="-1">OCR 引擎与资源限制</strong>
           <p>服务端会再次校验全部范围，避免异常配置拖垮 JVM 或 Windows 服务器。</p>
         </div>
-        <el-form class="control-grid" label-position="top" @submit.prevent>
+        <el-form :disabled="readOnly || saving" class="control-grid" label-position="top" @submit.prevent>
           <el-form-item label="白名单配置名称">
             <el-input v-model="settings.ocrProfile" placeholder="例如 tesseract-local" maxlength="64" />
           </el-form-item>
@@ -237,7 +251,7 @@ onMounted(loadSettings)
           <strong>识别质量与批量确认</strong>
           <p>识别质量与分类确认使用独立阈值，右侧显示对应百分比。</p>
         </div>
-        <el-form class="control-grid" label-position="top" @submit.prevent>
+        <el-form :disabled="readOnly || saving" class="control-grid" label-position="top" @submit.prevent>
           <el-form-item label="OCR 低质量阈值">
             <div class="number-control">
               <el-input-number v-model="settings.ocrLowConfidenceThreshold" :min="0" :max="1" :step="0.05" :precision="2" controls-position="right" />

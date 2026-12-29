@@ -1,8 +1,10 @@
 import type { ComponentPublicInstance, Ref } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 export function useContinuousPageTracking(
   props: { index: number, previewList: string[] },
+  pageStack: Readonly<Ref<HTMLElement | null>>,
   isScrolling: () => boolean,
   isImageViewerOpen: Ref<boolean>,
   select: (index: number) => void,
@@ -25,6 +27,14 @@ export function useContinuousPageTracking(
     }
   }
 
+  // 原图替换占位页或失败页时，前面任一页都可能改变目标位置。
+  // 只观察阅读区和整列高度。用户已滚动时，即使滚动帧还没执行，也不抢回位置。
+  const { isSupported } = useResizeObserver([previewScroller, pageStack], () => {
+    const container = previewScroller.value
+    if (programmaticTop === null || !container || !isScrolling() || props.index === 0 || isImageViewerOpen.value) { return }
+    if (Math.abs(container.scrollTop - programmaticTop) < 1) { syncCurrentPage(props.index) }
+  })
+
   function syncCurrentPage(index: number) {
     const container = previewScroller.value
     const target = pageRefs.value[index]
@@ -37,6 +47,8 @@ export function useContinuousPageTracking(
       - (container.clientHeight - target.clientHeight) / 2
     // Explicit navigation is a seek, not a sequence of intermediate selections.
     // Only this scroll container moves; never scroll an ancestor page.
+    // 指定页定位期间由阅读器保持目标，避免浏览器把上一页选作滚动锚点。
+    container.style.overflowAnchor = index > 0 && isSupported.value ? 'none' : ''
     container.scrollTop = Math.max(0, top)
     programmaticTop = container.scrollTop
   }
@@ -77,8 +89,11 @@ export function useContinuousPageTracking(
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = null
       if (generation !== scrollGeneration || container !== previewScroller.value || !isScrolling() || isImageViewerOpen.value) { return }
-      if (programmaticTop !== null && Math.abs(container.scrollTop - programmaticTop) < 1) { return }
-      programmaticTop = null
+      if (programmaticTop !== null) {
+        if (Math.abs(container.scrollTop - programmaticTop) < 1) { return }
+        programmaticTop = null
+        container.style.overflowAnchor = ''
+      }
       const index = readVisibleIndex(container)
       if (index !== null && index !== props.index) {
         scrollDrivenIndex = index

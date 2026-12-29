@@ -34,14 +34,19 @@ function isValidEmailAddress(value: string): boolean {
   return labels.length >= 2 && labels.every(label => label.length > 0)
 }
 
+export function missingPublicContact(value: EffectiveSystemSettings) {
+  return value.systemAdminContactEnabled && value.systemAdminPublicVisible
+    && !value.systemAdminPhone.trim() && !value.systemAdminEmail.trim()
+}
+
 export function settingsValidationError(value: EffectiveSystemSettings): string | undefined {
   if (!value.systemName.trim() || !value.systemShortName.trim() || !value.systemEnglishName.trim()) {
     return '系统名称、简称和英文名称不能为空'
   }
-  if (value.systemAdminEmail && !isValidEmailAddress(value.systemAdminEmail)) {
+  if (value.systemAdminEmail.trim() && !isValidEmailAddress(value.systemAdminEmail)) {
     return '系统管理员邮箱格式不正确'
   }
-  if (value.systemAdminContactEnabled && value.systemAdminPublicVisible && !value.systemAdminPhone && !value.systemAdminEmail) {
+  if (missingPublicContact(value)) {
     return '公开管理员信息时至少填写联系电话或联系邮箱'
   }
 
@@ -57,6 +62,10 @@ export function settingsValidationError(value: EffectiveSystemSettings): string 
 
   if (!Number.isInteger(value.archiveIpMaxChanges) || value.archiveIpMaxChanges < 0 || value.archiveIpMaxChanges > 20) {
     return '每日 IP 切换次数必须是 0 到 20 之间的整数'
+  }
+
+  if ([value.archivePrintSingleMargin, value.archivePrintDoubleMargin].some(margin => !Number.isInteger(margin) || margin < 0 || margin > 50)) {
+    return '打印模板页边距必须是 0 到 50 之间的整数'
   }
 
   const developerSources = splitDeveloperSources(value.developerModeAllowedSources)

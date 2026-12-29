@@ -2,7 +2,9 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.PatientImportError;
 import com.zjcxph.imgapi.dto.resp.PatientImportResult;
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.SearchMapper;
+import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
 import com.zjcxph.imgapi.service.importer.TabularImportFileReader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -14,9 +16,6 @@ import java.io.IOException;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -39,10 +38,6 @@ public class PatientImportService {
     );
     private static final Set<String> ALLOWED_IGNORED_HEADERS = Set.of(
             "brxh", "id", "keshicode", "bingqucode"
-    );
-    private static final List<DateTimeFormatter> DATE_FORMATTERS = List.of(
-            DateTimeFormatter.ofPattern("uuuu-M-d").withResolverStyle(ResolverStyle.STRICT),
-            DateTimeFormatter.ISO_LOCAL_DATE
     );
     private final JdbcTemplate jdbcTemplate;
     private final TabularImportFileReader fileReader;
@@ -73,6 +68,11 @@ public class PatientImportService {
                 continue;
             }
             totalRows++;
+            String columnError = sourceRow.columnCountError(headers.size());
+            if (columnError != null) {
+                errors.add(sourceRow.rowNumber(), "row", columnError, "");
+                continue;
+            }
 
             Map<String, String> values = toValueMap(headers, sourceRow.values());
             Registration registration = normalizeRow(sourceRow.rowNumber(), values, errors);
@@ -187,20 +187,11 @@ public class PatientImportService {
         if (value == null) {
             return null;
         }
-        String normalized = value.replace('/', '-').replace('.', '-');
-        int separator = firstDateTimeSeparator(normalized);
-        if (separator > 0) {
-            normalized = normalized.substring(0, separator);
+        LocalDate date = DataExchangeImportSupport.parseCalendarDate(value);
+        if (date == null) {
+            errors.add(rowNumber, "ruyuan", "入院日期或附带时间无效，请核对后按 YYYY-MM-DD 填写", value);
         }
-        for (DateTimeFormatter formatter : DATE_FORMATTERS) {
-            try {
-                return LocalDate.parse(normalized, formatter);
-            } catch (DateTimeParseException ignored) {
-                // 尝试下一种格式。
-            }
-        }
-        errors.add(rowNumber, "ruyuan", "入院日期必须是 YYYY-MM-DD", value);
-        return null;
+        return date;
     }
 
     private String parseDateTime(int rowNumber, String rawValue, ErrorCollector errors) {
@@ -214,18 +205,6 @@ public class PatientImportService {
             errors.add(rowNumber, "admissiontime", invalid.getMessage(), value);
         }
         return null;
-    }
-
-    private int firstDateTimeSeparator(String value) {
-        int space = value.indexOf(' ');
-        int t = value.indexOf('T');
-        if (space < 0) {
-            return t;
-        }
-        if (t < 0) {
-            return space;
-        }
-        return Math.min(space, t);
     }
 
     private void validateLength(int rowNumber, String field, String value, ErrorCollector errors) {
@@ -270,6 +249,10 @@ public class PatientImportService {
         );
 
         // 暂存表是会话私有的。只在比对正式数据前取锁，和编辑一致，先登记锁再复核写权限。
+        if (!dryRun && !Boolean.FALSE.equals(
+                jdbcTemplate.queryForObject(SearchMapper.PATIENT_INCOMPATIBLE_ISOLATION, Boolean.class))) {
+            throw new BusinessException(409, "无法在当前事务中复核患者登记，请使用 READ COMMITTED 事务重新导入");
+        }
         jdbcTemplate.execute(SearchMapper.PATIENT_WRITE_LOCK);
         // 同次登记缺失上架号时，不依据文件顺序决定跳过还是新增。
         jdbcTemplate.query("""

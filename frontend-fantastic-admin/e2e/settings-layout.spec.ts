@@ -293,13 +293,14 @@ test.describe('系统设置分类布局', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await openSettings(page, 'system')
 
-    const systemName = page.getByRole('textbox', { name: '系统名称', exact: true })
-    await expect(systemName).toBeVisible({ timeout: 20_000 })
-    const originalName = await systemName.inputValue()
+    // 与并行的普通保存用例修改不同字段，仍在同一个 Mock 服务上完成回读。
+    const shortName = page.getByRole('textbox', { name: '系统简称', exact: true })
+    await expect(shortName).toBeVisible({ timeout: 20_000 })
+    const originalName = await shortName.inputValue()
     const editedName = `${originalName}-离开保存`
     const saveButton = page.locator('.settings-command-buttons').getByRole('button', { name: '保存设置' })
 
-    await systemName.fill(editedName)
+    await shortName.fill(editedName)
     await page.locator('.menu-item-container').filter({ hasText: '用户管理' }).first().click()
     const dialog = page.getByRole('dialog', { name: '有未保存的设置' })
     await expect(dialog).toBeVisible()
@@ -309,11 +310,11 @@ test.describe('系统设置分类布局', () => {
     // 通过菜单回到同一缓存实例，值应已落库且不再处于待保存状态。
     await page.locator('.sidebar-container a[href="/settings"]').first().click()
     await expect(page.locator('.settings-content[aria-busy="false"]')).toBeVisible({ timeout: 20_000 })
-    await expect(systemName).toHaveValue(editedName)
+    await expect(shortName).toHaveValue(editedName)
     await expect(saveButton).toBeDisabled()
 
     // 还原初始值，避免影响同一 Mock 服务上的后续用例
-    await systemName.fill(originalName)
+    await shortName.fill(originalName)
     await saveButton.click()
     await page.getByRole('dialog', { name: '确认保存设置' })
       .getByRole('button', { name: '确认保存', exact: true })

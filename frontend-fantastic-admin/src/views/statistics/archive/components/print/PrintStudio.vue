@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { PrintPreparation } from '../../composables/useArchivePrint'
 import type { GalleryImage } from '../../types'
-import type { PrintPlan, PrintSettings } from '../../utils/print-document'
+import type { InitialPrintLayout, PrintPlan, PrintSettings } from '../../utils/print-document'
 import type { PrintPreset } from '../../utils/print-presets'
-import { useIntersectionObserver, useRefHistory } from '@vueuse/core'
+import { useEventListener, useIntersectionObserver, useRefHistory } from '@vueuse/core'
 import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CircleAlert, Ellipsis, GripVertical, PanelLeft, PanelRight, Pencil, Printer, X } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, toRaw, toRef, watch } from 'vue'
 import MrrCommandMenu from '@/components/MrrCommandMenu/index.vue'
@@ -11,10 +11,11 @@ import MrrDialog from '@/components/MrrDialog/index.vue'
 import { Z_INDEX } from '@/constants/z-index'
 import { ARCHIVE_LAYOUT_PDF_MAX_IMAGES } from '@/utils/archive-export-budget'
 import { getTypeLabel } from '../../constants'
+import { preferenceKey } from '../../utils/preference-key'
 import { buildPrintDocument, createPrintPlan, defaultPrintSettings, preparePrintImages, PRINT_PAPERS } from '../../utils/print-document'
 import { defaultEnhancement, enhancementActive } from '../../utils/print-enhancement'
 import { prepareEnhancedPlan, supportsDirectPdf } from '../../utils/print-output'
-import { capturePrintLayout, MAX_PRINT_PRESETS, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
+import { capturePrintLayout, LEGACY_PRINT_PRESET_KEY, MAX_PRINT_PRESETS, PRINT_PRESETS_KEY, readPrintPresets, validatePresetName, writePrintPresets } from '../../utils/print-presets'
 import { marginPresetValue, movePrintItem, PRINT_MARGIN_PRESETS, resolvePrintFilename } from '../../utils/print-ui'
 import ParameterControl from '../ParameterControl.vue'
 import PrintImageCompare from './PrintImageCompare.vue'
@@ -22,6 +23,7 @@ import PrintImageSettings from './PrintImageSettings.vue'
 import PrintMarginMap from './PrintMarginMap.vue'
 
 const props = defineProps<{
+  initial: InitialPrintLayout
   images: GalleryImage[]
   loadedIndices: () => number[]
   retainedSelection: number | null
@@ -71,7 +73,12 @@ function thumbnailSource(image: GalleryImage) {
 }
 
 const settingsScroll = ref<HTMLElement>()
-const settings = reactive<PrintSettings>(defaultPrintSettings())
+// 编辑与恢复均从打开时的同一份参数复制，不跟随后台更新。
+const initial = props.initial
+function freshSettings(): PrintSettings {
+  return { ...defaultPrintSettings(), ...initial.layout, margins: { ...initial.layout.margins } }
+}
+const settings = reactive<PrintSettings>(freshSettings())
 const defaultSettings = defaultPrintSettings()
 // 每次提交都整体替换增强参数。仅保留本次打印的数值与选项，不记录影像或患者资料。
 const { undo, redo, canUndo, canRedo, clear: clearImageHistory } = useRefHistory(toRef(settings, 'enhancement'), { capacity: 20, flush: 'sync' })
@@ -105,43 +112,109 @@ const deletePending = ref(false)
 const presetStatus = ref('')
 const presetError = ref(false)
 const presetsAvailable = ref(true)
-try {
-  presets.value = readPrintPresets(localStorage)
-}
-catch {
-  presetsAvailable.value = false
-  presetStatus.value = '无法读取打印预设，原有数据未修改'
-}
+const presetWriting = ref(false)
+const presetDisabled = computed(() => !presetsAvailable.value || presetWriting.value || props.printing)
+let studioActive = true
+onUnmounted(() => { studioActive = false })
 function presetCommand(command: string) {
-  if (props.printing) { return }
+  if (presetDisabled.value) { return }
   if (command === 'save') { presetEditing.value = !presetEditing.value; deletePending.value = false }
-  else if (command === 'update') { updatePreset() }
+  else if (command === 'update') { void commitPreset('update') }
   else if (command === 'delete') { deletePending.value = true; presetEditing.value = false }
 }
 function presetMessage(message: string, error = false) {
   presetStatus.value = message
   presetError.value = error
 }
-function commitPresets(next: PrintPreset[]) {
-  // Do not mutate the visible list if storage rejects the operation.
-  presets.value = writePrintPresets(localStorage, next)
-}
-function savePreset() {
+// 刷新已落盘的列表，保留预览中的排版。选中项在其他窗口被改动时禁止用旧参数覆盖。
+function refreshPresets() {
+  const name = activePreset.value
+  const expected = presets.value.find(item => item.name === name)
   try {
-    const name = validatePresetName(presetName.value)
-    if (presets.value.some(item => item.name === name)) {
-      throw new Error('名称已存在，请使用其他名称或更新已有预设')
-    }
-    createPrintPlan(items.value, settings)
-    commitPresets([...presets.value, { name, layout: capturePrintLayout(settings) }])
-    activePreset.value = name
-    presetEditing.value = false
-    presetName.value = ''
-    presetMessage('已保存新预设')
+    presets.value = readPrintPresets(localStorage)
+    if (!presetsAvailable.value) { presetMessage('') }
+    presetsAvailable.value = true
   }
-  catch (error) { presetMessage(error instanceof Error ? error.message : '无法保存预设', true) }
+  catch {
+    presetsAvailable.value = false
+    presetMessage('无法读取打印预设，原有数据未修改', true)
+    return false
+  }
+  const actual = presets.value.find(item => item.name === name)
+  if (name && (!actual || JSON.stringify(expected?.layout) !== JSON.stringify(actual.layout))) {
+    activePreset.value = ''
+    deletePending.value = false
+    presetMessage('预设已在其他页面更改，请重新选择或使用新名称', true)
+    return false
+  }
+  return true
 }
+refreshPresets()
+useEventListener(window, 'storage', (event) => {
+  if (!event.key || event.key.startsWith(PRINT_PRESETS_KEY) || event.key.startsWith(LEGACY_PRINT_PRESET_KEY)) {
+    refreshPresets()
+  }
+})
+
+function onPresetEnter(event: Event) {
+  if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat) { return }
+  event.preventDefault()
+  void commitPreset('create')
+}
+
+async function commitPreset(action: 'create' | 'update' | 'delete') {
+  if (presetDisabled.value || !open.value) { return }
+  presetWriting.value = true
+  try {
+    const key = preferenceKey(PRINT_PRESETS_KEY)
+    const name = action === 'create' ? validatePresetName(presetName.value) : activePreset.value
+    if (!name) { return }
+    if (action !== 'delete') { createPrintPlan(items.value, settings) }
+    const layout = action === 'delete' ? undefined : capturePrintLayout(settings)
+
+    function write() {
+      if (!studioActive || !open.value || props.printing || key !== preferenceKey(PRINT_PRESETS_KEY)) { return }
+      if (action === 'create' ? !presetEditing.value : activePreset.value !== name) { return }
+      if (action === 'delete' && !deletePending.value) { return }
+      if (!refreshPresets()) { return }
+      const next = presets.value.slice()
+      const index = next.findIndex(item => item.name === name)
+      if (action === 'create' && index >= 0) {
+        presetMessage('名称已存在，请使用其他名称或更新已有预设', true)
+        return
+      }
+      if (action !== 'create' && index < 0) { return }
+      if (!layout) { next.splice(index, 1) }
+      else if (action === 'create') { next.push({ name, layout }) }
+      else { next[index] = { name, layout } }
+      presets.value = writePrintPresets(localStorage, next)
+      activePreset.value = action === 'delete' ? '' : name
+      deletePending.value = false
+      if (action === 'create') {
+        presetEditing.value = false
+        presetName.value = ''
+      }
+      presetMessage(action === 'create' ? '已保存新预设' : action === 'update' ? '已更新当前预设' : '已删除预设，当前打印参数不变')
+    }
+
+    // 不排队执行过期操作。没有 Web Locks 的内网站点仍执行写前合并与写后核对。
+    if (typeof navigator.locks?.request !== 'function') { write(); return }
+    await navigator.locks.request(key, { ifAvailable: true }, (lock) => {
+      if (!lock) {
+        presetMessage('其他页面正在保存打印预设，请稍后重试', true)
+        return
+      }
+      write()
+    })
+  }
+  catch (error) {
+    presetMessage(error instanceof Error && !(error instanceof DOMException) ? error.message : '无法保存预设，请核对本机存储后重试', true)
+  }
+  finally { presetWriting.value = false }
+}
+
 function restorePreset(name: string) {
+  if (presetDisabled.value) { return }
   deletePending.value = false
   const preset = presets.value.find(item => item.name === name)
   if (!preset) { return }
@@ -155,23 +228,6 @@ function restorePreset(name: string) {
     presetMessage('已应用预设')
   }
   catch { presetMessage('此预设不适用于当前打印内容', true) }
-}
-function updatePreset() {
-  try {
-    createPrintPlan(items.value, settings)
-    commitPresets(presets.value.map(item => item.name === activePreset.value ? { name: item.name, layout: capturePrintLayout(settings) } : item))
-    presetMessage('已更新当前预设')
-  }
-  catch { presetMessage('无法更新预设，请检查打印参数或本地存储', true) }
-}
-function deletePreset() {
-  try {
-    commitPresets(presets.value.filter(item => item.name !== activePreset.value))
-    activePreset.value = ''
-    deletePending.value = false
-    presetMessage('已删除预设，当前打印参数不变')
-  }
-  catch { presetMessage('无法删除预设', true) }
 }
 const index = ref(0)
 const dragIndex = ref<number | null>(null)
@@ -203,7 +259,7 @@ const preparationText = computed(() => {
   const status = preparation.value
   if (!status) { return '' }
   const image = status.index != null && items.value[status.index]
-  if (!image) { return '打印清单数量不符，请重新打开预览' }
+  if (!image) { return '打印影像清单不符，未送印，请重新打开预览' }
   const source = sourcePage(image)
   if (status.state === 'waiting') { return `已就绪 ${status.ready}/${status.total}，等待${source}` }
   return `${source} ${status.state === 'timeout' ? '加载超时' : '加载失败'}，未送印`
@@ -313,7 +369,7 @@ watch([processingKey, retry], ([key], _, onCleanup) => {
 const pdfSupported = computed(() => !!plan.value && supportsDirectPdf(plan.value))
 const pdfReady = computed(() => props.canExportPdf && items.value.length <= ARCHIVE_LAYOUT_PDF_MAX_IMAGES && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value && pdfSupported.value && loaded.value && !failed.value && !props.printing)
 function exportPdf() {
-  if (pdfReady.value && plan.value) { emit('pdf', plan.value) }
+  if (pdfReady.value && plan.value && verifyPreview()) { emit('pdf', plan.value) }
 }
 function resetEnhancement() { settings.enhancement = defaultEnhancement() }
 
@@ -362,18 +418,33 @@ function previewFailure(doc: Document | null | undefined, timeout = false) {
   if (images.length !== items.value.length) {
     return timeout ? '预览加载超时' : '预览清单数量不符'
   }
-  const index = images.findIndex(image => !image.complete || image.naturalWidth <= 0)
+  const expected = plan.value?.images
+  if (!expected || images.some((image, i) => image.getAttribute('src') !== expected[i]?.imageUrl)) {
+    return '预览影像与当前清单不一致'
+  }
+  const index = images.findIndex(image => !image.complete || image.naturalWidth <= 0 || image.naturalHeight <= 0)
   if (index < 0) { return timeout ? '预览加载超时' : '' }
   return `${sourcePage(items.value[index])} ${timeout ? '加载超时' : '加载失败'}`
 }
 
+function verifyPreview() {
+  const element = frame.value
+  if (!open.value || !element || element.dataset.revision !== String(previewRevision.value)) { return false }
+  const problem = previewFailure(element.contentDocument)
+  if (!problem) { return true }
+  loaded.value = false
+  previewError.value = problem
+  return false
+}
+
 function frameReady(event: Event) {
   const element = event.target as HTMLIFrameElement
-  if (element !== frame.value || !plan.value) { return }
+  if (element !== frame.value || element.dataset.revision !== String(previewRevision.value) || !plan.value) { return }
   const doc = element.contentDocument
   if (!doc || !doc.querySelector('.print-page')) { return }
   clearTimeout(loadTimer)
   previewError.value = previewFailure(doc)
+  loaded.value = false
   if (!failed.value) {
     preparePrintImages(doc, plan.value)
     updatePreviewSheet()
@@ -436,7 +507,7 @@ function setSide(side: keyof PrintSettings['margins'], value: number | undefined
   else { settings.margins[side] = value }
 }
 function reset() {
-  Object.assign(settings, defaultPrintSettings())
+  Object.assign(settings, freshSettings())
   clearImageHistory()
   linked.value = true
   advancedSections.value = []
@@ -453,7 +524,7 @@ function blockWhilePrinting(event: Event) {
   }
 }
 function confirm() {
-  if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value) { emit('print', plan.value) }
+  if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value && verifyPreview()) { emit('print', plan.value) }
 }
 </script>
 
@@ -538,6 +609,7 @@ function confirm() {
             <iframe
               :key="previewRevision"
               ref="frame"
+              :data-revision="previewRevision"
               tabindex="-1"
               title="待打印纸张预览"
               class="print-paper-frame"
@@ -592,12 +664,12 @@ function confirm() {
           </el-button>
         </div>
         <div class="print-preset-panel">
-          <el-select :model-value="activePreset" :disabled="!presetsAvailable" popper-class="print-studio-popper" placeholder="选择打印预设" aria-label="打印预设" @update:model-value="restorePreset">
+          <el-select :model-value="activePreset" :disabled="presetDisabled" popper-class="print-studio-popper" placeholder="选择打印预设" aria-label="打印预设" @update:model-value="restorePreset">
             <el-option v-for="preset in presets" :key="preset.name" :label="preset.name" :value="preset.name" />
           </el-select>
           <div class="print-preset-actions">
-            <span v-if="presetModified" class="print-modified" role="status">已修改</span><MrrCommandMenu popper-class="print-studio-popper" :disabled="!presetsAvailable || printing" @command="presetCommand">
-              <el-button text size="small" :icon="Ellipsis" aria-label="预设管理" :disabled="!presetsAvailable || printing" /><template #dropdown>
+            <span v-if="presetModified" class="print-modified" role="status">已修改</span><MrrCommandMenu popper-class="print-studio-popper" :disabled="presetDisabled" @command="presetCommand">
+              <el-button text size="small" :icon="Ellipsis" aria-label="预设管理" :disabled="presetDisabled" /><template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item command="save" :disabled="presets.length >= MAX_PRINT_PRESETS">
                     另存为
@@ -611,14 +683,14 @@ function confirm() {
             </MrrCommandMenu>
           </div>
           <div v-if="presetEditing" class="print-preset-edit">
-            <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" @keydown.enter.prevent="savePreset" />
-            <el-button size="small" type="primary" @click="savePreset">
+            <el-input v-model="presetName" maxlength="32" placeholder="预设名称（勿填写患者信息）" aria-label="预设名称" :disabled="presetDisabled" @keydown.enter="onPresetEnter" />
+            <el-button size="small" type="primary" :disabled="presetDisabled" @click="commitPreset('create')">
               保存
             </el-button>
           </div>
           <div v-if="deletePending" class="print-preset-edit">
             <span class="print-note">删除「{{ activePreset }}」？</span>
-            <el-button size="small" type="danger" plain @click="deletePreset">
+            <el-button size="small" type="danger" plain :disabled="presetDisabled" @click="commitPreset('delete')">
               确认删除
             </el-button>
             <el-button size="small" text @click="deletePending = false">
@@ -632,7 +704,7 @@ function confirm() {
         <el-segmented v-model="settingsTab" aria-label="打印设置分区" :options="[{ label: '排版', value: 'layout' }, { label: '影像', value: 'image' }, { label: '输出', value: 'output' }]" block class="print-settings-tabs" />
         <div ref="settingsScroll" class="print-settings-scroll">
           <div v-show="settingsTab === 'layout'" class="print-settings-section">
-            <h3>纸张与排版</h3>
+            <h3>纸张与排版 <small>初始 · {{ initial.label }}</small></h3>
             <label class="print-field print-paper-size"><span>纸张规格</span><el-select v-model="settings.paper" popper-class="print-studio-popper" aria-label="纸张规格"><el-option v-for="paper in Object.keys(PRINT_PAPERS)" :key="paper" :label="`${paper} · ${PRINT_PAPERS[paper as keyof typeof PRINT_PAPERS].join(' × ')} mm`" :value="paper" /></el-select></label>
             <span class="print-setting-label">方向</span><el-radio-group v-model="settings.orientation" class="print-visual-options" aria-label="打印方向">
               <el-radio-button v-for="direction in (['portrait', 'landscape'] as const)" :key="direction" :value="direction">

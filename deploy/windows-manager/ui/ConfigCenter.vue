@@ -3,8 +3,8 @@ import {ref,computed,watch,onBeforeUnmount,nextTick} from 'vue'
 import {Search,ChevronDown,LockKeyhole,Pencil,ShieldCheck,Check,X,Database,Undo2} from 'lucide-vue-next'
 import Acceptance from './Acceptance.vue'
 const live=!!__LIVE__
-const props=defineProps({api:Object,state:Object,schema:Object,settings:Object,sources:Object,blocked:Boolean,focusKey:String})
-const emit=defineEmits(['dirty'])
+const props=defineProps({api:Object,state:Object,schema:Object,settings:Object,sources:Object,blocked:Boolean,portBlock:String,focusKey:String})
+const emit=defineEmits(['dirty','ports'])
 const desk=window.go.main.Desktop
 const max='spring.datasource.hikari.maximum-pool-size',min='spring.datasource.hikari.minimum-idle',days='app.status.retention-days'
 const pair=['oss.access-key-id','oss.access-key-secret']
@@ -40,10 +40,13 @@ function display(f,after=false){
  }
  return after?draft.value[f.key]:stored(f)
 }
+const all=ref(false)
+const frequent=['spring.datasource.url','image.url','image.server-url-default','image.server-url-ba01',days,'server.port','management.server.port']
+const narrowed=computed(()=>!!term.value.trim()||mode.value!=='全部状态'||group.value!=='全部分组')
 const filtered=computed(()=>rows.value.filter(f=>
- (group.value==='全部分组'||group.value===f.group)&&[f.name,f.key,f.group,f.use,f.when].join(' ').toLowerCase().includes(term.value.trim().toLowerCase())&&
+ (all.value||narrowed.value||frequent.includes(f.key)||f.key in draft.value)&&(group.value==='全部分组'||group.value===f.group)&&[f.name,f.key,f.group,f.use,f.when].join(' ').toLowerCase().includes(term.value.trim().toLowerCase())&&
  ({'全部状态':true,'可编辑':f.editable&&!props.blocked,'只读':!f.editable||props.blocked,'高影响':f.risk==='高','已修改':f.key in draft.value,'来源冲突':source(f)==='来源冲突','待重启':pending(f)&&reviewState.value.state!=='review','待核实':pending(f)||stored(f)==='未核实'||['来源冲突','解析待核实'].includes(source(f))})[mode.value]))
-watch([term,group,mode],()=>grid.value?.scrollTo(0,0))
+watch([term,group,mode,all],()=>grid.value?.scrollTo(0,0))
 const dirty=computed(()=>!!count.value||editing.value)
 watch(dirty,v=>{emit('dirty',v);desk.SetDraft?.(v)},{flush:'sync'})
 onBeforeUnmount(()=>{emit('dirty',false);desk.SetDraft?.(false)})
@@ -130,7 +133,8 @@ defineExpose({count,review,inline,clear})
  <div v-if="status" role="status" class="hint">{{status}}</div>
  <article class="config-center">
   <div class="filters">
-   <label class="search"><Search/><input type="search" v-model="term" :disabled="!!inline" placeholder="搜索配置名、键名或用途" aria-label="搜索配置"/></label>
+   <button class="btn scope" :disabled="!!inline" @click="all=narrowed?false:!all;term='';group='全部分组';mode='全部状态'">{{narrowed||all?'只看常用':'全部配置'}}</button>
+   <label class="search"><Search/><input type="search" v-model="term" :disabled="!!inline" placeholder="搜索全部配置" aria-label="搜索配置"/></label>
    <div class="select"><select v-model="group" :disabled="!!inline" aria-label="配置分组"><option>全部分组</option><option v-for="g in groups" :key="g" :value="g">{{g}} · {{rows.filter(f=>f.group===g).length}}</option></select><ChevronDown/></div>
    <div class="select"><select v-model="mode" :disabled="!!inline" aria-label="配置状态"><option v-for="m of ['全部状态','可编辑','只读','高影响','已修改','待核实','待重启','来源冲突']" :key="m">{{m}}</option></select><ChevronDown/></div>
    <span class="spacer"/><span>{{filtered.length}} / {{rows.length}} 项</span>
@@ -154,7 +158,7 @@ defineExpose({count,review,inline,clear})
      </td>
      <td>{{f.use}}</td>
      <td><div class="actions"><button class="text view" :disabled="!!inline" @click="open(f)">查看</button>
-       <button v-if="f.editable&&!blocked" class="btn edit" :disabled="!!inline" @click="open(f,true)">{{f.masked?'替换':'编辑'}}</button><span class="pill dim" v-else>只读</span></div></td>
+       <button v-if="f.editable&&!blocked" class="btn edit" :disabled="!!inline" @click="open(f,true)">{{f.masked?'替换':'编辑'}}</button><button v-else-if="['server.port','management.server.port','app.status.frontend-health-url'].includes(f.key)&&!blocked" class="btn portAction" @click="emit('ports')" :disabled="!!portBlock||dirty" :title="portBlock">更换</button><span class="pill dim" v-else>只读</span></div></td>
     </tr></tbody>
    </table>
    <p v-if="!filtered.length" class="empty">没有符合条件的配置。<button class="text" @click="term='';mode='全部状态';group='全部分组'">清除筛选</button></p>
@@ -181,7 +185,7 @@ defineExpose({count,review,inline,clear})
     <button hidden type="submit" style="display:none">暂存修改</button>
    </form>
    <template v-if="['server.port','management.server.port','app.status.frontend-health-url'].includes(active.key)"><h4>为什么这里不能改</h4>
-    <p>这项由全新安装时的端口选择生成。单独修改可能导致网页或健康检查失效。已安装实例暂不支持在线换端口。</p></template>
+    <p>端口与网关、健康检查和运维脚本相互关联。请使用配置页上方的「更换端口」一起修改，安排在维护窗口执行。</p></template>
    <h4>取值与限制</h4><p>{{active.rule}}</p>
    <h4>修改影响与核验</h4><p>{{active.check}}</p>
    <div class="hint" v-if="editing&&active.key===days&&Number(values[days])<Number(base[days])">请核对院方留存要求。缩短期限后，已清理的历史无法通过调回天数恢复。</div>

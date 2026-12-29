@@ -1,4 +1,7 @@
 <script setup>
+import Run from './Run.vue'
+import ChangePorts from './ChangePorts.vue'
+import {Network,Settings2} from 'lucide-vue-next'
 import InstallPorts from "./InstallPorts.vue"
 import {defaults,address} from "./installPorts"
 import {ref,computed,onMounted,nextTick,watch} from 'vue'
@@ -14,7 +17,7 @@ import Backups from './Backups.vue'
 import Editor from './Editor.vue'
 import Diagnostics from './Diagnostics.vue'
 const live=!!__LIVE__
-const {duty,center,field,stage,backups,upgrades,record,verifyDatabase,status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
+const {manage,track,fault,duty,center,field,stage,backups,upgrades,record,verifyDatabase,status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
 const pendingAlerts=ref(0)
 const menu=[
  ['duty','运维概览',LayoutDashboard,'运行值守'],
@@ -37,7 +40,46 @@ const upgrade=ref(),recovery=ref(false)
 const java=ref(''),dbChecked=ref(false)
 const ports=ref({...defaults})
 const freshOnly=computed(()=>!state.installed&&(!live||status.value.fresh))
-const pages=computed(()=>freshOnly.value?menu.filter(([id])=>['home','deploy','incident','diagnostics','logs'].includes(id)):menu)
+const pages=[['run','运行',Activity],['config','配置',SlidersHorizontal],['archives','备份',DatabaseBackup],['deploy','安装与升级',Package]]
+const tools=ref(),portDialog=ref(false)
+const selected=computed(()=>['config','deploy','archives'].includes(page.value)?page.value:page.value==='storage'?'archives':'run')
+const extras=computed(()=>menu.filter(([id])=>!['config','archives','deploy'].includes(id)&&(!freshOnly.value||['home','incident','diagnostics','logs'].includes(id))))
+const activeChange=computed(()=>live?status.value.portChange:state.portChange)
+const previous=computed(()=>live?status.value.previousPorts:state.previousPorts)
+const current=computed(()=>live?{'@webPort':status.value.web,'@appPort':status.value.business,'@managementPort':status.value.management}:ports.value)
+const unverified=computed(()=>live&&!!(fault.value||rootInput.value!==status.value.root))
+const portBlock=computed(()=>{
+ if(readOnly.value||unverified.value)return '请以管理员身份载入当前目录'
+ if(activeChange.value==='invalid')return '备份校验失败，请检查关联配置'
+ if(dirty.value)return '请先处理配置草稿'
+ if(activeChange.value)return ''
+ if(state.pending||state.review?.state&&state.review.state!=='accepted')return '请先重启并验收已有配置'
+ if(blocked.value||!live&&scenario.value==='unknownTasks')return '请先核对服务和业务任务'
+ if(live&&!status.value.running&&!status.value.stopped)return '请先核实两项服务状态'
+ return ''
+})
+function more(id){tools.value.close();switchTo(id)}
+async function changePorts(base,next){
+ portDialog.value=false
+ if(portBlock.value)return
+ const id=activeChange.value||'', label=id?'恢复原端口':'更换端口'
+ if(live){
+  const root=status.value.root
+  const done=await manage(label,()=>window.go.main.Live.ChangePorts(root,id?{}:base,id?{}:next,id))
+  if(done||activeChange.value){const note=notice.value;go('run');notice.value=note}
+  return
+ }
+ for(const step of ['模拟核对任务与维护','模拟备份并切换端口','模拟核实健康和版本']){
+  busy.value=step;await new Promise(r=>setTimeout(r,320))
+ }
+ state.previousPorts=id?null:base;state.portChange=id?'':'demo'
+ ports.value=next;state.running=true;state.paused=true
+ config.value['server.port']=next['@appPort'];config.value['management.server.port']=next['@managementPort']
+ config.value['app.status.frontend-health-url']=address(next['@webPort'])+'healthz.txt'
+ track(label,'核实验收');record(label,'已核实版本，保持维护');busy.value=''
+ go('run');toast(label+'完成，等待手动恢复访问')
+}
+
 watch(()=>live?status.value.root:state.session,()=>{ports.value={...defaults}})
 const checkRequest=computed(()=>live?{root:status.value.root,java:java.value,ports:state.installed?undefined:ports.value}:{
  ports:state.installed?undefined:ports.value,
@@ -48,7 +90,7 @@ function editorDB(row){dbChecked.value=row?.level==='ok';if(!live&&row)record('�
 function setJava(value){java.value=value;dbChecked.value=false}
 function resetChecks(){java.value=schema.value.fields.find(f=>f.key==='@jdk').initial;dbChecked.value=false}
 const fieldPage=computed(()=>['tasks','incident','archives'].includes(page.value))
-const title=computed(()=>menu.find(item=>item[0]===page.value)?.[1])
+const title=computed(()=>pages.find(item=>item[0]===page.value)?.[1]||menu.find(item=>item[0]===page.value)?.[1])
 const schema=ref(null),bootError=ref('')
 const modal=ref(),op=ref(''),detail=ref(null),editing=ref(''),pending=ref({}),origin=ref(null)
 const locked=computed(()=>live?hint.value:state.single||state.interrupted?'请先在「故障恢复」核实现场。':state.fault||state.conflict?'当前为故障演练，打开「检查与诊断」查看原因。':readOnly.value?'当前场景只可查看，请切换演练场景。':blocked.value?'仍有导出任务进行中。模拟停机和部署已锁定。':'')
@@ -96,7 +138,8 @@ async function openEditor(kind){
 }
 async function confirm(name,changes={},item=null){
  if(live&&!['help','detail'].includes(name)){
-  if(await perform(name,changes))editing.value=''
+  const main=page.value==='run'
+  if(await perform(name,changes)){editing.value='';if(main||name==='install'){const note=notice.value;go('run');notice.value=note}}
   if(name==='deploy')await afterUpgrade()
   return
  }
@@ -151,10 +194,11 @@ onMounted(async()=>{
   <div class="brand"><b><FolderPlus :size="24"/></b><div>MRR<small>部署管理中心</small></div></div>
   <nav aria-label="主导航">
    <template v-for="[id,label,icon,section] of pages" :key="id">
-    <small class="nav-group" v-if="section">{{section}}</small>
-    <button :data-page="id" :class="{active:id===page}" :aria-current="id===page?'page':undefined" @click="switchTo(id)"><component :is="icon"/>{{label}}<b aria-hidden="true" class="alertCount" v-if="id==='alerts'&&pendingAlerts">{{pendingAlerts}}</b></button>
+
+    <button :data-page="id" :class="{active:id===selected}" :aria-current="id===selected?'page':undefined" @click="switchTo(id)"><component :is="icon"/>{{label}}<b aria-hidden="true" class="alertCount" v-if="id==='alerts'&&pendingAlerts">{{pendingAlerts}}</b></button>
    </template>
   </nav>
+  <button class="help moreTools" @click="tools.showModal()"><Settings2/>更多工具</button>
   <div class="spacer"></div>
   <div class="sandbox" v-if="live"><span><ShieldCheck/> 本机管理</span><p>{{readOnly?'只读模式':'管理员模式'}} · Windows</p>
    <button class="text" v-if="readOnly" @click="elevate">以管理员身份打开</button></div>
@@ -172,7 +216,12 @@ onMounted(async()=>{
   </header>
   <main>
    <div v-if="live&&notice" role="status" class="hint result">{{notice}}<span class="spacer"></span><button class="text" aria-label="关闭提示" @click="notice=''"><X/></button></div>
-   <Duty v-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
+   <div class="hint portWait" role="status" v-if="!editing&&activeChange">
+    <Network/>{{activeChange==='invalid'?'端口备份校验失败，请人工核实，勿开放入口。':'端口变更待核实。恢复访问前可还原原端口。'}}
+    <span class="spacer"/><button v-if="previous" class="text" :disabled="!!portBlock" @click="portDialog=true">还原原端口</button>
+   </div>
+   <Run v-if="!editing&&page==='run'" :state="state" :status="status" :stamp="stamp" :duty="duty" :limited="readOnly" :blocked="blocked" :ports="ports" :denied="denied" :history="history" :changed="unverified" @refresh="refresh" @tools="tools.showModal()" @info="toast" @go="switchTo" @confirm="confirm"/>
+   <Duty v-else-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
    <Diagnostics v-else-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||rootInput!==status.root)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
    <Backups v-else-if="page==='config'&&recovery" :api="backups" :focus-id="focusId" :disabled="blocked" @back="showBackups(false)" @done="showBackups(false)"/>
    <Editor v-else-if="editing"  v-model:ports="ports" :port-root="live?status.root:''" :scenario="scenario" :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
@@ -185,8 +234,10 @@ onMounted(async()=>{
       <button class="btn primary" @click="switchTo('deploy')"><CloudUpload/>{{state.installed?'部署新版本':'全新安装'}}</button>
      </template>
      <button v-if="page==='deploy'" class="btn" @click="switchTo('diagnostics')"><Activity/>{{state.installed?'运行巡检':'环境预检'}}</button>
+     <button v-if="page==='archives'&&state.installed" class="btn" @click="switchTo('storage')">容量与备份</button>
+     <button v-if="page==='config'&&state.installed&&!activeChange" class="btn changePortBtn" :disabled="!!portBlock" :title="portBlock" @click="portDialog=true"><Network/>更换端口</button>
      <button class="btn" v-if="page==='config'&&state.installed" :disabled="blocked" @click="showBackups(true)"><History/>备份与恢复</button>
-     <button class="btn primary" v-if="page==='config'&&state.installed" @click="panel.review()" :disabled="!panel?.count||blocked||!!panel?.inline"><ListChecks/>核对变更（{{panel?.count||0}}）</button>
+     <button class="btn primary" v-if="page==='config'&&state.installed&&panel?.count" @click="panel.review()" :disabled="!panel?.count||blocked||!!panel?.inline"><ListChecks/>核对变更（{{panel?.count||0}}）</button>
     </div>
     <div class="hint" v-if="state.pending&&page!=='logs'"><RotateCw/>{{live?state.pending:'配置待重启'}} · 核实配置后方可升级<span class="spacer"/>
      <button v-if="page!=='home'" class="text" :disabled="dirty||(live?!!denied(state.running?'restart':'start'):blocked)" @click="confirm(state.running?'restart':'start')">{{state.running?'重启 MRR':'启动 MRR'}}</button>
@@ -248,11 +299,12 @@ onMounted(async()=>{
     <OperationLog v-if="page==='logs'" :key="live?status.root:state.session" :api="center" :session="history" :catalog="schema.catalog" :readonly="readOnly" :blocked="blocked" @backup="linkBackup" @go="switchTo" @detail="line=>confirm('detail',{},line)"/>
     <template v-if="page==='config'">
      <div class="hint" v-if="live&&status.unknown">另有 {{status.unknown}} 项未识别配置，保留原文件内容。</div>
-     <ConfigCenter v-if="state.installed" ref="panel" :key="live?status.root:state.session" :api="center" :state="state" :schema="schema" :settings="live?status.settings:config" :sources="live?status.sources:{}" :blocked="blocked" :focus-key="focusKey" @dirty="v=>dirty=v"/>
+     <div class="hint" v-if="state.installed&&portBlock&&!dirty&&!readOnly&&!activeChange">更换端口前，{{portBlock}}</div>
+     <ConfigCenter v-if="state.installed" ref="panel" :key="live?status.root:state.session" :api="center" :state="state" :schema="schema" :settings="live?status.settings:config" :sources="live?status.sources:{}" :blocked="blocked||!!activeChange" :focus-key="focusKey" :port-block="portBlock" @ports="portDialog=true" @dirty="v=>dirty=v"/>
      <article v-else class="empty">尚未安装 MRR。<button class="text" @click="switchTo('deploy')">前往首装向导<ArrowRight/></button></article>
     </template>
     <template v-if="page==='deploy'">
-     <Upgrade v-if="state.installed" ref="upgrade" :key="live?status.root:scenario" :state="state" :pkg="pkg" :error="error" :read="upgrades" :blocked="live?blocked:readOnly" :reason="live?denied('deploy'):''" :allow="canDeploy(pkg)" :can-resume="live?!denied('resume'):!blocked" @go="switchTo" @resume="confirm('resume')" @choose="checkZIP" @sample="sample" @submit="data=>confirm('deploy',data)"/>
+     <Upgrade v-if="state.installed" ref="upgrade" :key="live?status.root:scenario" :state="state" :pkg="pkg" :error="error" :read="upgrades" :blocked="live?blocked:readOnly" :reason="live?denied('deploy'):''" :allow="canDeploy(pkg)&&!activeChange" :can-resume="live?!denied('resume'):!blocked" @go="switchTo" @resume="confirm('resume')" @choose="checkZIP" @sample="sample" @submit="data=>confirm('deploy',data)"/>
      <template v-else>
      <InstallPorts v-model="ports" :scenario="scenario" :root="live?status.root:''" :disabled="live&&(readOnly||!status.root||status.root!==rootInput)"/>
      <article class="deploy"><h3>安装到全新服务器<span class="pill blue">{{live?'全新安装':'首装演练'}}</span></h3>
@@ -275,6 +327,11 @@ onMounted(async()=>{
    </template>
   </main>
  </section>
+ <ChangePorts v-if="portDialog" :root="live?status.root:''" :current="current" :previous="previous" :running="state.running" @close="portDialog=false" @apply="changePorts"/>
+ <dialog ref="tools" aria-labelledby="moreLabel" class="toolGrid">
+  <div class="row"><h2 id="moreLabel">更多工具</h2><span class="spacer"/><button class="icon" aria-label="关闭" @click="tools.close()"><X/></button></div>
+  <div class="toolList"><button v-for="[id,label,icon] of extras" :key="id" :data-page="id" @click="more(id)"><component :is="icon"/>{{label}}<span class="spacer"/><ChevronRight/></button></div>
+ </dialog>
  <dialog ref="leaveDialog" aria-label="丢弃草稿"><h2>离开配置管理？</h2><p>本次修改尚未保存，离开后将清空草稿。</p>
   <div class="row end"><button class="btn" @click="leaveDialog.close()">继续编辑</button><button class="btn danger" @click="discard">丢弃并离开</button></div>
  </dialog>

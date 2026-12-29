@@ -130,6 +130,9 @@ var errReviewCancelled = errors.New("取消核对")
 var errDrainCancelled = errors.New("操作已取消，保留维护状态")
 
 func (t task) verifyContext(m manifest) error {
+	if t.portGuard != nil {
+		return t.portGuard(m)
+	}
 	if t.upgrade == nil {
 		return nil
 	}

@@ -62,9 +62,9 @@ export function useSession(){
  async function init(){
   unlisten=window.runtime.EventsOn('progress',s=>{progress.value=s;if(/^第 \d\/7 步/.test(s))stage.value=s})
   await refresh()
-  if(status.value.admin&&!fault.value){if(state.installed)go('duty');else if(status.value.fresh)go('deploy')}
+  if(!fault.value)go(status.value.fresh?'deploy':'run')
   timer=setInterval(async()=>{
-   if(page.value!=='home'||busy.value||checking||dirty.value||document.hidden)return
+   if(!['run','home'].includes(page.value)||busy.value||checking||dirty.value||document.hidden)return
    checking=true
    try{await read()}finally{checking=false}
   },15000)
@@ -73,7 +73,7 @@ export function useSession(){
  function load(){
   return task('载入安装目录',async()=>{
    if(!await read(rootInput.value))return false
-   pkg.value=null;error.value='';go('home')
+   pkg.value=null;error.value='';go(status.value.fresh?'deploy':'run')
    return true
   })
  }
@@ -156,6 +156,6 @@ export function useSession(){
   act:(root,op,id,options)=>backend().WatchAction(root,op,id,options),
   preview:root=>window.go.main.Desktop.DutyReport(root)
  }
- return {duty,center,field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
+ return {manage,fault,duty,center,field,stage,backups,upgrades,record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
   status,base,rootInput,progress,init,load,elevate,begin,denied,hint}
 }

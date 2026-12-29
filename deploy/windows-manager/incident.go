@@ -273,6 +273,9 @@ func (l *Live) RecoverService(root, id string) (msg string, err error) {
 		return "", e
 	}
 	t.log("仅启动 " + id + "，保留维护")
+	if activePortRecord(root) && validatePortSet(root, now.current) != nil {
+		return "", portDrift
+	}
 	if e = t.pc.control(root, id, target, true); e != nil {
 		return "", e
 	}

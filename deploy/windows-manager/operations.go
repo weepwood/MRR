@@ -19,6 +19,7 @@ const (
 )
 
 type task struct {
+	portGuard               func(manifest) error
 	event                   *eventWriter
 	category, restoreSource string
 	pg                      pgTools
@@ -58,6 +59,22 @@ func (t task) ready(s snapshot, action string) error {
 	}
 	if s.running() && ((s.config.maintenance == "开启" && s.entry != "维护响应 503") || (s.config.maintenance == "关闭" && s.entry != "首页及探针可达")) {
 		return errors.New("入口和维护文件不一致，请先人工核查")
+	}
+	if t.portGuard == nil && activePortRecord(t.root) {
+		if action == deploy || action == restart {
+			return portPending
+		}
+		if action == start || action == resume {
+			if s.config.maintenance != "开启" {
+				return portPending
+			}
+			if action == resume && s.running() && !t.pc.portsOwned(s) {
+				return errListenerOwner
+			}
+			if err := validatePortSet(t.root, s.current); err != nil {
+				return err
+			}
+		}
 	}
 	switch action {
 	case deploy:
@@ -216,7 +233,7 @@ func (t task) applyLocked(action, staged string) error {
 		return e
 	}
 	c := s.config
-	manual := c.maintenance == "开启" || t.upgrade != nil
+	manual := c.maintenance == "开启" || t.upgrade != nil || t.portGuard != nil
 	if action == pause {
 		return t.maintenance(c, true, true)
 	}
@@ -224,7 +241,13 @@ func (t task) applyLocked(action, staged string) error {
 		if s.identity != "一致" || s.health != "UP" {
 			return errors.New("健康或版本不一致，保持维护")
 		}
-		return t.maintenance(c, false, true)
+		if e = t.maintenance(c, false, true); e != nil {
+			return e
+		}
+		if activePortRecord(t.root) {
+			return clearPortRecord(t.root)
+		}
+		return nil
 	}
 	if e = t.phase(2); e != nil {
 		return e
@@ -289,6 +312,9 @@ func (t task) applyLocked(action, staged string) error {
 		final := inspect(t.pc, t.root)
 		if !unchanged(before, final) || t.verifyContext(final.current) != nil || !t.pc.admin() {
 			return errors.New("停机前最后核对失败，保留维护")
+		}
+		if t.portGuard != nil && !t.pc.portsOwned(final) {
+			return errListenerOwner
 		}
 		t.log("等待 MRR-Backend 和原工作进程退出")
 		if e = t.pc.control(t.root, backend, s.back, false); e != nil {
@@ -359,6 +385,11 @@ func (t task) applyLocked(action, staged string) error {
 	loaded, loadErr := readPair(t.root)
 	if t.upgrade != nil && (loadErr != nil || loaded != t.upgrade.original) {
 		return errors.New("配置发生变化，保留维护，请核对后再启动")
+	}
+	if t.portGuard != nil {
+		if e = t.portGuard(m); e != nil {
+			return e
+		}
 	}
 	t.log("启动唯一后端并核对健康、版本和 Git 提交")
 	if e = t.pc.control(t.root, backend, b, true); e != nil {

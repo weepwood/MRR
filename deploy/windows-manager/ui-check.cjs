@@ -38,7 +38,14 @@ async function check(engine,name,live=false) {
     Upgrades:async()=>[],Backups:async()=>[{id:'fake',time:'11:12',valid:true,state:'完整'}],PreviewRestore:async()=>({token:'checked',rows:[{title:'全局日志',before:'WARN',after:'INFO'}]}),Restore:async(r,t)=>{window.restore=[r,t];return '恢复完成'},Status:read,LoadRoot:async path=>{
    current.root=path;current.admin=true;current.fresh=path.endsWith('New');picked=false
    return read()
-  },CheckInstallPorts:async(root,ports)=>{
+  },CheckPortChange:async(root,orig,input)=>['@webPort','@appPort','@managementPort'].map(k=>({port:input[k],state:orig[k]===input[k]?'保持不变':'可用'})),
+   ChangePorts:async(root,base,input,id)=>{
+    window.portArgs=[root,base,input,id]
+    if(!id){current.previousPorts=base;current.portChange='sample';current.web=input['@webPort']}
+    else{current.web='80';current.previousPorts=null;current.portChange=''}
+    current.maintenance='开启';current.entry='维护响应 503'
+    return '切换验证完成'
+   },CheckInstallPorts:async(root,ports)=>{
     window.portCheck=[root,Object.keys(ports).sort()]
     return ['@webPort','@appPort','@managementPort'].map(k=>ports[k]==='80'?{port:'80',state:'已占用',suggestion:'8080'}:{port:ports[k],state:'可用'})
   },Edit:async()=>({token:'session',base:{'spring.datasource.username':'fixture'}}),
@@ -87,7 +94,20 @@ async function check(engine,name,live=false) {
  })
  await p.goto('http://preview.local/')
  const seen=async text=>p.getByText(text,{exact:false}).first().waitFor({state:'visible'})
- const click=(s)=>p.getByRole('button',{name:s,exact:true}).first().click()
+ const button=s=>p.getByRole('button',{name:s,exact:true}).first()
+ const click=async s=>{
+  if(['配置管理','数据库备份','安装与部署','部署新版本'].includes(s)){
+   await p.locator('nav [data-page='+({'配置管理':'config','数据库备份':'archives','安装与部署':'deploy','部署新版本':'deploy'}[s])+']').click()
+   if(s==='配置管理'&&await button('全部配置').count())await button('全部配置').click()
+   return
+  }
+  if(['服务控制','操作记录','检查与诊断','故障恢复','运维概览','业务巡检','告警中心','后台值守','容量与备份','值班交接','业务任务'].includes(s)){
+   await button('更多工具').click()
+   await p.locator('dialog.toolGrid').getByRole('button',{name:s,exact:true}).click()
+   return
+  }
+  await button(s).click()
+ }
  const scene=s=>p.selectOption('#scene',s)
  const action=async(s,q)=>{await click(s);await p.locator('dialog[open]').getByRole('button',{name:q,exact:true}).click();await p.locator('.overlay').waitFor({state:'detached'})}
  const row=k=>p.locator('tr[data-key="'+k+'"]')
@@ -106,6 +126,19 @@ async function check(engine,name,live=false) {
    assert.ok(await form.locator('.primary').isDisabled());await risk.check()
   }
   await click('确认保存');await p.locator('.overlay').waitFor({state:'detached'})
+ }
+ await seen(live?'LOCAL-TEST':'服务运行正常')
+ assert.deepEqual(await p.locator('nav button').allTextContents(),['运行','配置','备份','安装与升级'])
+ if(!live){
+  await click('配置');assert.equal(await p.locator('.cfg tbody tr').count(),7)
+  await row('server.port').locator('.portAction').click();await seen('保持不变');await click('取消')
+  await p.getByLabel('搜索配置').fill('spring.datasource.password')
+  assert.equal(await p.locator('.cfg tbody tr').count(),1)
+  await click('更换端口');await seen('保持不变');await p.fill('#p0','5432');await click('改用 8080')
+  await p.fill('#p1','28045');await click('核对变更');await seen('确认更换端口')
+  await click('模拟更换端口');await seen('端口变更待核实');await seen('http://127.0.0.1:8080/')
+  await click('还原原端口');await click('确认还原');await seen('维护中，暂未开放访问')
+  await action('恢复访问','恢复访问');await seen('服务运行正常');await seen('http://127.0.0.1/')
  }
  await click('检查与诊断')
  await seen('排查冲突')
@@ -130,6 +163,11 @@ async function check(engine,name,live=false) {
   await p.getByLabel('搜索配置').fill('')
   assert.equal(await p.locator('.cfg .edit').count(),0)
   await p.fill('#root','C:/Existing');await click('载入');await seen('管理员模式')
+  await click('配置');await click('更换端口');await p.fill('#p0','8090')
+  await click('核对变更');await click('进入维护并更换');await seen('端口变更待核实')
+  assert.equal(await p.evaluate(()=>window.portArgs[2]['@webPort']),'8090')
+  await click('还原原端口');await click('确认还原');await seen('切换验证完成')
+  assert.deepEqual(await p.evaluate(()=>window.portArgs),['C:/Existing',{},{},'sample'])
   await click('后台值守');await click('启用后台值守')
   assert.equal(await form.locator('input:checked').count(),0)
   await form.locator('input').last().check()
@@ -165,7 +203,7 @@ async function check(engine,name,live=false) {
   for(const box of await p.locator('.prechecks input').all())await box.check()
   await click('一键部署')
   await seen('操作已确认')
-  await p.fill('#root','C:/New');await click('载入');await click('进入首装向导')
+  await p.fill('#root','C:/New');await click('载入');await seen('安装到全新服务器')
   await click('改用 8080');await seen('全部可用')
   assert.deepEqual(await p.evaluate(()=>window.portCheck),['C:/New',['@appPort','@managementPort','@webPort']])
   await p.fill('#p1','28045');await p.fill('#p2','28046');await seen('全部可用')
@@ -186,6 +224,7 @@ async function check(engine,name,live=false) {
   return
  }
  await seen('服务运行正常')
+ await scene('duty');await seen('无需重启全部服务')
  await click('运维概览');await click('定位异常');await click('节点维护 30 分钟')
  await seen('结束维护');await form.getByText('结束维护',{exact:false}).click()
  await click('已收到');await click('认领告警');await click('模拟处置完成');await click('重新检查')
@@ -280,7 +319,7 @@ async function check(engine,name,live=false) {
  await click('详情');await click('预览脱敏摘要');await seen('演练摘要');await click('返回详情')
  await form.locator('dd button').click();await seen('保留当前凭据')
  await scene('ports');await seen('已占用')
- assert.equal(await p.locator('nav button').count(),5)
+ assert.equal(await p.locator('nav button').count(),4)
  for(const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:762})
   assert(await p.locator('.portBox').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
@@ -305,7 +344,7 @@ async function check(engine,name,live=false) {
  await p.locator('input[id="field-spring.datasource.password"]').fill('mock-change')
  assert.equal(await p.getByText('已模拟验证',{exact:false}).count(),0)
  await action('一键安装演练','模拟安装');await seen('服务运行正常')
- await scene('readonly');assert(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
+ await scene('readonly');await click('服务控制');assert(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
  await scene('interrupted');await seen('首装中断 · 网关注册未完成')
  assert.equal(await p.locator('.decision .primary').count(),0)
  await scene('single');await action('仅启动后端','确认继续');await seen('维护中，等待验收')
@@ -347,7 +386,7 @@ async function check(engine,name,live=false) {
  await click('检查与诊断')
  assert.equal(await p.evaluate(()=>window.scanScene),'upgradeFail')
  assert.deepEqual(errors,[])
- console.log(name,'passed acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 14 routes, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed acceptance, handover, undo, 54 settings, custom setup ports and collision suggestions, 4 sizes, 4 main entries, all detailed tools and installed port migration, watch enrollment, alert lifecycle, handover and stale evidence, manual drain, single service, archives, backup scopes, upgrade gates, health failure, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
-;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{for(const live of [false,true]){await Promise.all([check(webkit,'WebKit',live),check(chromium,'Chromium',live)])}})().catch(e=>{console.error(e);process.exitCode=1})

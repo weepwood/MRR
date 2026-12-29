@@ -154,6 +154,9 @@ func (t task) save(s editSession, input values) error {
 	return t.saveLocked(s, input)
 }
 func (t task) saveLocked(s editSession, input values) (err error) {
+	if activePortRecord(t.root) {
+		return portPending
+	}
 	if !t.editAllowed() || !same(t.root, s.root) {
 		return errors.New("实例或权限已变化")
 	}

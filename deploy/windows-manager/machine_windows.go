@@ -95,7 +95,7 @@ func (windowsPC) service(name string) service {
 }
 
 // Retain handles to the service wrapper and existing descendants. A PID alone can be reused.
-func processTree(pid uint32) ([]w.Handle, error) {
+func processTree(pid uint32, access uint32) ([]w.Handle, error) {
 	if pid == 0 {
 		return nil, errors.New("无法核实服务进程")
 	}
@@ -123,7 +123,7 @@ func processTree(pid uint32) ([]w.Handle, error) {
 			continue
 		}
 		seen[id] = true
-		h, e := w.OpenProcess(w.SYNCHRONIZE, false, id)
+		h, e := w.OpenProcess(w.SYNCHRONIZE|access, false, id)
 		if e != nil {
 			closeAll(handles)
 			return nil, errors.New("服务或子进程发生变化，无法确认退出条件")
@@ -171,7 +171,7 @@ func (pc windowsPC) control(root, name string, observed service, start bool) err
 	if start {
 		e = w.StartService(h, 0, nil)
 	} else {
-		procs, e = processTree(st.ProcessId)
+		procs, e = processTree(st.ProcessId, 0)
 		if e != nil {
 			return e
 		}

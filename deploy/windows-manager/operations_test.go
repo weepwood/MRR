@@ -144,6 +144,7 @@ func TestReleaseRules(t *testing.T) {
 }
 
 type fakePC struct {
+	foreignListener                                                 bool
 	root                                                            string
 	services                                                        map[string]service
 	calls                                                           []string
@@ -159,7 +160,8 @@ func (p *fakePC) testPort(port string, public bool) string {
 	}
 	return portBusy
 }
-func (p *fakePC) idle(string) bool { return !p.occupied }
+func (p *fakePC) portsOwned(snapshot) bool { return !p.foreignListener }
+func (p *fakePC) idle(string) bool         { return !p.occupied }
 func (p *fakePC) lock() (func(), error) {
 	if p.locked {
 		return nil, errors.New("locked")

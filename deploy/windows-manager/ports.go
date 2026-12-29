@@ -72,17 +72,24 @@ func (p portPlan) requireFree(pc machine) error {
 
 // Use a short, predictable list. Do not scan ranges or reserve a listener.
 func (p portPlan) check(pc machine) []PortFinding {
+	return p.checkAgainst(pc, portPlan{})
+}
+func (p portPlan) checkAgainst(pc machine, current portPlan) []PortFinding {
 	result := make([]PortFinding, len(p))
 	used := slices.Clone(p[:])
 	choices := [3][]string{{"8080", "8081", "8088", "18080"}, {"18047", "18049", "28045"}, {"18048", "18050", "28046"}}
 	for i, port := range p {
+		if port == current[i] {
+			result[i] = PortFinding{Port: port, State: "保持不变"}
+			continue
+		}
 		state := pc.testPort(port, i == 0)
 		result[i] = PortFinding{Port: port, State: state}
 		if state != portBusy && state != portDenied {
 			continue
 		}
 		for _, candidate := range choices[i] {
-			if !slices.Contains(used, candidate) && pc.testPort(candidate, i == 0) == portFree {
+			if !slices.Contains(current[:], candidate) && !slices.Contains(used, candidate) && pc.testPort(candidate, i == 0) == portFree {
 				result[i].Suggestion = candidate
 				used = append(used, candidate)
 				break

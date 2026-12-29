@@ -1,7 +1,7 @@
 {
   "name": "mrr-desktop-manager",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.10.0",
   "scripts": {"build": "vite build --configLoader native --mode windows", "build:mac":"vite build --configLoader native --mode mac", "test:ui": "node ui-check.cjs"},
   "dependencies": {"lucide-vue-next":"1.0.0","vue":"3.5.45"},
   "devDependencies": {"@vitejs/plugin-vue":"6.0.11","vite":"8.3.8","playwright":"1.65.1"}

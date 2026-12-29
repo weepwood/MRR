@@ -10,6 +10,9 @@ import (
 const frontHealthKey = "app.status.frontend-health-url"
 
 func (p portPlan) renderGateway(body string) (string, error) {
+	return p.gatewayFrom(body, setupPorts)
+}
+func (p portPlan) gatewayFrom(body string, old portPlan) (string, error) {
 	// Render only the two directives in a supported single-site template.
 	lines := strings.Split(body, "\n")
 	upstream, listenerCount, targets, group := false, 0, 0, 0
@@ -29,13 +32,13 @@ func (p portPlan) renderGateway(body string) (string, error) {
 		case upstream && directive == "}":
 			upstream = false
 		case upstream && f[0] == "server":
-			if directive != "server 127.0.0.1:18045;" {
+			if directive != "server 127.0.0.1:"+old[1]+";" {
 				return "", errors.New("非标准业务转发")
 			}
 			targets++
 			lines[i] = strings.Replace(s, directive, "server 127.0.0.1:"+p[1]+";", 1)
 		case f[0] == "listen":
-			if directive != "listen 80 default_server;" {
+			if directive != "listen "+old[0]+" default_server;" {
 				return "", errors.New("非标准入口监听")
 			}
 			listenerCount++
@@ -49,9 +52,12 @@ func (p portPlan) renderGateway(body string) (string, error) {
 }
 
 func (p portPlan) renderProduction(body string, updates values) (string, error) {
+	return p.productionFrom(body, updates, setupPorts)
+}
+func (p portPlan) productionFrom(body string, updates values, old portPlan) (string, error) {
 	cfg := parseProps(body)
 	if cfg.status != "" || cfg.values["server.address"] != "127.0.0.1" || cfg.values["management.server.address"] != "127.0.0.1" ||
-		cfg.values["server.port"] != setupPorts[1] || cfg.values["management.server.port"] != setupPorts[2] || cfg.values[frontHealthKey] != setupPorts.url()+"healthz.txt" {
+		cfg.values["server.port"] != old[1] || cfg.values["management.server.port"] != old[2] || cfg.values[frontHealthKey] != old.url()+"healthz.txt" {
 		return "", errors.New("首装模板监听范围、端口或健康地址需核实")
 	}
 	updates["server.port"] = p[1]
@@ -71,8 +77,16 @@ func (p portPlan) copyTool(src, dst string) error {
 	if err != nil {
 		return err
 	}
+	raw, err = p.toolFrom(raw, name, setupPorts)
+	if err != nil {
+		return err
+	}
+	return writeNew(dst, raw)
+}
+func (p portPlan) toolFrom(raw, name string, from portPlan) (string, error) {
+	var err error
 	replace := func(old, next string) {
-		if old == next || err != nil {
+		if err != nil {
 			return
 		}
 		if strings.Count(raw, old) != 1 {
@@ -82,21 +96,18 @@ func (p portPlan) copyTool(src, dst string) error {
 		raw = strings.Replace(raw, old, next, 1)
 	}
 	if name == "mrrctl.ps1" || name == "mrr-manager.ps1" {
-		replace("127.0.0.1:18046/actuator/health", "127.0.0.1:"+p[2]+"/actuator/health")
+		replace("127.0.0.1:"+from[2]+"/actuator/health", "127.0.0.1:"+p[2]+"/actuator/health")
 	}
 	switch name {
 	case "mrrctl.ps1":
-		replace("127.0.0.1:18046/actuator/info", "127.0.0.1:"+p[2]+"/actuator/info")
-		replace("in 80,18045,18046,5432)", "in "+strings.Join(p[:], ",")+",5432)")
+		replace("127.0.0.1:"+from[2]+"/actuator/info", "127.0.0.1:"+p[2]+"/actuator/info")
+		replace("in "+strings.Join(from[:], ",")+",5432)", "in "+strings.Join(p[:], ",")+",5432)")
 	case "nginxctl.ps1":
-		replace("-LocalPort 80 -State Listen", "-LocalPort "+p[0]+" -State Listen")
+		replace("-LocalPort "+from[0]+" -State Listen", "-LocalPort "+p[0]+" -State Listen")
 	case "mrr-manager.ps1":
-		replace("Start-Process 'http://127.0.0.1/'", "Start-Process '"+p.url()+"'")
+		replace("Start-Process '"+from.url()+"'", "Start-Process '"+p.url()+"'")
 	default:
-		return copyNew(src, dst)
+		return raw, nil
 	}
-	if err != nil {
-		return err
-	}
-	return writeNew(dst, raw)
+	return raw, err
 }

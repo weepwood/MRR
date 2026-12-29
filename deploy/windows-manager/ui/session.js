@@ -15,7 +15,7 @@ export const actions = {
  save:["保存演练配置","变更仅保留在当前演练中。重置场景或退出 App 会清除变更。","确认保存"]
 }
 export function useSession(){
- const page=ref('home'),scenario=ref('duty'),history=ref([]),stamp=ref(now())
+ const page=ref('home'),scenario=ref('running'),history=ref([]),stamp=ref(now())
  const state=reactive({installed:true,running:true,paused:false,version:'1.2.17',commit:'e7f041bc',pending:false})
  const duty=demoDuty(state,scenario)
  const field=demoField(state,scenario)
@@ -37,7 +37,7 @@ export function useSession(){
  function go(where){page.value=where;document.querySelector('main')?.scrollTo(0,0)}
  function reset(list){
   fields=list;sequence=0;copies.value=[];releases.value=[];preview=null
-  events.value=[];state.review={}
+  events.value=[];state.review={};state.portChange='';state.previousPorts=null
   const scene=scenario.value,fresh=['fresh','conflict','ports'].includes(scene)
   Object.assign(state,{session:(state.session||0)+1,exceptions:[],single:scene==='single',interrupted:scene==='interrupted',installed:!fresh,running:!fresh&&scene!=='stopped',paused:['maintenance','single'].includes(scene),version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false,upgradeFault:false,fault:['fault','single','interrupted'].includes(scene),conflict:scene==='conflict'})
   field.reset();pkg.value=null;error.value='';notice.value='';config.value={}
@@ -69,13 +69,13 @@ export function useSession(){
   }
   if(['setup','watching','offline'].includes(scene))return go('watch')
   if(['overdue','noRules'].includes(scene))return go('storage')
-  if(['duty','dutyOK'].includes(scene))return go('duty')
+  if(scene==='dutyOK')return go('duty')
   if(scene==='configuration')return go('config')
   if(scene==='upgrade'||scene==='upgradeFail'){sample();go('deploy');return}
   if(['single','interrupted'].includes(scene))return go('incident')
   if(scene==='dbdemo')return go('archives')
   if(scene==='unknownTasks')return go('tasks')
-  go(['fault','conflict'].includes(scene)?'diagnostics':fresh?'deploy':'home')
+  go(['fault','conflict'].includes(scene)?'diagnostics':fresh?'deploy':'run')
  }
  function refresh(){log('刷新服务状态',badge.value+' · 演练数据已更新');toast('已刷新演练状态')}
  function addCopy(data,minutes=0,label='完整'){
@@ -155,6 +155,7 @@ export function useSession(){
   const stages=op==='install'?['检查演练环境','生成模拟配置','模拟注册服务','模拟启动与健康检查']:op==='save'?['校验配置']:['核对演练状态','模拟'+title]
   for(const step of stages){busy.value=step;await new Promise(r=>setTimeout(r,320))}
   if(op==='stop')state.running=false
+  if(op==='resume'){state.portChange='';state.previousPorts=null}
   if(['start','restart','deploy','install'].includes(op)){state.running=true;state.pending=false}
   if(op==='pause'||op==='resume')state.paused=op==='pause'
   if(op==='save')addCopy(config.value)
@@ -170,9 +171,9 @@ export function useSession(){
     config.value['app.status.frontend-health-url']='http://127.0.0.1'+(edits['@webPort']==='80'?'':':'+edits['@webPort'])+'/healthz.txt'
     for(const key of ['@webPort','@appPort','@managementPort'])delete config.value[key]
     state.installed=true;state.version=pkg.value.version;state.commit=pkg.value.commit.slice(0,8);state.fullCommit=pkg.value.commit;state.database=pkg.value.database;pkg.value=null
-    title+=' v'+state.version
+    duty.reset();title+=' v'+state.version
   }
-  if(op!=='save')go('home')
+  if(op!=='save')go(page.value==='home'?'home':'run')
   log(title,op==='save'?'模拟保存 '+Object.keys(edits).length+' 项，重启演练后生效':badge.value+' · 本机演练')
   busy.value=''
   toast(op==='save'?'已更新演练配置，未写入磁盘':'演练完成 · '+title)
@@ -212,5 +213,5 @@ export function useSession(){
   },
   report:x=>window.go.main.Desktop.DemoOperationReport(x.task,x.phase,x.result,x.time)
  }
- return {duty,center,field,backups,upgrades,record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
+ return {track,duty,center,field,backups,upgrades,record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
 }

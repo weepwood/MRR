@@ -72,35 +72,37 @@ type Live struct {
 	token       string
 }
 type StatusView struct {
-	Sources     map[string]string `json:"sources"`
-	Review      ReviewView        `json:"review"`
-	Pending     string            `json:"pending"`
-	Schema      int               `json:"schema"`
-	Database    string            `json:"database"`
-	Root        string            `json:"root"`
-	Host        string            `json:"host"`
-	Admin       bool              `json:"admin"`
-	Fresh       bool              `json:"fresh"`
-	Running     bool              `json:"running"`
-	Stopped     bool              `json:"stopped"`
-	Backend     string            `json:"backend"`
-	Gateway     string            `json:"gateway"`
-	Health      string            `json:"health"`
-	Identity    string            `json:"identity"`
-	Maintenance string            `json:"maintenance"`
-	Entry       string            `json:"entry"`
-	Frontend    string            `json:"frontend"`
-	Business    string            `json:"business"`
-	Web         string            `json:"web"`
-	Management  string            `json:"management"`
-	Version     string            `json:"version"`
-	Commit      string            `json:"commit"`
-	Summary     string            `json:"summary"`
-	Free        string            `json:"free"`
-	Settings    map[string]string `json:"settings"`
-	Issues      []string          `json:"issues"`
-	Unknown     int               `json:"unknown"`
-	Denied      map[string]string `json:"denied"`
+	PortChange    string            `json:"portChange"`
+	PreviousPorts map[string]string `json:"previousPorts"`
+	Sources       map[string]string `json:"sources"`
+	Review        ReviewView        `json:"review"`
+	Pending       string            `json:"pending"`
+	Schema        int               `json:"schema"`
+	Database      string            `json:"database"`
+	Root          string            `json:"root"`
+	Host          string            `json:"host"`
+	Admin         bool              `json:"admin"`
+	Fresh         bool              `json:"fresh"`
+	Running       bool              `json:"running"`
+	Stopped       bool              `json:"stopped"`
+	Backend       string            `json:"backend"`
+	Gateway       string            `json:"gateway"`
+	Health        string            `json:"health"`
+	Identity      string            `json:"identity"`
+	Maintenance   string            `json:"maintenance"`
+	Entry         string            `json:"entry"`
+	Frontend      string            `json:"frontend"`
+	Business      string            `json:"business"`
+	Web           string            `json:"web"`
+	Management    string            `json:"management"`
+	Version       string            `json:"version"`
+	Commit        string            `json:"commit"`
+	Summary       string            `json:"summary"`
+	Free          string            `json:"free"`
+	Settings      map[string]string `json:"settings"`
+	Issues        []string          `json:"issues"`
+	Unknown       int               `json:"unknown"`
+	Denied        map[string]string `json:"denied"`
 }
 type FormData struct {
 	Base  map[string]string `json:"base"`
@@ -135,6 +137,14 @@ func (l *Live) status() StatusView {
 		v.Pending = pendingState(t.root)
 		v.Review = reviewStatus(t.root)
 		v.Sources = sources(t.root)
+		if activePortRecord(t.root) {
+			v.Denied["save"] = portPending.Error()
+			v.PortChange = "invalid"
+			if p, e := loadPortRecord(t.root); e == nil {
+				v.PortChange = p.ID
+				v.PreviousPorts = p.From.fields()
+			}
+		}
 	}
 	if s.disk != 0 {
 		v.Free = fmt.Sprintf("%.1f GiB", float64(s.disk)/(1<<30))

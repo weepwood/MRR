@@ -4,7 +4,7 @@ import {RefreshCw,ChevronDown,ChevronLeft,ChevronRight,ShieldCheck,FileDown,X} f
 const live=!!__LIVE__
 const props=defineProps({api:Object,session:Array,catalog:Object,readonly:Boolean,blocked:Boolean})
 const emit=defineEmits(['backup','go','detail'])
-const kinds=['保存配置','配置验收','备份配置','恢复配置','复核数据库','启动 MRR','停止 MRR','重启 MRR','暂停访问','恢复访问','单项恢复','部署版本','一键安装','手动备份数据库','登记院方备份','重新校验归档','隔离恢复演练']
+const kinds=['保存配置','更换端口','恢复原端口','配置验收','备份配置','恢复配置','复核数据库','启动 MRR','停止 MRR','重启 MRR','暂停访问','恢复访问','单项恢复','部署版本','一键安装','手动备份数据库','登记院方备份','重新校验归档','隔离恢复演练']
 const results={ok:'成功',failed:'失败',running:'结果待核实',cancelled:'已取消'}
 const day=ref(''),kind=ref(''),result=ref(''),page=ref(0),sessionOnly=ref(false)
 const items=ref([]),count=ref(0),bad=ref(0),busy=ref(false),error=ref(''),modal=ref(),selected=ref(),report=ref(),message=ref('')

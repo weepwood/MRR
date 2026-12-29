@@ -137,11 +137,33 @@ const cards = computed<ReturnType<typeof createCard>[]>((previous) => {
     return createCard(image, page, shape, ratio, span)
   })
 })
-const checked = computed(() => displayedImages.value.map(image => props.selectionEnabled && props.isSelected(image)))
-const imageState = computed(() => displayedImages.value.map((image, index) => {
-  if (!image.imageUrl || failedImageKeys.value.has(imageKey(image, index))) { return 'failed' }
-  return shouldMountImage(cardRefs.value[index]) ? 'mounted' : 'pending'
-}))
+// 保留单层网格和原档下标。滚动时仅更新受影响的分组，避免为每张离屏卡片反复读取响应式属性。
+const checkedPages = computed(() => displayedImages.value.map(image => props.selectionEnabled && props.isSelected(image)))
+const rowGroups = computed(() => {
+  const items = cards.value
+  const source = props.images
+  const size = 40
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, group) => {
+    const start = group * size
+    const batch = items.slice(start, start + size)
+    return computed(() => {
+      const { selectedIndex, selectionEnabled, showMeta } = props
+      const selection = checkedPages.value
+      return batch.map((card, offset) => {
+        const index = start + offset
+        const key = card.image.id || card.image.filename || index
+        const active = index === selectedIndex
+        const checked = selection[index]
+        const failed = !card.src || failedImageKeys.value.has(card.src)
+        const state = failed ? 'failed' : shouldMountImage(cardRefs.value[index]) ? 'mounted' : 'pending'
+        // 换档时即使卡片编号相同，也要重新绑定引用与事件。
+        const memo = [source, card, active, checked, state, selectionEnabled, showMeta]
+        return { card, index, key, active, checked, state, memo }
+      })
+    })
+  })
+})
+const wallRows = computed(() => rowGroups.value.flatMap(group => group.value))
 
 function retryImage(image: GalleryImage, index: number) {
   if (index === props.selectedIndex) { cardRefs.value[index]?.focus({ preventScroll: true }) }
@@ -464,22 +486,22 @@ onUnmounted(() => {
   >
     <div v-if="props.images.length" class="archive-wall-grid">
       <article
-        v-for="(card, index) in cards"
-        :key="card.image.id || card.image.filename || index"
+        v-for="{ card, index, key, active, checked, state, memo } in wallRows"
+        :key="key"
         :ref="(element: Element | ComponentPublicInstance | null) => setCardRef(index, element)"
-        v-memo="[props.images, card, index === props.selectedIndex, checked[index], imageState[index], props.selectionEnabled, props.showMeta]"
+        v-memo="memo"
         class="archive-wall-card"
         :class="{
-          active: index === props.selectedIndex,
+          active,
           [`shape-${card.shape}`]: true,
-          checked: checked[index],
+          checked,
         }"
         :style="card.style"
         role="button"
-        :aria-current="index === props.selectedIndex ? 'true' : undefined"
-        :aria-pressed="props.selectionEnabled ? checked[index] : undefined"
+        :aria-current="active ? 'true' : undefined"
+        :aria-pressed="props.selectionEnabled ? checked : undefined"
         :aria-label="`第 ${index + 1} 张影像，${card.type}。${cardActionHint}`"
-        :tabindex="index === props.selectedIndex ? 0 : -1"
+        :tabindex="active ? 0 : -1"
         @focus="onCardFocus(index)"
         @click="onCardClick(index, $event)"
         @contextmenu="onCardContextMenu(index, $event)"
@@ -487,7 +509,7 @@ onUnmounted(() => {
       >
         <div class="archive-wall-image-stage">
           <div
-            v-if="imageState[index] === 'failed'"
+            v-if="state === 'failed'"
             class="archive-wall-placeholder"
             role="group"
             :aria-label="`第 ${index + 1} 张影像加载失败`"
@@ -496,12 +518,12 @@ onUnmounted(() => {
               <path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v19.76l-6.06-6.06a2 2 0 0 0-2.82 0l-2.4 2.4-6.68-6.68a2 2 0 0 0-2.82 0L8 31.64V11Zm0 26.28 12.64-12.64 6.68 6.68a2 2 0 0 0 2.82 0l2.4-2.4L40 36.4v.6a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3v.28ZM31 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="currentColor" />
             </svg>
             <strong>加载失败</strong>
-            <el-button v-if="card.src" size="small" :tabindex="index === props.selectedIndex ? 0 : -1" @click.stop="retryImage(card.image, index)" @keydown.stop>
+            <el-button v-if="card.src" size="small" :tabindex="active ? 0 : -1" @click.stop="retryImage(card.image, index)" @keydown.stop>
               重试
             </el-button>
           </div>
           <img
-            v-else-if="imageState[index] === 'mounted'"
+            v-else-if="state === 'mounted'"
             :key="card.src"
             :src="card.src"
             :alt="`第 ${index + 1} 张影像`"
@@ -524,15 +546,15 @@ onUnmounted(() => {
             v-if="props.selectionEnabled"
             type="button"
             class="archive-wall-check"
-            :tabindex="index === props.selectedIndex ? 0 : -1"
+            :tabindex="active ? 0 : -1"
             aria-keyshortcuts="Enter Shift+Enter Space"
-            :class="{ checked: checked[index] }"
-            :aria-label="checked[index] ? `取消选择第 ${index + 1} 张影像` : `选择第 ${index + 1} 张影像`"
-            :aria-pressed="checked[index]"
+            :class="{ checked }"
+            :aria-label="checked ? `取消选择第 ${index + 1} 张影像` : `选择第 ${index + 1} 张影像`"
+            :aria-pressed="checked"
             @keydown="handleSelectionControlKey($event, intent => toggleImage(card.image, index, intent))"
             @click.stop="toggleImage(card.image, index)"
           >
-            <svg v-if="checked[index]" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
+            <svg v-if="checked" viewBox="0 0 16 16" width="10" height="10" aria-hidden="true">
               <path d="M13.485 4.485a1 1 0 0 1 0 1.415l-6.5 6.5a1 1 0 0 1-1.414 0l-3-3a1 1 0 1 1 1.414-1.414L6.278 10.586l5.793-5.793a1 1 0 0 1 1.414 0z" fill="currentColor" />
             </svg>
           </button>
@@ -679,6 +701,11 @@ onUnmounted(() => {
   background: transparent;
   border: 1.5px solid rgb(255 255 255 / 85%);
   border-radius: var(--mrr-radius-sm);
+}
+
+/* 全选时只为正在交互的卡片做颜色过渡，避免屏外数千个勾选框同时启动动画。 */
+.archive-wall-card:hover .archive-wall-check,
+.archive-wall-card:focus-within .archive-wall-check {
   transition: color var(--mrr-motion-feedback) var(--mrr-ease-out), background-color var(--mrr-motion-feedback) var(--mrr-ease-out), border-color var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 

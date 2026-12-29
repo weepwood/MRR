@@ -21,6 +21,8 @@ test('600页连续阅读：回收离屏图片并保留页壳、远距定位与�
     await expect(position).toHaveText(`${index} / 600 张`)
     await expect.poll(() => pages.nth(index - 1).locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
   }
+  await jump(32)
+  await jump(33)
   await jump(600)
   await expect(pages.first().locator('img')).toHaveCount(0)
   expect((await pages.first().boundingBox())!.height).toBeCloseTo(first!.height, 0)
@@ -88,6 +90,11 @@ test('600页全景：大跨度导航、离屏回收和批量选择状态独立',
   await expect(page.locator('.archive-wall-toolbar :focus')).toHaveCount(1)
   await page.keyboard.press('Shift+Tab')
   await expect(cards.first().locator('.archive-wall-check')).toBeFocused()
+  // 全选同时更新离屏卡片的语义，不能为数百个不可见的勾选框启动颜色过渡。
+  await page.getByRole('button', { name: '全选当前类型' }).click()
+  const distantCheck = cards.nth(320).locator('.archive-wall-check')
+  await expect(distantCheck).toHaveAttribute('aria-pressed', 'true')
+  await expect(distantCheck).toHaveCSS('transition-duration', '0s')
   await info.attach('mounted-image-counts', { body: JSON.stringify({ total: 600, initial, end, returned, shells: await cards.count() }), contentType: 'application/json' })
 })
 
@@ -107,7 +114,7 @@ for (const layout of ['standard', 'wall']) {
       requests.push(route.request().url())
       await route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"/>' })
     })
-    const sizes = [99, 100, 101, 500]
+    const sizes = [99, 100, 101, 500, 2000]
     await page.route('**/api/v1/img/search?**', async (route) => {
       const sjh = new URL(route.request().url()).searchParams.get('sjh')!
       const length = sizes[Number(sjh) % sizes.length]
@@ -154,7 +161,7 @@ for (const layout of ['standard', 'wall']) {
       const fetched = requests.filter(path => path.includes(`/${sjh}/`)).length
       expect(fetched).toBeGreaterThan(0)
       if (total >= 100) { expect(fetched).toBeLessThan(total) }
-      if (i % 4 === 0) { await client.send('HeapProfiler.collectGarbage') }
+      if (i % sizes.length === 0) { await client.send('HeapProfiler.collectGarbage') }
       samples.push({ total, mounted, fetched, heap: (await client.send('Runtime.getHeapUsage')).usedSize })
     }
     // 固定静置采样间隔以区分切换期间峰值和保留量，不参与 UI 就绪判断。

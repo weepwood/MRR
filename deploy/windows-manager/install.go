@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -60,10 +61,12 @@ func (t task) install(v values) (err error) {
 	if t.pc.disk(parent) < uint64(t.chosen.Size)+setupReserve {
 		return errors.New("可用空间不足，需容纳解包、单文件管理器和至少 768 MiB 余量")
 	}
-	for _, port := range setupPorts {
-		if !t.pc.idle(port) {
-			return fmt.Errorf("端口 %s 已使用，未安装", port)
-		}
+	ports, e := installPorts(v)
+	if e != nil {
+		return e
+	}
+	if e = ports.requireFree(t.pc); e != nil {
+		return e
 	}
 	tmp := filepath.Join(parent, ".mrr-install-"+randomText(10))
 	if newPrivateDir(tmp) != nil {
@@ -80,7 +83,7 @@ func (t task) install(v values) (err error) {
 	}
 	t.log("生成受保护的密钥、配置、初始管理员口令与 WinSW 服务定义")
 	prepared := filepath.Join(tmp, "prepared")
-	if e = prepareInstance(prepared, t.root, stage, v[javaKey], change); e != nil {
+	if e = prepareInstance(prepared, t.root, stage, v[javaKey], change, ports); e != nil {
 		return e
 	}
 	a, e := beginEvent(prepared, firstInstall, "", keysOf(change))
@@ -93,7 +96,11 @@ func (t task) install(v values) (err error) {
 	if e = markSetup(prepared, setupSteps[0]); e != nil {
 		return e
 	}
-	if !noServices(t.pc) || !freshTarget(t.root) || os.Rename(prepared, t.root) != nil {
+	// Do not trust the status shown before extraction and database checks.
+	if e = ports.requireFree(t.pc); e != nil {
+		return e
+	}
+	if !t.pc.admin() || !noServices(t.pc) || !freshTarget(t.root) || os.Rename(prepared, t.root) != nil {
 		return errors.New("目标目录或服务发生变化，未注册服务")
 	}
 	a.dir = filepath.Join(t.root, "secrets", "manager-history")
@@ -171,7 +178,12 @@ func copyLimited(src, dst string, limit int64) error {
 
 var fallbackFiles = []string{"mrrctl.ps1", "nginxctl.ps1", "rotate-nginx-logs.ps1", "nginx-control.cmd", "mrr-manager.ps1", "MRR-Manager.cmd"}
 
-func prepareInstance(dir, root, stage, java string, change edits) error {
+func prepareInstance(dir, root, stage, java string, change edits, ports portPlan) error {
+	for i, s := range ports {
+		if !validPort(s) || slices.Contains(ports[:i], s) {
+			return errors.New("无效的首装端口")
+		}
+	}
 	if newPrivateDir(dir) != nil {
 		return errors.New("无法创建受限安装目录")
 	}
@@ -195,7 +207,7 @@ func prepareInstance(dir, root, stage, java string, change edits) error {
 		if name == "MRR-管理中心.cmd" {
 			from = "MRR-Manager.cmd"
 		}
-		if e := copyNew(filepath.Join(source, from), filepath.Join(dir, "ops", name)); e != nil {
+		if e := ports.copyTool(filepath.Join(source, from), filepath.Join(dir, "ops", name)); e != nil {
 			return e
 		}
 	}
@@ -239,7 +251,9 @@ func prepareInstance(dir, root, stage, java string, change edits) error {
 		}
 		switch dest {
 		case prodFile:
-			body, e = rewrite(body, change.prod)
+			body, e = ports.renderProduction(body, change.prod)
+		case nginxFile:
+			body, e = ports.renderGateway(body)
 		case secretFile:
 			body, e = rewrite(body, change.secret)
 		}
@@ -260,8 +274,9 @@ func prepareInstance(dir, root, stage, java string, change edits) error {
 		}
 	}
 	c := readConfig(dir)
-	if !c.ready() || c.app != "18045" || c.management != "18046" || c.web != "80" || c.frontend != "JAR 内嵌" {
-		return errors.New("安装模板不符合标准端口、内嵌前端或配置规范")
+	nginxBody, nginxErr := smallFile(filepath.Join(dir, nginxFile))
+	if !c.ready() || c.app != ports[1] || c.management != ports[2] || c.web != ports[0] || c.frontend != "JAR 内嵌" || nginxErr != nil || strings.Count(nginxBody, "server 127.0.0.1:"+ports[1]+";") != 1 || readProps(filepath.Join(dir, prodFile)).values[frontHealthKey] != ports.url()+"healthz.txt" {
+		return errors.New("安装模板不符合所选端口、内嵌前端或配置规范")
 	}
 	return nil
 }

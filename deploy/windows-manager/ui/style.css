@@ -194,3 +194,10 @@ aside .sandbox{margin:12px 0 6px;padding:10px 12px;flex-shrink:0}
 aside .sandbox p{font-size:12px;margin-top:3px}
 aside .help{height:42px;min-height:42px}
 @media(max-height:765px){aside .brand{padding:12px 10px 6px}aside nav button{height:30px}aside nav{gap:1px}aside .sandbox p{display:none}aside .sandbox{margin:7px 0 3px;padding:6px 12px}aside nav .nav-group{padding:6px 14px 2px}aside .help{min-height:35px}}
+.setupAdvice{margin:12px 22px 0;color:#455c78;font-size:13px}
+.instanceURL{font-size:13px;color:var(--muted);margin:12px 20px 0;overflow-wrap:anywhere}
+.instanceURL strong{color:#234785;margin-left:6px}
+.portBox+.deploy .picker{margin:16px 20px;padding:18px;gap:6px}
+.portBox+.deploy .picker b{width:40px;height:40px}
+.portBox+.deploy .picker .row{margin-top:8px}
+.portBox+.deploy .picker h2{font-size:17px}

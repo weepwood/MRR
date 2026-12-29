@@ -13,14 +13,15 @@ import (
 )
 
 type ScanRequest struct {
-	Root      string `json:"root"`
-	Java      string `json:"java"`
-	Scenario  string `json:"scenario"`
-	Installed bool   `json:"installed"`
-	Running   bool   `json:"running"`
-	Paused    bool   `json:"paused"`
-	Package   bool   `json:"package"`
-	DBChecked bool   `json:"dbChecked"`
+	Ports     map[string]string `json:"ports"`
+	Root      string            `json:"root"`
+	Java      string            `json:"java"`
+	Scenario  string            `json:"scenario"`
+	Installed bool              `json:"installed"`
+	Running   bool              `json:"running"`
+	Paused    bool              `json:"paused"`
+	Package   bool              `json:"package"`
+	DBChecked bool              `json:"dbChecked"`
 }
 
 type Finding struct {
@@ -41,12 +42,11 @@ type Scan struct {
 }
 
 type localFacts struct {
+	ports                         portPlan
 	path, volume, java, available bool
 	task                          string
 	idle                          [3]bool
 }
-
-var setupPorts = [...]string{"80", "18045", "18046"}
 
 const setupReserve = (768 << 20) + managerCopyLimit
 
@@ -93,8 +93,11 @@ func (r *Scan) installChecks(f localFacts, free uint64, chosen candidate, packag
 	default:
 		r.add("ENV-06", "日志轮转任务", "warn", "任务状态未核实", "请管理员核对任务计划程序中的 MRR 日志轮转任务。", "")
 	}
-	for i, p := range setupPorts {
-		r.check("NET-0"+fmt.Sprint(i+1), []string{"入口端口", "业务端口", "管理端口"}[i]+" "+p, f.idle[i], "可用", "端口被占用或不可绑定", "核实本机监听程序与系统端口保留策略，确认归属后再处理。", "")
+	if f.ports == (portPlan{}) {
+		f.ports = setupPorts
+	}
+	for i, p := range f.ports {
+		r.check("NET-0"+fmt.Sprint(i+1), []string{"入口端口", "业务端口", "管理端口"}[i]+" "+p, f.idle[i], "可用", "端口被占用或不可绑定", "在安装与部署中调整该端口，检查后重试。不要结束其他程序。", "deploy")
 	}
 	switch {
 	case !selected:
@@ -176,6 +179,10 @@ func (d *Desktop) Diagnose(in ScanRequest) (Scan, error) {
 	d.report = Scan{}
 	d.reportRoot = ""
 	r := Scan{ID: randomText(12), Time: time.Now().Format("2006-01-02 15:04:05"), Demo: d.live == nil}
+	ports, e := installPorts(in.Ports)
+	if e != nil {
+		return Scan{}, e
+	}
 	if d.live == nil {
 		if d.simulate == nil {
 			return Scan{}, errors.New("检查组件不可用")
@@ -192,8 +199,9 @@ func (d *Desktop) Diagnose(in ScanRequest) (Scan, error) {
 		if r.Fresh {
 			f := d.localChecks(t.root, in.Java)
 			f.available = freshTarget(t.root)
-			for i, port := range setupPorts {
-				f.idle[i] = t.pc.idle(port)
+			f.ports = ports
+			for i, port := range ports {
+				f.idle[i] = t.pc.testPort(port, i == 0) == portFree
 			}
 			r.installChecks(f, t.pc.disk(filepath.Dir(t.root)), t.chosen, matchesPackage(t.chosen), d.live.dbResult)
 		} else {
@@ -226,7 +234,13 @@ func (r Scan) render() string {
 	fmt.Fprintf(&b, "MRR 脱敏检查报告  ·  %s\r\n%s  ·  管理器 %s\r\n检查时间  %s\r\n\r\n", kind, head, version, r.Time)
 	labels := map[string]string{"ok": "通过", "warn": "需确认", "fail": "异常", "skip": "未检查"}
 	for _, item := range r.Items {
-		fmt.Fprintf(&b, "[%s] %s  %s  ·  %s\r\n", labels[item.Level], item.Code, item.Name, item.Detail)
+		name := item.Name
+		for i, code := range []string{"NET-01", "NET-02", "NET-03"} {
+			if item.Code == code {
+				name = portNames[i]
+			}
+		}
+		fmt.Fprintf(&b, "[%s] %s  %s  ·  %s\r\n", labels[item.Level], item.Code, name, item.Detail)
 		if item.Advice != "" {
 			fmt.Fprintf(&b, "  建议  %s\r\n", item.Advice)
 		}

@@ -1,5 +1,7 @@
 <script setup>
-import {ref,computed,onMounted,nextTick} from 'vue'
+import InstallPorts from "./InstallPorts.vue"
+import {defaults,address} from "./installPorts"
+import {ref,computed,onMounted,nextTick,watch} from 'vue'
 import {ListChecks,DatabaseBackup,HeartPulse,Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,ChevronDown,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
 import {useSession,scenarios,actions} from '@session'
 import {RadioTower,BellRing,ClipboardList,ServerCog,ChartNoAxesCombined} from 'lucide-vue-next'
@@ -33,7 +35,12 @@ const menu=[
 const stepNumber=computed(()=>Number((live?stage.value:busy.value)?.match(/^第 (\d)\/7 步/)?.[1])||0)
 const upgrade=ref(),recovery=ref(false)
 const java=ref(''),dbChecked=ref(false)
-const checkRequest=computed(()=>live?{root:status.value.root,java:java.value}:{
+const ports=ref({...defaults})
+const freshOnly=computed(()=>!state.installed&&(!live||status.value.fresh))
+const pages=computed(()=>freshOnly.value?menu.filter(([id])=>['home','deploy','incident','diagnostics','logs'].includes(id)):menu)
+watch(()=>live?status.value.root:state.session,()=>{ports.value={...defaults}})
+const checkRequest=computed(()=>live?{root:status.value.root,java:java.value,ports:state.installed?undefined:ports.value}:{
+ ports:state.installed?undefined:ports.value,
  scenario:scenario.value==='upgradeFail'&&!state.upgradeFault?'running':scenario.value,installed:state.installed,running:state.running,paused:state.paused,java:java.value,package:!!pkg.value,dbChecked:dbChecked.value
 })
 function activity(label){busy.value=label;if(live)progress.value=''}
@@ -50,8 +57,8 @@ const nodes=computed(()=>live?[
  [Server,'MRR 后端','Java · '+(status.value.business||'—'),status.value.backend],
  [Database,'数据库','PostgreSQL','未直连检查']
 ]:[
- [Globe,'入口网关','Nginx  ·  80',!state.installed?'未安装':!state.running||state.interrupted?'已停止':state.paused?'维护中':'运行中'],
- [Server,'MRR 后端','Java 21  ·  18045',!state.installed?'未安装':state.running&&!state.single&&!state.interrupted?'运行中':'已停止'],
+ [Globe,'入口网关','Nginx  ·  '+ports.value['@webPort'],!state.installed?'未安装':!state.running||state.interrupted?'已停止':state.paused?'维护中':'运行中'],
+ [Server,'MRR 后端','Java 21  ·  '+ports.value['@appPort'],!state.installed?'未安装':state.running&&!state.single&&!state.interrupted?'运行中':'已停止'],
  [Database,'数据库','PostgreSQL 16  ·  5432',state.fault?'未核实':state.running?'连接正常':'已准备']
 ])
 const statusClass=computed(()=>live?(badge.value?.startsWith('运行正常')?'good':state.running?'gold':'dim'):state.fault?'gold':!state.running?'dim':state.paused?'gold':'good')
@@ -127,6 +134,7 @@ onMounted(async()=>{
   if(!data?.fields?.length||(!data.smoke&&!!data.live!==live))throw Error()
   if(live){if(!data.smoke)await init()}else{
    if(data.startConfig)scenario.value='configuration'
+   if(data.startPorts)scenario.value='ports'
    reset(data.fields)
   }
   schema.value=data;resetChecks()
@@ -142,7 +150,7 @@ onMounted(async()=>{
  <aside :inert="busy ? '' : null">
   <div class="brand"><b><FolderPlus :size="24"/></b><div>MRR<small>部署管理中心</small></div></div>
   <nav aria-label="主导航">
-   <template v-for="[id,label,icon,section] of menu" :key="id">
+   <template v-for="[id,label,icon,section] of pages" :key="id">
     <small class="nav-group" v-if="section">{{section}}</small>
     <button :data-page="id" :class="{active:id===page}" :aria-current="id===page?'page':undefined" @click="switchTo(id)"><component :is="icon"/>{{label}}<b aria-hidden="true" class="alertCount" v-if="id==='alerts'&&pendingAlerts">{{pendingAlerts}}</b></button>
    </template>
@@ -167,7 +175,7 @@ onMounted(async()=>{
    <Duty v-if="!editing&&['duty','scan','alerts','watch','storage','shift'].includes(page)" :key="live?status.root:state.session" :page="page" :title="title" :api="duty" @count="pendingAlerts=$event" :state="state" :root="live?status.root:''" :limited="readOnly" :changed="live&&rootInput!==status.root" :scenario="scenario" @go="switchTo" @activity="activity"/>
    <Diagnostics v-else-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||rootInput!==status.root)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
    <Backups v-else-if="page==='config'&&recovery" :api="backups" :focus-id="focusId" :disabled="blocked" @back="showBackups(false)" @done="showBackups(false)"/>
-   <Editor v-else-if="editing"  :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
+   <Editor v-else-if="editing"  v-model:ports="ports" :port-root="live?status.root:''" :scenario="scenario" :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
    <template v-else>
     <div class="heading"><h1>{{title}}</h1>
      <template v-if="page==='home'"><span>上次检查 {{stamp}}</span>
@@ -211,7 +219,8 @@ onMounted(async()=>{
       <button class="btn primary" v-else @click="switchTo('deploy')"><FilePlus2/>进入首装向导</button>
      </article>
      <article class="environment">
-      <h3>版本与环境<button class="text" @click="switchTo('config')">查看配置<ChevronRight/></button></h3>
+      <h3>版本与环境<button v-if="state.installed" class="text" @click="switchTo('config')">查看配置<ChevronRight/></button></h3>
+      <p v-if="state.installed&&(live?status.web:ports['@webPort'])" class="instanceURL">本机访问 <strong>{{address(live?status.web:ports['@webPort'])}}</strong></p>
       <dl v-if="live"><dt>部署版本</dt><dd><strong>{{state.version?'v'+state.version:'未核实'}}</strong><code>{{state.commit}}</code></dd>
        <dt>运行身份</dt><dd>{{status.identity}}</dd>
        <dt>前端模式</dt><dd>{{status.frontend||'未核实'}}</dd>
@@ -245,6 +254,7 @@ onMounted(async()=>{
     <template v-if="page==='deploy'">
      <Upgrade v-if="state.installed" ref="upgrade" :key="live?status.root:scenario" :state="state" :pkg="pkg" :error="error" :read="upgrades" :blocked="live?blocked:readOnly" :reason="live?denied('deploy'):''" :allow="canDeploy(pkg)" :can-resume="live?!denied('resume'):!blocked" @go="switchTo" @resume="confirm('resume')" @choose="checkZIP" @sample="sample" @submit="data=>confirm('deploy',data)"/>
      <template v-else>
+     <InstallPorts v-model="ports" :scenario="scenario" :root="live?status.root:''" :disabled="live&&(readOnly||!status.root||status.root!==rootInput)"/>
      <article class="deploy"><h3>安装到全新服务器<span class="pill blue">{{live?'全新安装':'首装演练'}}</span></h3>
       <div class="picker">
        <b><FileArchive/></b><h2>选择 Windows 完整离线包</h2><p>真实校验包内文件、版本清单、内嵌前端与运行时。校验过程不会执行包内程序。</p>
@@ -281,6 +291,7 @@ onMounted(async()=>{
   </template>
   <template v-else-if="actions[op]">
    <p>{{actions[op][1]}}</p>
+   <p v-if="op==='install'">本机访问 {{address(ports['@webPort'])}} · 业务 {{ports['@appPort']}} · 管理 {{ports['@managementPort']}}</p>
    <p v-if="op==='install'||op==='deploy'">目标版本 v{{pkg?.version}} · C:\MRR</p>
    <p v-if="op==='deploy'">升级后入口保持维护，验收后手动恢复访问。失败不自动回滚。</p>
    <div class="row end"><button class="btn" @click="cancel">取消</button><button class="btn" :class="op==='stop'?'danger':'primary'" @click="run">{{actions[op][2]}}</button></div>

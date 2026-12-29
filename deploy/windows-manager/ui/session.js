@@ -3,7 +3,7 @@ import { demoField } from './demoField'
 import { ref, reactive, computed } from 'vue'
 
 export const now = () => new Date().toTimeString().slice(0, 8)
-export const scenarios = {duty:'影像调阅异常',setup:'值守启用',offline:'巡检中断',overdue:'备份超期',watching:'后台值守',noRules:'未设规则',dutyOK:'巡检通过',configuration:'配置管理',verifyConfig:'配置验收',handover:'运维交接',running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
+export const scenarios = {duty:'影像调阅异常',ports:'入口端口占用',setup:'值守启用',offline:'巡检中断',overdue:'备份超期',watching:'后台值守',noRules:'未设规则',dutyOK:'巡检通过',configuration:'配置管理',verifyConfig:'配置验收',handover:'运维交接',running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常",recovery:'配置恢复',upgrade:'升级核对',upgradeFail:'升级失败',single:'单项恢复',interrupted:'首装中断',unknownTasks:'任务未知',dbdemo:'数据库备份'}
 export const actions = {
  start:["启动 MRR","依次模拟后端启动、版本核对和网关启动。","启动"],
  stop:["停止 MRR","先阻断入口并等待任务排空，再模拟关闭后端和网关。PostgreSQL 保持运行。","停止"],
@@ -38,7 +38,7 @@ export function useSession(){
  function reset(list){
   fields=list;sequence=0;copies.value=[];releases.value=[];preview=null
   events.value=[];state.review={}
-  const scene=scenario.value,fresh=scene==='fresh'||scene==='conflict'
+  const scene=scenario.value,fresh=['fresh','conflict','ports'].includes(scene)
   Object.assign(state,{session:(state.session||0)+1,exceptions:[],single:scene==='single',interrupted:scene==='interrupted',installed:!fresh,running:!fresh&&scene!=='stopped',paused:['maintenance','single'].includes(scene),version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false,upgradeFault:false,fault:['fault','single','interrupted'].includes(scene),conflict:scene==='conflict'})
   field.reset();pkg.value=null;error.value='';notice.value='';config.value={}
   state.schema=2;state.database='20260715113552 – 20261211120000';state.fullCommit=state.commit
@@ -165,6 +165,10 @@ export function useSession(){
    track(({start:'启动 MRR',stop:'停止 MRR',restart:'重启 MRR',install:'一键安装',pause:'暂停访问',resume:'恢复访问'})[op],({pause:'开启维护',resume:'恢复入口',stop:'排空与停服',install:'首次部署'})[op]||'核实入口')
   }
   if(op==='install'){
+    config.value['server.port']=edits['@appPort']
+    config.value['management.server.port']=edits['@managementPort']
+    config.value['app.status.frontend-health-url']='http://127.0.0.1'+(edits['@webPort']==='80'?'':':'+edits['@webPort'])+'/healthz.txt'
+    for(const key of ['@webPort','@appPort','@managementPort'])delete config.value[key]
     state.installed=true;state.version=pkg.value.version;state.commit=pkg.value.commit.slice(0,8);state.fullCommit=pkg.value.commit;state.database=pkg.value.database;pkg.value=null
     title+=' v'+state.version
   }

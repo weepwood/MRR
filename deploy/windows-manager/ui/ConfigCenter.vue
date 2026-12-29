@@ -29,7 +29,7 @@ function stored(f){
  const v=props.settings?.[f.key]
  if(live)return v||'未核实'
  if(f.masked)return !f.editable?'仅显示状态':v?'已配置 · 隐藏':'未配置'
- if(!f.editable)return ({'server.port':'18045','management.server.port':'18046','server.address':'127.0.0.1','management.server.address':'127.0.0.1','app.status.enabled':'开启','app.status.zone-id':'Asia/Shanghai','management.endpoint.health.show-details':'never','spring.lifecycle.timeout-per-shutdown-phase':'30s','mrr.developer-mode.allowed':'关闭'}[f.key]||'按模板设置')
+ if(!f.editable)return v||({'server.port':'18045','management.server.port':'18046','server.address':'127.0.0.1','management.server.address':'127.0.0.1','app.status.enabled':'开启','app.status.zone-id':'Asia/Shanghai','management.endpoint.health.show-details':'never','spring.lifecycle.timeout-per-shutdown-phase':'30s','mrr.developer-mode.allowed':'关闭'}[f.key]||'按模板设置')
  return v||'未配置'
 }
 function display(f,after=false){
@@ -180,6 +180,8 @@ defineExpose({count,review,inline,clear})
     </label>
     <button hidden type="submit" style="display:none">暂存修改</button>
    </form>
+   <template v-if="['server.port','management.server.port','app.status.frontend-health-url'].includes(active.key)"><h4>为什么这里不能改</h4>
+    <p>这项由全新安装时的端口选择生成。单独修改可能导致网页或健康检查失效。已安装实例暂不支持在线换端口。</p></template>
    <h4>取值与限制</h4><p>{{active.rule}}</p>
    <h4>修改影响与核验</h4><p>{{active.check}}</p>
    <div class="hint" v-if="editing&&active.key===days&&Number(values[days])<Number(base[days])">请核对院方留存要求。缩短期限后，已清理的历史无法通过调回天数恢复。</div>

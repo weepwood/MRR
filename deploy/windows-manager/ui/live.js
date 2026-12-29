@@ -62,7 +62,7 @@ export function useSession(){
  async function init(){
   unlisten=window.runtime.EventsOn('progress',s=>{progress.value=s;if(/^第 \d\/7 步/.test(s))stage.value=s})
   await refresh()
-  if(status.value.admin&&state.installed&&!fault.value)go('duty')
+  if(status.value.admin&&!fault.value){if(state.installed)go('duty');else if(status.value.fresh)go('deploy')}
   timer=setInterval(async()=>{
    if(page.value!=='home'||busy.value||checking||dirty.value||document.hidden)return
    checking=true

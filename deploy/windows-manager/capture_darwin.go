@@ -13,13 +13,13 @@ static WKWebView *web(NSView *v) {
  return nil;
 }
 static void saveView(WKWebView *w, NSString *path,int index) {
- NSString *name=@[@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config"][index];
+ NSString *name=@[@"overview",@"alarm",@"scan",@"alerts",@"storage",@"shift",@"report",@"watch",@"exercise",@"popup",@"offline",@"setup",@"enable",@"config",@"ports",@"suggestion",@"duplicate",@"editor"][index];
  [w takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *img, NSError *error){
   if(!img){fprintf(stderr,"snapshot failed\n");exit(31);}
   NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
   NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   if(![png writeToFile:[path stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES])exit(32);
-  if(index==13)exit(0);
+  if(index==17)exit(0);
   NSString *cmd=@[
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.duty .heroTop .btn').click()})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('nav [data-page=scan]').click()})()",
@@ -33,7 +33,11 @@ static void saveView(WKWebView *w, NSString *path,int index) {
     @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='offline';s.dispatchEvent(new Event('change'))})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='setup';s.dispatchEvent(new Event('change'))})()",
     @"(()=>{document.querySelector('dialog[open] .close')?.click();document.querySelector('.duty .heading .primary').click()})()",
-    @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='configuration';s.dispatchEvent(new Event('change'))})()"
+    @"(()=>{document.querySelector('dialog[open] .close')?.click();const s=document.querySelector('#scene');s.value='configuration';s.dispatchEvent(new Event('change'))})()",
+    @"(()=>{const s=document.querySelector('#scene');s.value='ports';s.dispatchEvent(new Event('change'))})()",
+    @"(()=>{document.querySelector('.portState button').click()})()",
+    @"(()=>{const s=document.querySelector('#p1');s.value='8080';s.dispatchEvent(new Event('input'))})()",
+    @"(()=>{const s=document.querySelector('#p1');s.value='28045';s.dispatchEvent(new Event('input'));document.querySelector('.picker .row button:last-child').click();setTimeout(()=>document.querySelector('.deploy .bottom .primary').click(),550)})()"
   ][index];
   [w evaluateJavaScript:cmd completionHandler:^(id res,NSError *err){
    if(err){fprintf(stderr,"snapshot action %d failed\n",index);exit(35);}

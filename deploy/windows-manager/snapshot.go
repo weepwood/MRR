@@ -18,7 +18,7 @@ const backend = "MRR-Backend"
 const gateway = "MRR-Gateway"
 const running = "运行中"
 const stopped = "已停止"
-const version = "0.9.0"
+const version = "0.9.1"
 
 // Populated by the release job. This is the origin of the tool, not the
 // running application's identity (which comes from the service probes).
@@ -51,6 +51,7 @@ type machine interface {
 	disk(string) uint64
 	admin() bool
 	idle(string) bool
+	testPort(string, bool) string
 	lock() (func(), error)
 	reload(string, bool) error
 }

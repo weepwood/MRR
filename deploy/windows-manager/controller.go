@@ -260,6 +260,14 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 			}
 			msg += "\n\n将备份后保存 " + strings.Join(labels, "、") + "。不会自动重启。"
 		} else {
+			p, e := installPorts(input)
+			if e != nil {
+				return "", e
+			}
+			if e = p.requireFree(t.pc); e != nil {
+				return "", e
+			}
+			msg += p.summary()
 			msg += "\n\nJDK 目录    " + input[javaKey] + "\n数据库    " + input[jdbcKey] + "\n请确认专用空库、影像配置、独占及密钥策略。将注册两项服务和日志轮转任务。"
 		}
 	} else if id != "deploy" && len(input) > 0 {
@@ -311,6 +319,9 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 		l.dbResult = Finding{}
 		l.job.chosen = candidate{}
 		e = t.install(input)
+		if errors.Is(e, errInstallPort) {
+			l.job.chosen = t.chosen
+		}
 	default:
 		if id == "deploy" {
 			l.job.chosen = candidate{}
@@ -321,7 +332,8 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 		return "", e
 	}
 	if id == "install" {
-		return "安装完成。请从受限的 secrets 目录查看 initial-admin-password.txt，用 br_admin 登录并立即改密，验证后安全删除临时文件。", nil
+		ports, _ := installPorts(input)
+		return "安装完成。本机访问 " + ports.url() + " 。请从受限的 secrets 目录查看 initial-admin-password.txt，用 br_admin 登录并立即改密，验证后安全删除临时文件。", nil
 	}
 	if id == "save" {
 		return "配置已保存，备份位于 secrets 下的 config-backup-*。请在获批窗口重启 MRR。", nil

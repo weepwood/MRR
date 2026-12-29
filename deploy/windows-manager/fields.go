@@ -122,6 +122,14 @@ type edits struct{ prod, secret values }
 func validateEdits(input, base values, fresh bool) (edits, error) {
 	out := edits{values{}, values{}}
 	seen := map[string]bool{}
+	if fresh {
+		if _, err := installPorts(input); err != nil {
+			return out, err
+		}
+		for _, k := range portKeys {
+			seen[k] = true
+		}
+	}
 	for _, f := range formFields {
 		v := input[f.key]
 		seen[f.key] = true

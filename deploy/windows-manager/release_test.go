@@ -81,9 +81,18 @@ func TestReleaseArchive(t *testing.T) {
 		t.Fatal(e)
 	}
 	// Render templates in a throwaway folder. No JDK, service or live database is used.
-	if e = prepareInstance(filepath.Join(t.TempDir(), "prepared"), "C:/MRR", dir, "C:/Java/jdk-21", delta); e != nil {
+	if e = prepareInstance(filepath.Join(t.TempDir(), "prepared"), "C:/MRR", dir, "C:/Java/jdk-21", delta, setupPorts); e != nil {
 		t.Fatal(e)
 	}
+	// Render the same archived templates for an installation with no default ports.
+	custom, err := validateEdits(setupInput(), values{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = prepareInstance(filepath.Join(t.TempDir(), "custom"), "C:/MRR", dir, "C:/Java/jdk-21", custom, portPlan{"8088", "28045", "28046"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("Verified custom gateway, application, management and health-check ports")
 	t.Logf("Validated %d files for MRR %s", pkg.Files, pkg.Manifest.Version)
 }
 

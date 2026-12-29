@@ -1,12 +1,14 @@
 <script setup>
+import InstallPorts from "./InstallPorts.vue"
 import {reactive,computed,ref,watch} from 'vue'
 import {ArrowLeft,ArrowRight,ShieldCheck,FlaskConical,Check} from 'lucide-vue-next'
 const live=!!__LIVE__
-const props=defineProps({java:String,verify:Function,host:String,fresh:Boolean,fields:Array,base:Object,pkg:Object})
-const emit=defineEmits(['back','submit','db','java'])
-const tab=ref(0),problem=ref(''),saving=ref(false)
+const props=defineProps({ports:Object,portRoot:String,scenario:String,java:String,verify:Function,host:String,fresh:Boolean,fields:Array,base:Object,pkg:Object})
+const emit=defineEmits(['update:ports','back','submit','db','java'])
+const portPanel=ref(),tab=ref(0),problem=ref(''),saving=ref(false)
 const draft=reactive({}), sections=['数据库与影像','节点与运行参数','存储与日志']
 for(const f of props.fields)draft[f.key]=f.masked?'':props.fresh||f.key==='@jdk'?f.initial:props.base[f.key]
+const advice=['按现场实际情况填写。数据库端口默认是 5432，与上面的三个端口分开。','只改医院提供的影像节点地址。连接池控制同时访问数据库的连接数，一般保留默认值。','未使用 OSS 对象存储时，两个密钥都留空。日志级别一般保留默认值。']
 const dbDialog=ref(),probe=ref(null)
 const dbKeys=['@jdk','spring.datasource.url','spring.datasource.username','spring.datasource.password']
 if(props.fresh)draft['@jdk']=props.java
@@ -49,6 +51,10 @@ async function submit(){
   if(f.key!=='@jdk'&&val)changes[f.key]=f.masked?true:val
  }
  try{
+  if(props.fresh){
+   if(!await portPanel.value.beforeSubmit()){problem.value='请先核对首装端口。';return}
+   Object.assign(input,props.ports);Object.assign(changes,props.ports)
+  }
   const msg=await window.go.main.Desktop.Check(input,base,props.fresh)
   if(msg){
    problem.value=msg
@@ -73,9 +79,11 @@ async function submit(){
  <div class="heading"><button class="btn icon back" aria-label="返回" @click="emit('back')"><ArrowLeft/></button><h1>{{fresh?'全新安装':'编辑配置'}}</h1><span>{{live?(fresh?'目标 v'+pkg.version:host):fresh?'演练目标 v'+pkg.version:'MRR-DEMO-01'}}</span></div>
  <form @submit.prevent="submit" autocomplete="off">
   <article>
+   <InstallPorts ref="portPanel" v-if="fresh" compact :root="portRoot" :scenario="scenario" :model-value="ports" @update:model-value="v=>{problem='';emit('update:ports',v)}"/>
    <div class="tabs"><button v-for="(label,i) in sections" :key="label" type="button" :class="{chosen:tab===i}" @click="tab=i">{{label}}</button></div>
    <div class="secure"><ShieldCheck/>{{live?(fresh?'请确认专用空库和影像账号。安装会生成新密钥。':'凭据留空保留原值。保存前会备份，保存后需重启。'):fresh?'仅使用虚构数据。首组必填，OSS 可选。':'已有凭据不回显。留空保留原值，请勿输入真实密码。'}}
     <button v-if="!live&&fresh" class="text" type="button" @click="fill"><FlaskConical/>填入演练凭据</button></div>
+   <p v-if="fresh" class="setupAdvice">{{advice[tab]}}</p>
    <div class="formGrid" @input="problem=''">
     <label v-for="f in shown" :key="f.key"><span>{{f.title}}<small v-if="f.key==='@jdk'&&!fresh"> · 只读</small></span>
      <select v-if="f.key.startsWith('logging.level.')" v-model="draft[f.key]"><option>INFO</option><option>WARN</option><option>ERROR</option></select>

@@ -153,7 +153,13 @@ type fakePC struct {
 func (p *fakePC) admin() bool                 { return !p.denied }
 func (p *fakePC) service(name string) service { return p.services[name] }
 func (p *fakePC) disk(string) uint64          { return 5 << 30 }
-func (p *fakePC) idle(string) bool            { return !p.occupied }
+func (p *fakePC) testPort(port string, public bool) string {
+	if p.idle(port) {
+		return portFree
+	}
+	return portBusy
+}
+func (p *fakePC) idle(string) bool { return !p.occupied }
 func (p *fakePC) lock() (func(), error) {
 	if p.locked {
 		return nil, errors.New("locked")

@@ -6,9 +6,13 @@ func simulateScan(r *Scan, in ScanRequest) {
 	r.permission(in.Scenario != "readonly")
 	if r.Fresh {
 		f := localFacts{path: true, volume: true, java: in.Java != "", available: true, task: "clear", idle: [3]bool{true, true, true}}
+		f.ports, _ = installPorts(in.Ports)
+		for i, v := range f.ports {
+			f.idle[i] = v != "5432" && v != "8005" && !((in.Scenario == "conflict" || in.Scenario == "ports") && v == "80")
+		}
 		if in.Scenario == "conflict" {
 			f.java = false
-			f.idle[0] = false
+
 			f.task = "conflict"
 		}
 		var c candidate

@@ -472,6 +472,10 @@ function applyPositionFromRoute() {
   if (readyPositionKey.value !== positionRouteKey() || loading.value || idCardLoading.value || !images.value.length) {
     return
   }
+  restoreImagePosition()
+}
+
+function restoreImagePosition() {
   const rawType = route.query.type
   const type = typeof rawType === 'string' && /^\d+$/.test(rawType) ? Number(rawType) : NaN
   const nextType = TYPE_OPTION_MAP.has(type) && images.value.some(item => Number(item.btype) === type) ? type : 'all'
@@ -1172,6 +1176,12 @@ watch(filteredImages, () => {
   thumbStripRef.value?.resetVisible()
   nextTick(() => thumbStripRef.value?.scrollToIndex(selectedImageIndex.value))
 })
+
+// 影像清单通过归属与请求版本校验后即可翻页，首帧就用链接位置。
+// 患者资料返回前，用户操作仍由 pendingLocalPosition 暂存，不能提前回写 URL。
+watch(loadedImageQuery, (query) => {
+  if (query && !readyPositionKey.value) { restoreImagePosition() }
+}, { flush: 'sync' })
 
 watch(
   [() => route.query.bah, () => route.query.sjh, () => route.query.id],

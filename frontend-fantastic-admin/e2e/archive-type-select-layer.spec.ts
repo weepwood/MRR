@@ -1234,15 +1234,20 @@ test('患者元数据尚未完成时翻页，完成同一查询后保留定位',
     await route.continue()
   })
   try {
-    await page.goto('/archive?bah=00800999')
+    await page.goto('/archive?bah=00800999&page=175')
     await expect.poll(() => requested).toBe(true)
-    await expect(page.locator('.thumb-item')).not.toHaveCount(0)
-    await page.locator('.thumb-item').nth(1).click()
+    const active = page.locator('.thumb-item.active')
+    // 资料未返回时就能翻页。第一张可操作的图应来自链接，不能先用第 1 张处理方向键。
+    await expect(active).toHaveAttribute('aria-label', /^第 175 张影像，/)
+    await page.locator('.inline-image-viewport').click({ position: { x: 8, y: 8 } })
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('.thumb-item.active')).toHaveAttribute('aria-label', /^第 3 张影像，/)
+    await expect(active).toHaveAttribute('aria-label', /^第 176 张影像，/)
+    await expect(page).toHaveURL(/page=175/)
+    await page.getByRole('button', { name: /^第 177 张影像，/ }).click()
+    await expect(active).toHaveAttribute('aria-label', /^第 177 张影像，/)
     release()
-    await expect(page.locator('.archive-image-position')).toHaveText('3 / 600 张')
-    await expect(page).toHaveURL(/page=3/)
+    await expect(page.locator('.archive-image-position')).toHaveText('177 / 600 张')
+    await expect(page).toHaveURL(/page=177/)
   }
   finally {
     release()

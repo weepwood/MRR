@@ -91,6 +91,15 @@ export function useSession(){
    await read()
   })
  }
+ async function verifyDatabase(input){
+  if(denied('install')||!pkg.value){notice.value=denied('install')||'请重新选择 ZIP';return}
+  return task('验证数据库',async()=>{
+   const row=await backend().ValidateDatabase(status.value.root,pkg.value.hash,input)
+   if(!row.code)return
+   record('验证数据库',row.detail,row.level==='ok')
+   return row
+  })
+ }
  function canDeploy(p){return !!p?.real&&!denied(state.installed?'deploy':'install')}
  function perform(id,changes={}){
   if(denied(id)){notice.value=denied(id);return false}
@@ -107,6 +116,6 @@ export function useSession(){
    }finally{await read()}
   })
  }
- return {page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
+ return {record,verifyDatabase,page,history,stamp,state,pkg,error,busy,notice,readOnly,blocked,badge,go,refresh,canDeploy,perform,checkZIP,
   status,base,rootInput,progress,init,load,elevate,begin,denied,hint}
 }

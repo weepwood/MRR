@@ -13,13 +13,18 @@ import (
 // Desktop only receives trusted OS callbacks at startup. No client-supplied
 // mode, filesystem command, executable or output path is accepted.
 type Desktop struct {
-	live     *Live
-	busy     sync.Mutex
-	smoke    bool
-	java     string
-	choose   func() (string, error)
-	progress emit
-	ready    func()
+	live        *Live
+	report      Scan
+	saveAs      func(string) (string, error)
+	localChecks func(string, string) localFacts
+	simulate    func(*Scan, ScanRequest)
+	validOutput func(string) bool
+	busy        sync.Mutex
+	smoke       bool
+	java        string
+	choose      func() (string, error)
+	progress    emit
+	ready       func()
 }
 
 func (d *Desktop) Ready() {
@@ -42,6 +47,7 @@ func (d *Desktop) PickZIP() Result {
 	if d.live == nil {
 		return inspectZIP(file, d.progress, nil)
 	}
+	d.live.dbResult = Finding{}
 	d.live.job.chosen = candidate{}
 	if !d.live.local(file) {
 		return Result{Error: "请选择本机磁盘上的 ZIP"}
@@ -52,12 +58,13 @@ func (d *Desktop) PickZIP() Result {
 // Only the Windows application registers this binding. All mutable state is
 // protected by the same lock, including during confirmation and revalidation.
 type Live struct {
-	busy    *sync.Mutex
-	job     task
-	local   func(string) bool
-	elevate func() bool
-	editing editSession
-	token   string
+	busy     *sync.Mutex
+	job      task
+	local    func(string) bool
+	elevate  func() bool
+	editing  editSession
+	dbResult Finding
+	token    string
 }
 type StatusView struct {
 	Root        string            `json:"root"`
@@ -148,6 +155,7 @@ func (l *Live) LoadRoot(path string) (StatusView, error) {
 	if !l.local(path) || (!normalTree(path) && !freshTarget(path)) {
 		return StatusView{}, errors.New("请用本地普通目录，首装只允许尚不存在的末级目录")
 	}
+	l.dbResult = Finding{}
 	l.job.root = path
 	l.job.chosen = candidate{}
 	l.clearEditor()
@@ -248,6 +256,7 @@ func (l *Live) Run(id, root, hash, token string, input map[string]string) (strin
 	case "save":
 		e = t.save(l.editing, input)
 	case "install":
+		l.dbResult = Finding{}
 		l.job.chosen = candidate{}
 		e = t.install(input)
 	default:

@@ -31,7 +31,7 @@ class MrrDatabaseCheck {
                     q.setQueryTimeout(8);
                     try (var r = q.executeQuery(
                           "select exists(select 1 from pg_catalog.pg_class t join pg_catalog.pg_namespace n on n.oid=t.relnamespace "
-                        + "where n.nspname in ('app','public') and t.relkind in ('r','p','f')), "
+                        + "where n.nspname <> 'information_schema' and left(n.nspname,3)<>'pg_' and t.relkind in ('r','p','f','m')), "
                         + "case when to_regnamespace('app') is null then has_database_privilege(current_database(),'CREATE') "
                         + "else has_schema_privilege('app','USAGE') and has_schema_privilege('app','CREATE') end")) {
                         if (!r.next()) System.exit(22);
@@ -109,14 +109,19 @@ func checkDatabase(java, stage, tmp string, v values) error {
 	if cmd.ProcessState != nil {
 		switch cmd.ProcessState.ExitCode() {
 		case 21:
-			return errors.New("需要 PostgreSQL 16，请复核目标数据库版本")
+			return errDBVersion
 		case 23:
-			return errors.New("app 或 public 已有数据表。全新安装仅接受空库，已有实例请按迁移或升级规程处理")
+			return errDBTables
 		case 25:
-			return errors.New("请使用 MRR 专用空库，禁止使用 PostgreSQL 自带数据库")
+			return errDBSystem
 		case 24:
-			return errors.New("数据库角色缺少创建或使用 app 架构的权限")
+			return errDBAccess
 		}
 	}
 	return errors.New("数据库只读预检失败，请核对 JDK、网络、库名与凭据。未启动应用")
 }
+
+var errDBVersion = errors.New("需要 PostgreSQL 16，请复核目标数据库版本")
+var errDBTables = errors.New("非系统架构已有数据表或物化视图。全新安装仅接受空库，已有实例请按迁移或升级规程处理")
+var errDBSystem = errors.New("请使用 MRR 专用空库，禁止使用 PostgreSQL 自带数据库")
+var errDBAccess = errors.New("数据库角色缺少创建或使用 app 架构的权限")

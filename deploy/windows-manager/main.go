@@ -36,6 +36,10 @@ func main() {
 			go runtime.Quit(ctx)
 		}
 	}
+	d.saveAs = func(name string) (string, error) {
+		return runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{Title: "另存脱敏报告（请选择新文件名）", DefaultFilename: name,
+			Filters: []runtime.FileFilter{{DisplayName: "文本报告", Pattern: "*.txt"}}})
+	}
 	d.choose = func() (string, error) {
 		return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{
 			Title: "选择本机 MRR Windows 完整离线包", Filters: []runtime.FileFilter{{DisplayName: "Windows 离线包", Pattern: "*.zip"}}})

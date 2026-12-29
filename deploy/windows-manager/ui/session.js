@@ -1,7 +1,7 @@
 import { ref, reactive, computed } from 'vue'
 
 export const now = () => new Date().toTimeString().slice(0, 8)
-export const scenarios = {running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式"}
+export const scenarios = {running:"正常运行",fresh:"全新服务器",stopped:"服务已停止",maintenance:"维护中",busy:"任务未排空",readonly:"只读模式",conflict:"首装冲突",fault:"运行异常"}
 export const actions = {
  start:["启动 MRR","依次模拟后端启动、版本核对和网关启动。","启动"],
  stop:["停止 MRR","先阻断入口并等待任务排空，再模拟关闭后端和网关。PostgreSQL 保持运行。","停止"],
@@ -16,7 +16,7 @@ export function useSession(){
  const page=ref('home'),scenario=ref('running'),history=ref([]),stamp=ref(now())
  const state=reactive({installed:true,running:true,paused:false,version:'1.2.17',commit:'e7f041bc',pending:false})
  const config=ref({}), pkg=ref(null), error=ref(''),busy=ref(''),zipBusy=ref(false),notice=ref('')
- const readOnly=computed(()=>scenario.value==='readonly'), blocked=computed(()=>readOnly.value||scenario.value==='busy')
+ const readOnly=computed(()=>scenario.value==='readonly'), blocked=computed(()=>readOnly.value||['busy','fault','conflict'].includes(scenario.value))
  const badge=computed(()=>!state.installed?'尚未安装':!state.running?'服务已停止':state.paused?'维护中':'运行正常')
  let timer
  function toast(s){notice.value=s;clearTimeout(timer);timer=setTimeout(()=>notice.value='',3600)}
@@ -27,8 +27,8 @@ export function useSession(){
  }
  function go(where){page.value=where;document.querySelector('main')?.scrollTo(0,0)}
  function reset(fields){
-  const scene=scenario.value,fresh=scene==='fresh'
-  Object.assign(state,{installed:!fresh,running:!fresh&&scene!=='stopped',paused:scene==='maintenance',version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false})
+  const scene=scenario.value,fresh=scene==='fresh'||scene==='conflict'
+  Object.assign(state,{installed:!fresh,running:!fresh&&scene!=='stopped',paused:scene==='maintenance',version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false,fault:scene==='fault',conflict:scene==='conflict'})
   pkg.value=null;error.value='';notice.value='';config.value={}
   for(const f of fields)if(f.key!=='@jdk')config.value[f.key]=f.masked?!f.key.startsWith('oss.'):f.initial
   const ago=mins=>new Date(Date.now()-mins*60000).toTimeString().slice(0,8)
@@ -37,7 +37,7 @@ export function useSession(){
    {time:ago(35),task:"部署 v1.2.17",note:"运行版本与发布清单一致",ok:true}
   ]
   log(fresh?'首次检查':'刷新服务状态',fresh?'未发现已有 MRR 服务':badge.value+' · 已核对两项服务')
-  go(fresh?'deploy':'home')
+  go(['fault','conflict'].includes(scene)?'diagnostics':fresh?'deploy':'home')
  }
  function refresh(){log('刷新服务状态',badge.value+' · 演练数据已更新');toast('已刷新演练状态')}
  function canDeploy(p){
@@ -86,5 +86,5 @@ export function useSession(){
   pkg.value={name:'MRR-v1.2.18.zip',version:'1.2.18',commit:'a182c730',real:false,manager:'含 Windows x64 管理器',schema:2}
   log('选择演练包','内置示例，不代表真实 ZIP 校验结果')
  }
- return {page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
+ return {record:log,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}
 }

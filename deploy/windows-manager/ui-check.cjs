@@ -40,11 +40,38 @@ async function check(engine,name,live=false) {
   window.go={main:{Desktop:{Schema:async()=>s,Check:async(v,b,fresh)=>fresh&&!v['image.password']?'缺少演练口令':'',
   PickZIP:async()=>({error:'摘要不匹配'})}}}
  },schema)
+ await p.addInitScript(()=>{
+  window.addEventListener('DOMContentLoaded',()=>{
+   Object.assign(window.go.main.Desktop,{
+    Diagnose:async q=>({id:'safe',time:'10:11',demo:!q.root,fresh:q.root==='C:/New'||q.scenario==='conflict',text:'脱敏报告正文',items:[
+     {level:'ok',code:'ENV-01',name:'运行权限',detail:'核实成功'},
+     {level:'fail',code:'NET-01',name:'入口端口',detail:'端口被占用',advice:'排查冲突',page:'deploy'}
+    ]}),
+    SaveReport:async id=>{window.saved=id;return true}
+   })
+   if(window.go.main.Live)window.go.main.Live.ValidateDatabase=async(root,hash,input)=>{
+    window.probed=[root,hash,Object.keys(input).sort()]
+    return {level:'ok',code:'DB-01',detail:'只读验证已完成'}
+   }
+  })
+ })
  await p.goto('http://preview.local/')
  const seen=async text=>p.getByText(text,{exact:false}).first().waitFor({state:'visible'})
  const click=(s)=>p.getByRole('button',{name:s,exact:true}).first().click()
  const scene=s=>p.selectOption('#scene',s)
  const action=async(s,q)=>{await click(s);await p.locator('dialog[open]').getByRole('button',{name:q,exact:true}).click();await p.locator('.overlay').waitFor({state:'detached'})}
+ await click('检查与诊断')
+ await seen('排查冲突')
+ await click('异常 1')
+ assert.equal(await p.locator('.findings li').count(),1)
+ await click('预览脱敏报告')
+ await seen('脱敏报告正文')
+ assert.equal(await p.evaluate(()=>window.saved),undefined)
+ await p.keyboard.press('Escape')
+ await click('预览脱敏报告');await click('另存为 TXT')
+ await seen('脱敏报告已保存')
+ assert.equal(await p.evaluate(()=>window.saved),'safe')
+ await click('运维概览')
  if(live){
   await seen('LOCAL-TEST')
   assert.equal(await p.locator('#scene').count(),0)
@@ -66,7 +93,12 @@ async function check(engine,name,live=false) {
   await click('安装与部署');await click('选择 ZIP 并校验');await click('一键部署')
   await seen('服务已核实')
   await p.fill('#root','C:/New');await click('载入');await click('进入首装向导')
-  await click('选择 ZIP 并校验');await click('填写首装配置');await click('一键安装')
+  await click('选择 ZIP 并校验');await click('填写首装配置')
+  await p.locator('input[id="field-spring.datasource.password"]').fill('dummy-only')
+  await click('验证数据库')
+  await seen('只读验证已完成')
+  assert.deepEqual(await p.evaluate(()=>window.probed),['C:/New','1234',['@jdk','spring.datasource.password','spring.datasource.url','spring.datasource.username']])
+  await click('一键安装')
   await seen('操作已确认')
   assert.deepEqual(await p.evaluate(()=>window.calls),[
    ['stop','C:/Existing','','',false],['save','C:/Existing','','session',true],
@@ -79,7 +111,7 @@ async function check(engine,name,live=false) {
  await seen('服务运行正常')
  for (const width of [908,1024,1152,1440]){
   await p.setViewportSize({width,height:width<1000?634:792})
-  for (const [index,tab] of ['运维概览','配置管理','安装与部署','操作记录'].entries()) {
+  for (const [index,tab] of ['运维概览','配置管理','安装与部署','检查与诊断','操作记录'].entries()) {
    await click(tab)
    const overflow=await p.evaluate(()=>[...document.querySelectorAll('main,article,.summary,table,.controls')].filter(el=>el.scrollWidth>el.clientWidth+2).map(el=>el.tagName))
    assert.deepEqual(overflow,[],name+' '+tab+' '+width)
@@ -98,13 +130,17 @@ async function check(engine,name,live=false) {
  assert.ok(!(await p.locator('body').innerText()).includes('dummy-secret-test'))
  await scene('fresh');await click('选择 ZIP 并校验');await seen('摘要不匹配')
  await click('使用演练包');await click('填写首装配置');await click('一键安装演练');await seen('缺少演练口令')
- await click('填入演练凭据');await action('一键安装演练','模拟安装');await seen('服务运行正常')
+ await click('填入演练凭据')
+ await click('验证数据库');await click('确认验证');await seen('已模拟验证')
+ await p.locator('input[id="field-spring.datasource.password"]').fill('mock-change')
+ assert.equal(await p.getByText('已模拟验证',{exact:false}).count(),0)
+ await action('一键安装演练','模拟安装');await seen('服务运行正常')
  await scene('readonly');assert(await p.getByRole('button',{name:'停止 MRR'}).isDisabled())
  await scene('busy');assert(await p.getByRole('button',{name:'重启 MRR'}).isDisabled())
  await scene('running');await click('部署新版本');await click('使用演练包');await action('模拟部署','模拟部署')
  await seen('v1.2.18')
  assert.deepEqual(errors,[])
- console.log(name,'passed 4 sizes, 4 routes, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
+ console.log(name,'passed 4 sizes, 5 routes, diagnostics, report, database check, 19 editable fields, start/stop, maintenance, configuration, fresh install, bad ZIP, upgrade and lockouts')
  } finally {await b.close()}
 }
 ;(async()=>{for(const live of [false,true]){await check(webkit,'WebKit',live);await check(chromium,'Chromium',live)}})().catch(e=>{console.error(e);process.exitCode=1})

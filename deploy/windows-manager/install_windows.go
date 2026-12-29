@@ -42,13 +42,34 @@ func javaDefault() string {
 	}
 	return ""
 }
-func (windowsPC) preflight(root, java string) error {
-	if !rootPattern.MatchString(root) || len(root) > 70 || !validEntry(filepath.ToSlash(root[3:])) {
-		return errors.New("新目录请使用本地盘符与英文、数字、下划线或短横线，如 C:\\MRR，最长 70 字符")
+func validSetupRoot(root string) bool {
+	return rootPattern.MatchString(root) && len(root) <= 70 && validEntry(filepath.ToSlash(root[3:]))
+}
+func fixedNTFS(root string) bool {
+	if !localPath(root) {
+		return false
 	}
 	vol := ptr(root[:3])
 	var fs [32]uint16
-	if w.GetDriveType(vol) != 3 || w.GetVolumeInformation(vol, nil, 0, nil, nil, nil, &fs[0], uint32(len(fs))) != nil || !strings.EqualFold(w.UTF16ToString(fs[:]), "NTFS") {
+	return w.GetDriveType(vol) == 3 && w.GetVolumeInformation(vol, nil, 0, nil, nil, nil, &fs[0], uint32(len(fs))) == nil && strings.EqualFold(w.UTF16ToString(fs[:]), "NTFS")
+}
+func scanLocal(root, java string) localFacts {
+	f := localFacts{path: validSetupRoot(root), volume: fixedNTFS(root), java: validJavaHome(java)}
+	if sys, e := w.GetSystemDirectory(); e == nil {
+		dir := filepath.Join(sys, "Tasks")
+		if _, err := os.Lstat(filepath.Join(dir, rotationTask)); err == nil {
+			f.task = "conflict"
+		} else if errors.Is(err, os.ErrNotExist) && plainDir(dir) {
+			f.task = "clear"
+		}
+	}
+	return f
+}
+func (windowsPC) preflight(root, java string) error {
+	if !validSetupRoot(root) {
+		return errors.New("新目录请使用本地盘符与英文、数字、下划线或短横线，如 C:\\MRR，最长 70 字符")
+	}
+	if !fixedNTFS(root) {
 		return errors.New("需要本机固定 NTFS 磁盘")
 	}
 	if !validJavaHome(java) {

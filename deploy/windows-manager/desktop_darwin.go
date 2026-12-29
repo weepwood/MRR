@@ -15,5 +15,6 @@ const assetDir = "web/mac"
 func beforeWindow(bool) bool { return true }
 
 func setupPlatform(app *options.App, d *Desktop, confirm func(string) bool) {
+	d.simulate = simulateScan
 	app.Title += " · 本地演练"
 }

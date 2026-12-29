@@ -159,3 +159,6 @@ header strong{max-width:34%;white-space:nowrap;text-overflow:ellipsis;overflow:h
 .session{padding:16px 20px 0;font-size:13px;color:var(--muted)}
 dd code,td,.headline h2{overflow-wrap:anywhere}
 .sandbox button{margin-top:9px;font-size:12px}
+.db-check{display:flex;align-items:center;gap:15px;padding:0 22px 18px}
+.db-check p{border-radius:6px;padding:5px 9px}
+@media(max-height:670px){.brand{padding:16px 10px 20px}.sandbox{padding:10px;margin-bottom:6px}nav button{height:39px}}

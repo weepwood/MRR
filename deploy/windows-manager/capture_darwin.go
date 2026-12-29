@@ -13,14 +13,17 @@ static WKWebView *web(NSView *v) {
  return nil;
 }
 static void saveView(WKWebView *w, NSString *path,int index) {
- NSString *name=@[@"overview",@"config",@"install"][index];
+ NSString *name=@[@"overview",@"config",@"install",@"preflight",@"report",@"diagnostics"][index];
  [w takeSnapshotWithConfiguration:nil completionHandler:^(NSImage *img, NSError *error){
   if(!img){fprintf(stderr,"snapshot failed\n");exit(31);}
   NSBitmapImageRep *rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
   NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
   if(![png writeToFile:[path stringByAppendingPathComponent:[name stringByAppendingString:@".png"]] atomically:YES])exit(32);
-  if(index==2)exit(0);
+  if(index==5)exit(0);
   NSString *cmd=index==0?@"document.querySelectorAll('nav button')[1].click();setTimeout(()=>document.querySelector('.heading .primary')?.click(),80)" : @"const s=document.querySelector('#scene');s.value='fresh';s.dispatchEvent(new Event('change'));setTimeout(()=>document.querySelector('.picker button:last-child')?.click(),80);setTimeout(()=>document.querySelector('.bottom .primary')?.click(),180)";
+  if(index==2)cmd=@"(()=>{const p=document.querySelector('#scene');p.value='conflict';p.dispatchEvent(new Event('change'))})()";
+  if(index==3)cmd=@"document.querySelector('.diagnostics .primary')?.click()";
+  if(index==4)cmd=@"(()=>{document.querySelector('dialog[open]')?.close();const p=document.querySelector('#scene');p.value='fault';p.dispatchEvent(new Event('change'))})()";
   [w evaluateJavaScript:cmd completionHandler:^(id res,NSError *err){
    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,800*NSEC_PER_MSEC),dispatch_get_main_queue(),^{saveView(w,path,index+1);});
   }];

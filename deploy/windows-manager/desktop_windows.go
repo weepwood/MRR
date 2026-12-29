@@ -38,6 +38,10 @@ func setupPlatform(app *options.App, d *Desktop, confirm func(string) bool) {
 		return
 	}
 	pc := windowsPC{}
+	d.localChecks = scanLocal
+	d.validOutput = func(p string) bool {
+		return localPath(p) && w.GetDriveType(ptr(p[:3])) == 3 && normalTree(filepath.Dir(p))
+	}
 	d.java = javaDefault()
 	d.connect(pc, discover(pc), localPath, confirm, func() bool {
 		path, err := os.Executable()

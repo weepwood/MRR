@@ -1,18 +1,27 @@
 <script setup>
 import {ref,computed,onMounted,nextTick} from 'vue'
-import {FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,ChevronDown,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
+import {Activity,FolderPlus,LayoutDashboard,SlidersHorizontal,Package,History,Monitor,FlaskConical,RotateCcw,RefreshCw,ArrowRight,ChevronRight,ChevronDown,Globe,Server,Database,Check,ShieldCheck,Play,Square,Pause,RotateCw,CloudUpload,FileArchive,FileCheck2,ArrowLeft,TriangleAlert,HelpCircle,X,Search,CheckCircle2,LockKeyhole,HardDrive,FilePlus2} from 'lucide-vue-next'
 import {useSession,scenarios,actions} from '@session'
 import Editor from './Editor.vue'
+import Diagnostics from './Diagnostics.vue'
 const live=!!__LIVE__
-const {status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
-const menu=[['home','运维概览',LayoutDashboard],['config','配置管理',SlidersHorizontal],['deploy','安装与部署',Package],['logs','操作记录',History]]
+const {record,verifyDatabase,status,base,rootInput,progress,init,load,elevate,begin,denied,hint,page,scenario,history,stamp,state,config,pkg,error,busy,zipBusy,notice,readOnly,blocked,badge,toast,go,reset,refresh,canDeploy,perform,checkZIP,sample}=useSession()
+const menu=[['home','运维概览',LayoutDashboard],['config','配置管理',SlidersHorizontal],['deploy','安装与部署',Package],['diagnostics','检查与诊断',Activity],['logs','操作记录',History]]
+const java=ref(''),dbChecked=ref(false)
+const checkRequest=computed(()=>live?{root:status.value.root,java:java.value}:{
+ scenario:scenario.value,installed:state.installed,running:state.running,paused:state.paused,java:java.value,package:!!pkg.value,dbChecked:dbChecked.value
+})
+function activity(label){busy.value=label;if(live)progress.value=''}
+function editorDB(row){dbChecked.value=row?.level==='ok';if(!live&&row)record('验证数据库',row.detail,true)}
+function setJava(value){java.value=value;dbChecked.value=false}
+function resetChecks(){java.value=schema.value.fields.find(f=>f.key==='@jdk').initial;dbChecked.value=false}
 const title=computed(()=>menu.find(item=>item[0]===page.value)?.[1])
 const schema=ref(null),bootError=ref(''),term=ref(''),group=ref('全部'),logs=ref('全部')
 const modal=ref(),op=ref(''),detail=ref(null),editing=ref(''),pending=ref({}),origin=ref(null)
 const past=computed(()=>logs.value==='全部'?history.value:history.value.filter(h=>h.ok===(logs.value==='成功')))
 const all=computed(()=>schema.value?[...schema.value.fields.filter(f=>f.key!=='@jdk'),...schema.value.readonly.map(f=>({...f,page:undefined}))]:[])
 const list=computed(()=>all.value.filter(f=>(group.value==='全部'||f.group===group.value)&&(f.key+f.title+f.group).toLowerCase().includes(term.value.toLowerCase())))
-const locked=computed(()=>live?hint.value:readOnly.value?'当前场景只可查看，请切换演练场景。':blocked.value?'仍有导出任务进行中。模拟停机和部署已锁定。':state.pending?'演练配置已保存，重启模拟服务后生效。':'')
+const locked=computed(()=>live?hint.value:state.fault||state.conflict?'当前为故障演练，打开「检查与诊断」查看原因。':readOnly.value?'当前场景只可查看，请切换演练场景。':blocked.value?'仍有导出任务进行中。模拟停机和部署已锁定。':state.pending?'演练配置已保存，重启模拟服务后生效。':'')
 const nodes=computed(()=>live?[
  [Globe,'入口网关','Nginx · '+(status.value.web||'—'),status.value.gateway],
  [Server,'MRR 后端','Java · '+(status.value.business||'—'),status.value.backend],
@@ -20,11 +29,11 @@ const nodes=computed(()=>live?[
 ]:[
  [Globe,'入口网关','Nginx  ·  80',!state.installed?'未安装':!state.running?'已停止':state.paused?'维护中':'运行中'],
  [Server,'MRR 后端','Java 21  ·  18045',!state.installed?'未安装':state.running?'运行中':'已停止'],
- [Database,'数据库','PostgreSQL 16  ·  5432',state.running?'连接正常':'已准备']
+ [Database,'数据库','PostgreSQL 16  ·  5432',state.fault?'未核实':state.running?'连接正常':'已准备']
 ])
-const statusClass=computed(()=>live?(badge.value?.startsWith('运行正常')?'good':state.running?'gold':'dim'):!state.running?'dim':state.paused?'gold':'good')
-function switchTo(p){editing.value='';term.value='';group.value='全部';logs.value='全部';go(p)}
-function startOver(){editing.value='';reset(schema.value.fields);term.value='';group.value='全部';logs.value='全部'}
+const statusClass=computed(()=>live?(badge.value?.startsWith('运行正常')?'good':state.running?'gold':'dim'):state.fault?'gold':!state.running?'dim':state.paused?'gold':'good')
+function switchTo(p){document.querySelector('main')?.scrollTo(0,0);editing.value='';term.value='';group.value='全部';logs.value='全部';go(p)}
+function startOver(){resetChecks();editing.value='';reset(schema.value.fields);term.value='';group.value='全部';logs.value='全部'}
 async function openEditor(kind){
  if(live&&!await begin(kind))return
  editing.value=kind;document.querySelector('main').scrollTo(0,0)
@@ -52,7 +61,7 @@ onMounted(async()=>{
   const data=await window.go.main.Desktop.Schema()
   if(!data?.fields?.length||(!data.smoke&&!!data.live!==live))throw Error()
   if(live){if(!data.smoke)await init()}else reset(data.fields)
-  schema.value=data
+  schema.value=data;resetChecks()
   await nextTick()
   if(!document.querySelector('main h1'))throw Error()
   document.documentElement.dataset.ready='yes'
@@ -84,13 +93,16 @@ onMounted(async()=>{
   </header>
   <main>
    <div v-if="live&&notice" role="status" class="hint result">{{notice}}<span class="spacer"></span><button class="text" aria-label="关闭提示" @click="notice=''"><X/></button></div>
-   <Editor v-if="editing" :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
+   <Diagnostics v-if="!editing&&page==='diagnostics'" :key="live?status.root:scenario" :request="checkRequest" :dirty="live&&(!status.root||rootInput!==status.root)" @go="switchTo" @java="setJava" @record="record" @activity="activity"/>
+   <Editor v-else-if="editing" :java="java" :verify="verifyDatabase" @java="setJava" @db="editorDB"  :fresh="editing==='install'" :fields="schema.fields" :base="live?base:config" :host="live?status.host:undefined" :pkg="pkg" @back="editing=''" @submit="changes=>confirm(editing,changes)"/>
    <template v-else>
     <div class="heading"><h1>{{title}}</h1>
      <template v-if="page==='home'"><span>上次检查 {{stamp}}</span>
+      <button class="btn" @click="switchTo('diagnostics')"><Activity/>巡检</button>
       <button class="btn" @click="refresh"><RefreshCw/>刷新</button>
       <button class="btn primary" @click="switchTo('deploy')"><CloudUpload/>{{state.installed?'部署新版本':'全新安装'}}</button>
      </template>
+     <button v-if="page==='deploy'" class="btn" @click="switchTo('diagnostics')"><Activity/>{{state.installed?'运行巡检':'环境预检'}}</button>
      <button class="btn primary" v-if="page==='config'&&state.installed" @click="openEditor('save')" :disabled="blocked"><SlidersHorizontal/>编辑配置</button>
      <div class="select" v-if="page==='logs'"><select aria-label="筛选操作记录" v-model="logs"><option>全部</option><option>成功</option><option>失败</option></select><ChevronDown/></div>
     </div>
@@ -99,6 +111,7 @@ onMounted(async()=>{
      <article class="health">
       <div class="headline"><b class="ring" :class="statusClass"><component :is="statusClass==='good'?Check:Pause"/></b>
        <div v-if="live"><h2>{{badge}}</h2><p>{{status.fresh?'请准备 JDK 21、专用空库和完整离线包。':'入口 '+status.entry+' · 健康 '+status.health+' · 管理端口 '+(status.management||'—')}}</p></div>
+       <div v-else-if="state.fault"><h2>运行异常</h2><p>入口、后端健康和运行版本需要核实。</p></div>
        <div v-else><h2>{{state.running&&!state.paused?'服务运行正常':badge}}</h2><p>{{!state.installed?'从安装与部署开始首次安装演练。':!state.running?'后端与网关均已停止，数据库保持运行。':state.paused?'入口返回维护提示，后端服务仍在运行。':'入口可访问，后端健康，运行版本与清单一致。'}}</p></div>
       </div>
       <div class="diagram">
@@ -127,7 +140,7 @@ onMounted(async()=>{
        <dt>网关维护</dt><dd>{{status.maintenance||'未核实'}}</dd>
       </dl>
       <dl v-else><dt>部署版本</dt><dd><strong>{{state.version?'v'+state.version:'未安装'}}</strong><code v-if="state.version">{{state.commit}}</code></dd>
-       <dt>运行版本</dt><dd>{{state.running?'v'+state.version:'未运行'}} <span v-if="state.running" class="pill good"><Check/>一致</span></dd>
+       <dt>运行版本</dt><dd v-if="state.fault">不一致</dd><dd v-else>{{state.running?'v'+state.version:'未运行'}} <span v-if="state.running" class="pill good"><Check/>一致</span></dd>
        <dt>前端模式</dt><dd>JAR 内嵌</dd>
        <dt>安装目录</dt><dd><code>C:\MRR</code></dd>
        <dt>网关维护</dt><dd>{{state.paused?'已开启':'已关闭'}}</dd>
@@ -160,7 +173,7 @@ onMounted(async()=>{
      <article class="deploy"><h3>{{state.installed?'更新应用版本':'安装到全新服务器'}}<span class="pill blue">{{state.installed?(state.version?'当前 v'+state.version:'待核实'):live?'全新安装':'首装演练'}}</span></h3>
       <div class="picker">
        <b><FileArchive/></b><h2>选择 Windows 完整离线包</h2><p>真实校验包内文件、版本清单、内嵌前端与运行时。校验过程不会执行包内程序。</p>
-       <div class="row"><button class="btn primary" @click="checkZIP"><ShieldCheck/>选择 ZIP 并校验</button><button v-if="!live" class="btn" @click="sample">使用演练包</button></div>
+       <div class="row"><button class="btn primary" @click="dbChecked=false;checkZIP()"><ShieldCheck/>选择 ZIP 并校验</button><button v-if="!live" class="btn" @click="dbChecked=false;sample()">使用演练包</button></div>
       </div>
       <div class="hint danger" v-if="error"><TriangleAlert/>{{error}}</div>
       <template v-if="pkg"><h3><FileCheck2/>{{pkg.name}} <span :class="['pill',pkg.real?'good':'gold']">{{pkg.real?'文件校验通过':'模拟包 · 未校验'}}</span></h3>

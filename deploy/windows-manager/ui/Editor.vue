@@ -1,12 +1,36 @@
 <script setup>
-import {reactive,computed,ref} from 'vue'
+import {reactive,computed,ref,watch} from 'vue'
 import {ArrowLeft,ArrowRight,ShieldCheck,FlaskConical,Check} from 'lucide-vue-next'
 const live=!!__LIVE__
-const props=defineProps({host:String,fresh:Boolean,fields:Array,base:Object,pkg:Object})
-const emit=defineEmits(['back','submit'])
+const props=defineProps({java:String,verify:Function,host:String,fresh:Boolean,fields:Array,base:Object,pkg:Object})
+const emit=defineEmits(['back','submit','db','java'])
 const tab=ref(0),problem=ref(''),saving=ref(false)
 const draft=reactive({}), sections=['数据库与影像','节点与运行参数','存储与日志']
 for(const f of props.fields)draft[f.key]=f.masked?'':props.fresh||f.key==='@jdk'?f.initial:props.base[f.key]
+const dbDialog=ref(),probe=ref(null)
+const dbKeys=['@jdk','spring.datasource.url','spring.datasource.username','spring.datasource.password']
+if(props.fresh)draft['@jdk']=props.java
+watch(()=>dbKeys.map(k=>draft[k]),()=>{
+ probe.value=null
+ if(props.fresh){emit('java',draft['@jdk']);emit('db',null)}
+})
+async function checkDB(confirmed=false){
+ if(!props.fresh||saving.value)return
+ const missing=dbKeys.find(key=>!draft[key])
+ if(missing){problem.value='请填写 '+props.fields.find(f=>f.key===missing).title;return}
+ problem.value='';probe.value=null
+ if(!live&&!confirmed){dbDialog.value.showModal();return}
+ saving.value=true
+ try{
+  if(live)probe.value=await props.verify(Object.fromEntries(dbKeys.map(k=>[k,draft[k]])))
+  else{
+   dbDialog.value.close()
+   probe.value={level:'ok',detail:'已模拟验证 PostgreSQL 16、空库与权限，未发起连接。'}
+  }
+  emit('db',probe.value)
+ }catch{problem.value='验证未完成，请重新检查离线包、JDK 和连接信息。'}
+ finally{saving.value=false}
+}
 const shown=computed(()=>props.fields.filter(f=>f.page===tab.value&&(!live||props.fresh||f.key!=='@jdk')))
 function fill(){
  if(live)return
@@ -55,6 +79,11 @@ async function submit(){
      <input v-else :id="'field-'+f.key" spellcheck="false" maxlength="1000" :type="f.masked?'password':'text'" v-model="draft[f.key]" :disabled="!fresh&&f.key==='@jdk'" :placeholder="f.masked?(fresh?(live?'请输入新值':'仅填演练值'):'不修改'):''" autocomplete="off" />
     </label>
    </div>
+   <div class="db-check" v-if="fresh&&tab===0">
+    <button type="button" class="btn" @click="checkDB()" :disabled="saving"><ShieldCheck/>验证数据库</button>
+    <p v-if="probe" role="status" :class="probe.level==='ok'?'good':'bad'">{{probe.detail}} {{probe.advice}}</p>
+    <p v-else>{{live?'单独确认后只读核验 PostgreSQL 16、已有表和架构权限，安装时仍会复查。':'只演练检查流程，请勿输入真实数据。'}}</p>
+   </div>
    <div class="problem" v-if="problem" role="alert">{{problem}}</div>
    <div class="bottom"><button type="button" class="btn" @click="emit('back')">取消</button><span class="spacer"></span>
     <button v-if="tab<2" class="btn" type="button" @click="tab++">下一组<ArrowRight/></button>
@@ -62,4 +91,9 @@ async function submit(){
    </div>
   </article>
  </form>
+ <dialog v-if="!live" ref="dbDialog" aria-labelledby="probe-title">
+  <h2 id="probe-title">模拟数据库验证</h2>
+  <p>演练验证版本、空库与权限的流程，不会连接数据库。</p>
+  <div class="row end"><button class="btn" @click="dbDialog.close()">取消</button><button class="btn primary" @click="checkDB(true)">确认验证</button></div>
+ </dialog>
 </template>

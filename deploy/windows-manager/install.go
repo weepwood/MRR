@@ -57,10 +57,10 @@ func (t task) install(v values) error {
 		return e
 	}
 	parent := filepath.Dir(t.root)
-	if t.pc.disk(parent) < uint64(t.chosen.Size)+(768<<20)+managerCopyLimit {
+	if t.pc.disk(parent) < uint64(t.chosen.Size)+setupReserve {
 		return errors.New("可用空间不足，需容纳解包、单文件管理器和至少 768 MiB 余量")
 	}
-	for _, port := range []string{"80", "18045", "18046"} {
+	for _, port := range setupPorts {
 		if !t.pc.idle(port) {
 			return fmt.Errorf("端口 %s 已使用，未安装", port)
 		}
@@ -71,17 +71,7 @@ func (t task) install(v values) error {
 	}
 	defer os.RemoveAll(tmp)
 	stage := filepath.Join(tmp, "package")
-	if newPrivateDir(stage) != nil {
-		return errors.New("无法建立包校验目录")
-	}
-	checked, e := extractPackage(t.chosen.Path, stage, t.chosen.Hash, t.log)
-	if e != nil {
-		return e
-	}
-	if !sameCandidate(t.chosen, checked) {
-		return errors.New("发布包已变化")
-	}
-	if e = verifyRuntime(stage); e != nil {
+	if e = t.verifyInstallPackage(tmp); e != nil {
 		return e
 	}
 	t.log("使用包内 JDBC 驱动核验 PostgreSQL 16、空库和 app 架构权限")
@@ -239,6 +229,24 @@ func prepareInstance(dir, root, stage, java string, change edits) error {
 	c := readConfig(dir)
 	if !c.ready() || c.app != "18045" || c.management != "18046" || c.web != "80" || c.frontend != "JAR 内嵌" {
 		return errors.New("安装模板不符合标准端口、内嵌前端或配置规范")
+	}
+	return nil
+}
+
+func (t task) verifyInstallPackage(tmp string) error {
+	stage := filepath.Join(tmp, "package")
+	if newPrivateDir(stage) != nil {
+		return errors.New("无法建立包校验目录")
+	}
+	checked, e := extractPackage(t.chosen.Path, stage, t.chosen.Hash, t.log)
+	if e != nil {
+		return e
+	}
+	if !sameCandidate(t.chosen, checked) {
+		return errors.New("发布包已变化")
+	}
+	if e = verifyRuntime(stage); e != nil {
+		return e
 	}
 	return nil
 }

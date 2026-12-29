@@ -835,8 +835,10 @@ onBeforeUnmount(deactivatePage)
   flex-basis: 144px;
 }
 
+/* 在有常驻滚动条的桌面上给整组按钮预留宽度。 */
+.archive-filters.mrr-filter-bar--tight :deep(.filter-type),
 .archive-filters.mrr-filter-bar--tight :deep(.mrr-filter-field--code) {
-  flex-basis: 140px;
+  flex-basis: 136px;
 }
 
 .content-layout,

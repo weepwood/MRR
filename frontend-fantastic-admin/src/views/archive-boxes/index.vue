@@ -70,7 +70,8 @@ const canRead = computed(() => userStore.isSessionVerified && auth('record:read'
 const canEdit = computed(() => canRead.value && auth('record:edit'))
 // 按筛选栏可用宽度决定是否显示文字。箱号视图只有一个条件，只读用户也少一个新增按钮。
 const actionLabelWidth = computed(() => {
-  const fields = activeView.value === 'records' ? 704 : 0
+  // 五个输入框的紧凑基准宽度，加上四个框间距和一处按钮间距。
+  const fields = activeView.value === 'records' ? 108 + 152 + 128 * 2 + 152 + 4 * 5 : 0
   return fields + (canEdit.value ? 324 : 246)
 })
 const session = { key: () => String(userStore.sessionEpoch), allowed: () => canRead.value && userStore.sharedSessionIsCurrent() }
@@ -962,11 +963,7 @@ onMounted(refreshAll)
   column-gap: var(--mrr-field-icon-gap);
 }
 
-/* 1280px 展开侧栏后约剩 966px。留出框内标签、完整编号和清除按钮的空间。 */
-.archive-filter-bar.mrr-filter-bar--tight :deep(.mrr-filter-bar__fields) {
-  --mrr-field-padding-x: var(--mrr-field-icon-gap);
-}
-
+/* 1280px 展开侧栏并保留滚动条后可用约 950px。留出框内标签、完整编号和清除按钮的空间。 */
 .archive-filter-bar.mrr-filter-bar--tight :deep(.el-input__prefix-inner > :last-child) {
   margin-inline-end: var(--mrr-space-1);
 }
@@ -980,11 +977,11 @@ onMounted(refreshAll)
 }
 
 .archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__keyword) {
-  flex-basis: 112px;
+  flex-basis: 108px;
 }
 
 .archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__field) {
-  flex-basis: 132px;
+  flex-basis: 128px;
 }
 
 .archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__status) {
@@ -992,7 +989,7 @@ onMounted(refreshAll)
 }
 
 .archive-filter-bar.mrr-filter-bar--tight :deep(.archive-filter__box) {
-  flex-basis: 156px;
+  flex-basis: 152px;
 }
 
 .archive-filter-bar.mrr-filter-bar--narrow :deep(.archive-filter__status),

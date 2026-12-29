@@ -110,6 +110,29 @@ test('仅有系统读取权打开旧病案核对链接不请求单案，转到�
   expect(requests.some(path => path.includes('/data-relations/archives') || path.includes('/data-quality/issues'))).toBe(false)
 })
 
+test('已核实的装箱记录可以显示实际与预期箱号', async ({ page }) => {
+  const codes = { bah: '26070000', sjh: '90000001' }
+  await page.route('**/api/v1/system/data-relations/archives/1', route => route.fulfill({
+    json: { code: 200, data: {
+      archive: { id: 1, ...codes, resolutionState: 'UNIQUE_MATCH' },
+      boxes: [{ id: 21, archiveId: 1, ...codes, identityState: 'MATCH', relationMode: 'ARCHIVE_ID', boxNo: 'DEMO-BOX-001', expectedBoxNo: 'DEMO-BOX-002' }],
+      statistics: [],
+      scanSamples: [],
+      scanSummary: {},
+      comparisons: [],
+      patients: [],
+    } },
+  }))
+  await page.goto('/archive-workbench')
+  await page.getByRole('button', { name: /常规核对 · 26070000/ }).click()
+  await expect(page.getByText('病案主档 #1', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '病案资料', exact: true }).press('Enter')
+  await page.getByRole('tab', { name: '装箱记录 (1)' }).click()
+  const row = page.getByRole('row').filter({ hasText: '编号一致' }).filter({ hasText: 'ARCHIVE_ID' })
+  await expect(row.getByRole('cell', { name: 'DEMO-BOX-001' })).toBeVisible()
+  await expect(row.getByRole('cell', { name: 'DEMO-BOX-002' })).toBeVisible()
+})
+
 test('只读双权限的合成病案示例使用真实 Mock 链路，统计和装箱均核对 BAH + SJH', async ({ page }) => {
   await page.route('**/api/v1/auth/me', route => route.fulfill({
     json: { code: 200, data: { id: 96, roleCode: 'READER', username: 'synthetic', status: 'active', permissions: ['system:read', 'record:read'] } },
@@ -122,7 +145,12 @@ test('只读双权限的合成病案示例使用真实 Mock 链路，统计和�
   await expect(page.getByRole('tab', { name: '统计记录 (1)' })).toBeVisible()
   await expect(page.getByText('BAH + SJH', { exact: true }).first()).toBeVisible()
   await page.getByRole('tab', { name: '装箱记录 (1)' }).click()
-  await expect(page.getByRole('cell', { name: 'DEMO-BOX-001' }).first()).toBeVisible()
+  // This legacy sample has matching codes but no verified archive link.
+  const unverified = page.getByRole('row').filter({ hasText: '未核实' }).filter({ hasText: 'BAH + SJH' })
+  await expect(unverified).toBeVisible()
+  await expect(unverified).toContainText('26070000')
+  await expect(unverified).toContainText('90000001')
+  await expect(unverified).not.toContainText('DEMO-BOX-')
   await expect(page.getByRole('button', { name: '修复工单' })).toHaveCount(0)
   await page.getByRole('radiogroup', { name: '病案核对与数据关系' }).getByText('关系总览').click()
   await expect(page.getByRole('tab', { name: '关联覆盖' })).toBeVisible()

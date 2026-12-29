@@ -166,8 +166,11 @@ test('统计明细批量查询与导出在筛选栏相邻同规格，档案袋�
   const rgb = await csv.evaluate(el => getComputedStyle(el).color.match(/\d+/g)?.map(Number))
   expect(rgb).toBeDefined()
   expect(rgb![1]).toBeGreaterThan(Math.max(rgb![0], rgb![2]))
-  for (const width of [1366, 1440, 1920, 1024, 768, 390, 320, 1280]) {
+  const sizes = [1366, 1440, 1920, 1024, 768, 390, 320, 1280].map(width => ({ width, maxWidth: '' }))
+  sizes.unshift({ width: 1280, maxWidth: '950px' }, { width: 1366, maxWidth: '1030px' })
+  for (const { width, maxWidth } of sizes) {
     await page.setViewportSize({ width, height: 768 })
+    await filters.evaluate((bar, limit) => { bar.style.maxWidth = limit }, maxWidth)
     await settleGeometry(filters)
     const advancedBox = (await advanced.boundingBox())!
     const batchBox = (await batch.boundingBox())!

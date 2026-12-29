@@ -31,7 +31,11 @@ createApp({
     const closeCount = ref(0)
     const reviewJob = ref('synthetic-job-a')
     window.addEventListener('mrr-test-revoke', () => { user.sessionStatus = 'anonymous' })
-    window.addEventListener('mrr-test-replace-token', () => { user.token = 'synthetic-new-session' })
+    window.addEventListener('mrr-test-replace-token', () => {
+      const token = 'synthetic-new-session'
+      if (user.token === token) { return }
+      user.setSession({ token, user: { username: 'synthetic-replacement', roleCode: 'ADMIN', permissions: [] } })
+    })
     window.addEventListener('mrr-test-replace-session', () => {
       user.setSession({ token: user.token, user: { username: 'synthetic-replacement', roleCode: 'ADMIN', permissions: [] } })
     })

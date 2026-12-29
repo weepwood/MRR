@@ -181,8 +181,12 @@ test('装箱旧确认不能删掉另一页已保存的修改，刷新后重新�
   expect(removed.status()).toBe(200)
   expect((await removed.json()).code).toBe(200)
   expect(removed.request().headers()['x-record-version']).toBe(newer.editVersion)
+  const refresh = second.waitForResponse(r => new URL(r.url()).pathname === url && r.request().method() === 'GET')
   await second.reload()
-  await expect(second.getByRole('button', { name: '新增装箱记录', exact: true })).toBeVisible()
+  const refreshed = await refresh
+  expect(refreshed.status()).toBe(200)
+  expect((await refreshed.json()).code).toBe(200)
+  await expect(second.getByRole('button', { name: '新增', exact: true })).toBeVisible()
   await expect(second.getByRole('row').filter({ hasText: newer.boxNo })).toHaveCount(0)
 })
 

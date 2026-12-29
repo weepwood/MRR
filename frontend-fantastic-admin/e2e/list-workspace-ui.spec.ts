@@ -257,8 +257,12 @@ test('装箱明细标签常驻框内，1280px 下同排，批量查档紧邻新�
     await expect(input).toBeFocused()
     await input.fill(value)
   }
-  for (const width of [1280, 1366, 1440, 1538, 1920, 1024, 768, 390, 350, 320]) {
+  // Cover both overlay scrollbars and a permanent gutter beside the expanded sidebar.
+  const sizes = [1280, 1366, 1440, 1538, 1920, 1024, 768, 390, 350, 320].map(width => ({ width, maxWidth: '' }))
+  sizes.unshift({ width: 1280, maxWidth: '950px' }, { width: 1366, maxWidth: '1030px' })
+  for (const { width, maxWidth } of sizes) {
     await page.setViewportSize({ width, height: 800 })
+    await filters.evaluate((bar, limit) => { bar.style.maxWidth = limit }, maxWidth)
     await settleGeometry(filters)
     await expect(keyword).toHaveJSProperty('placeholder', '')
     const inside = await filters.locator('.archive-filter__field label').evaluateAll(labels => labels.map((label) => {

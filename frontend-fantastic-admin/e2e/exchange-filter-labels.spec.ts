@@ -75,7 +75,13 @@ for (const { key, params, search } of datasets) {
         panel.getByRole('button', { name: '导出 CSV', exact: true }).click(),
       ])
       expect(await download.failure()).toBeNull()
-      return Object.fromEntries(new URL(request.url()).searchParams)
+      const url = new URL(request.url())
+      if (key === 'patients') {
+        expect(request.method()).toBe('POST')
+        expect(url.search).toBe('')
+        return request.postDataJSON()
+      }
+      return Object.fromEntries(url.searchParams)
     }
     expect(await submit()).toEqual(expected)
     await panel.getByRole('button', { name: '重置', exact: true }).click()

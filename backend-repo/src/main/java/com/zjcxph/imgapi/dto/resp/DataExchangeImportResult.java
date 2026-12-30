@@ -19,7 +19,8 @@ public record DataExchangeImportResult(
         int errorRows,
         boolean errorsTruncated,
         List<DataExchangeImportError> errors,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Integer changedRows
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer changedRows,
+        @JsonInclude(JsonInclude.Include.NON_NULL) PatientImportWarnings patientWarnings
 ) {
     // 统计导入沿用旧客户端的 updatedRows 匹配口径。变化数是其中的子集。
     @JsonProperty("matchedRows")

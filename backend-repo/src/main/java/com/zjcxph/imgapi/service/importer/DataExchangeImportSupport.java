@@ -296,7 +296,7 @@ public final class DataExchangeImportSupport {
             return new DataExchangeImportResult(
                     dataset, fileName, encoding, dryRun, canImport, totalRows, validRows,
                     insertedRows, updatedRows, duplicateRows, errors.errorRowCount(),
-                    errors.truncated(), List.copyOf(errors.errors()), changedRows
+                    errors.truncated(), List.copyOf(errors.errors()), changedRows, null
             );
         }
     }

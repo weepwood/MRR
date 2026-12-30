@@ -8,6 +8,7 @@ import { importPatients } from '@/api/modules/patients'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
+import { patientImportHint } from '@/utils/patient-source'
 
 const props = defineProps<{
   modelValue: boolean
@@ -23,7 +24,7 @@ const requiredFields = [
   { name: 'name', description: '患者姓名' },
   { name: 'idcard', description: '身份证号' },
   { name: 'ruyuan', description: '入院日期：YYYY-MM-DD' },
-  { name: 'admissiontime', description: '入院时间：YYYY-MM-DD HH:MM' },
+  { name: 'admissiontime', description: 'YYYY-MM-DD HH:mm[:ss]，已有入院日期可只填时分秒' },
   { name: 'department', description: '住院科室' },
   { name: 'bingqu', description: '病区，不能写成 binqu' },
   { name: 'chuangwei', description: '床位' },
@@ -46,6 +47,7 @@ const dialogVisible = computed({
   set: value => emit('update:modelValue', value),
 })
 
+const sourceHint = computed(() => patientImportHint(validationResult.value?.patientWarnings))
 const canCommit = computed(() => {
   const result = validationResult.value
   return available.value && !!selectedFile.value && !!result?.canImport && result.dryRun && result.errorRows === 0
@@ -102,7 +104,8 @@ async function validateFile() {
     }
     validationResult.value = response.data
     if (canCommit.value) {
-      ElMessage.success('文件校验通过，可以确认导入')
+      if (sourceHint.value) { ElMessage.warning('请核对来源信息后再确认导入') }
+      else { ElMessage.success('文件校验通过，可以确认导入') }
     }
     else {
       ElMessage.warning('文件存在错误，请修正后重新上传')
@@ -247,8 +250,8 @@ function downloadTemplate() {
 
         <el-alert
           v-if="validationResult.canImport"
-          title="校验通过"
-          type="success"
+          :title="sourceHint || '校验通过'"
+          :type="sourceHint ? 'warning' : 'success'"
           :closable="false"
           show-icon
         >
@@ -265,6 +268,9 @@ function downloadTemplate() {
         >
           <template #default>
             请根据下方错误修改源文件，然后重新选择文件并校验。存在任何格式错误时不会写入数据库。
+            <div v-if="sourceHint">
+              {{ sourceHint }}
+            </div>
           </template>
         </el-alert>
 

@@ -1,0 +1,28 @@
+import type { PatientImportWarnings } from '@/api/modules/patients'
+
+const clock = /^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?$/
+const timestamp = /^\d{4}-\d{2}-\d{2} (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/
+
+export function admissionTimeError(date: string | null, value: string | null) {
+  const time = value?.trim()
+  if (!time || timestamp.test(time)) { return '' }
+  if (clock.test(time)) { return date ? '' : '仅填写时分时，请同时填写入院日期' }
+  return '请填写有效的入院时间，如 09:30 或 2026-01-01 09:30:00'
+}
+
+export function patientSourceHint(date: string | null, value: string | null, shelf: string) {
+  const time = value?.trim()
+  return [
+    date && time && timestamp.test(time) && !time.startsWith(`${date} `) && '入院日期与时间跨日，请核对',
+    shelf.trim().length > 8 && '上架号超过 8 位，仅保留来源',
+  ].filter(Boolean).join(' · ')
+}
+
+export function patientImportHint(warnings?: PatientImportWarnings | null) {
+  if (!warnings) { return '' }
+  const { dateConflictRows, sourceOnlyShelfRows } = warnings
+  return [
+    dateConflictRows > 0 && `入院日期与时间跨日 ${dateConflictRows} 行`,
+    sourceOnlyShelfRows > 0 && `上架号超过 8 位 ${sourceOnlyShelfRows} 行（仅保留来源）`,
+  ].filter(Boolean).join(' · ')
+}

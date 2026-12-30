@@ -102,7 +102,7 @@ const patientFields = [
   { name: 'name', description: '患者姓名' },
   { name: 'idcard', description: '身份证号，错误明细自动脱敏' },
   { name: 'ruyuan', description: '入院日期：YYYY-MM-DD' },
-  { name: 'admissiontime', description: '入院时间：YYYY-MM-DD HH:MM[:SS]' },
+  { name: 'admissiontime', description: 'YYYY-MM-DD HH:mm[:ss]，已有入院日期可只填时分秒' },
   { name: 'department', description: '住院科室' },
   { name: 'bingqu', description: '病区，不能写成旧字段 binqu' },
   { name: 'chuangwei', description: '床位' },

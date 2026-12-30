@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -18,18 +19,35 @@ final class PatientAdmissionTime {
             DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT)
     );
 
-    static String normalize(String value) {
+    // Preserve the original clock precision for exact duplicate detection on legacy CSV replays.
+    private static final java.util.regex.Pattern CLOCK = java.util.regex.Pattern.compile(
+            "(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:[.][0-9]{1,9})?)?");
+
+    // Both source values are valid independently. Their clinical interpretation belongs to the hospital.
+    static boolean hasDateConflict(LocalDate date, String normalizedTime) {
+        return date != null && normalizedTime != null && !CLOCK.matcher(normalizedTime).matches()
+                && !normalizedTime.startsWith(date.toString() + " ");
+    }
+
+    static String normalize(LocalDate admissionDate, String value) {
         if (value == null) {
             return null;
+        }
+        if (CLOCK.matcher(value).matches()) {
+            if (admissionDate == null) {
+                throw new IllegalArgumentException("单独填写时分时请同时提供入院日期");
+            }
+            return value;
         }
         String normalized = value.replace('/', '-').replace('.', '-').replace('T', ' ');
         for (DateTimeFormatter formatter : DATE_TIME_FORMATTERS) {
             try {
-                return LocalDateTime.parse(normalized, formatter).format(NORMALIZED_DATE_TIME);
+                LocalDateTime dateTime = LocalDateTime.parse(normalized, formatter);
+                return dateTime.format(NORMALIZED_DATE_TIME);
             } catch (DateTimeParseException ignored) {
                 // 尝试下一种受支持格式。
             }
         }
-        throw new IllegalArgumentException("入院时间必须是 YYYY-MM-DD HH:MM 或 YYYY-MM-DD HH:MM:SS");
+        throw new IllegalArgumentException("请填写有效的入院时间，可填写完整日期时间或配合入院日期填写时分（可含秒）");
     }
 }

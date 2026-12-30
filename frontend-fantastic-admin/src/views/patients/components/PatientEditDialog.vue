@@ -2,11 +2,12 @@
 import type { FormInstance, FormRules } from 'element-plus'
 import type { PatientRecord, PatientUpdatePayload } from '@/api/modules/patients'
 import { ElMessage } from 'element-plus'
-import { onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { updatePatient } from '@/api/modules/patients'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { useUserStore } from '@/store/modules/user'
 import useAuth from '@/utils/composables/useAuth'
+import { admissionTimeError, patientSourceHint } from '@/utils/patient-source'
 
 interface PatientEditForm {
   bah: string
@@ -55,6 +56,10 @@ const form = reactive<PatientEditForm>({
   chuangwei: '',
 })
 
+const sourceHint = computed(() => patientSourceHint(form.ruyuan, form.admissiontime, form.sjh))
+// Keep the input stable while editing a legacy clock, including fractional seconds.
+const clockOnly = computed(() => /^\d{1,2}:/.test(props.patient?.admissiontime?.trim() ?? ''))
+
 const rules: FormRules<PatientEditForm> = {
   bah: [
     { required: true, message: '请输入病案号', trigger: 'blur' },
@@ -62,8 +67,11 @@ const rules: FormRules<PatientEditForm> = {
   ],
   admissiontime: [
     {
-      pattern: /^$|^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})?$/,
-      message: '入院时间格式应为 YYYY-MM-DD HH:mm:ss',
+      validator: (_rule, value, done) => {
+        const error = admissionTimeError(form.ruyuan, value)
+        if (error) { done(new Error(error)) }
+        else { done() }
+      },
       trigger: 'blur',
     },
   ],
@@ -199,6 +207,8 @@ onScopeDispose(() => { invalidate(); fillForm() })
       class="edit-alert"
     />
 
+    <el-alert v-if="sourceHint" :title="sourceHint" type="warning" :closable="false" show-icon class="edit-alert" />
+
     <el-form ref="formRef" :model="form" :rules="rules" :disabled="saving" label-position="top" class="mrr-edit-form mrr-edit-form--paired">
       <h3 class="mrr-edit-form__section">
         患者基本信息
@@ -228,7 +238,9 @@ onScopeDispose(() => { invalidate(); fillForm() })
         />
       </el-form-item>
       <el-form-item label="入院时间" prop="admissiontime">
+        <el-input v-if="clockOnly" v-model="form.admissiontime" clearable placeholder="时:分，可含秒" />
         <el-date-picker
+          v-else
           v-model="form.admissiontime"
           type="datetime"
           value-format="YYYY-MM-DD HH:mm:ss"

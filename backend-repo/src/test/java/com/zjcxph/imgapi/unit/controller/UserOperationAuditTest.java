@@ -144,7 +144,7 @@ class UserOperationAuditTest {
             for (boolean allowed : List.of(true,false)) {
                 var request = new MockHttpServletRequest("POST", "/api/v1/data-exchange/scan/import");
                 var dto = new DataExchangeImportResult("scan", "synthetic-sensitive.csv", "UTF-8", preview,
-                        allowed, 4, 3, 2, 1, 1, allowed ? 0 : 1, false, List.of(), null);
+                        allowed, 4, 3, 2, 1, 1, allowed ? 0 : 1, false, List.of(), null, null);
                 new ResultHttpStatusAdvice().beforeBodyWrite(Result.success(dto), null, MediaType.APPLICATION_JSON, null,
                         new ServletServerHttpRequest(request),new ServletServerHttpResponse(new MockHttpServletResponse()));
                 var log = new Log();

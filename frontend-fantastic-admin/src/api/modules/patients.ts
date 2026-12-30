@@ -37,11 +37,17 @@ export interface PatientImportError {
   value: string
 }
 
+export interface PatientImportWarnings {
+  dateConflictRows: number
+  sourceOnlyShelfRows: number
+}
+
 export interface PatientImportResult {
   fileName: string
   encoding: string
   dryRun: boolean
   canImport: boolean
+  patientWarnings?: PatientImportWarnings | null
   totalRows: number
   validRows: number
   insertedRows: number

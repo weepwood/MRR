@@ -26,6 +26,18 @@ test('real login, invalid file, dry run, commit and query', async ({ page, reque
   expect(rejected.data.canImport).toBe(false)
   expect(rejected.data.errorRows).toBeGreaterThan(0)
   await expect(panel.getByRole('button', { name: '确认导入', exact: true })).toBeDisabled()
+  const legacy = [
+    'bah,name,idcard,ruyuan,admissiontime,department,bingqu,chuangwei,sjh',
+    '10001111,Test A,,2026-01-01,9:08:01.123,,,,081000001',
+    '10001112,Test B,,2026-01-01,2025-12-31 23:43,,,,81000002',
+  ].join('\r\n')
+  await panel.locator('input[type=file]').setInputFiles({ name: 'legacy.csv', mimeType: 'text/csv', buffer: Buffer.from(legacy) })
+  const checked = page.waitForResponse(r => r.url().includes('/data-exchange/patients/import'))
+  await panel.getByRole('button', { name: '校验文件', exact: true }).click()
+  const summary = (await (await checked).json()).data
+  expect(summary).toMatchObject({ canImport: true, dryRun: true, validRows: 2, insertedRows: 0 })
+  expect(summary.patientWarnings).toEqual({ dateConflictRows: 1, sourceOnlyShelfRows: 1 })
+  await expect(panel.getByRole('alert')).toContainText('入院日期与时间跨日 1 行 · 上架号超过 8 位 1 行（仅保留来源）')
   await panel.locator('input[type=file]').setInputFiles({ name: 'synthetic.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
   const dryRun = page.waitForResponse(r => r.url().includes('/data-exchange/patients/import'))
   await panel.getByRole('button', { name: '校验文件', exact: true }).click()
@@ -33,6 +45,8 @@ test('real login, invalid file, dry run, commit and query', async ({ page, reque
   expect(preview.code, preview.message).toBe(200)
   expect(preview.data.canImport).toBe(true)
   expect(preview.data.validRows).toBe(1)
+  expect(preview.data.patientWarnings).toBeUndefined()
+  await expect(panel.getByRole('alert')).toContainText('校验通过')
   expect(preview.data.dryRun).toBe(true)
   const before = await request.get(`${apiPrefix}/api/v1/patients?keyword=E2E-SYNTHETIC-0001`, { headers })
   expect((await before.json()).data.total).toBe(0)

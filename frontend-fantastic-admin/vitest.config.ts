@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os'
 import path from 'node:path'
 import vue from '@vitejs/plugin-vue'
 import autoImport from 'unplugin-auto-import/vite'
@@ -25,7 +26,8 @@ export default defineConfig({
     deps: { optimizer: { client: { enabled: false } } },
     isolate: true,
     vmMemoryLimit: '512MB',
-    maxWorkers: 4,
+    // Bound local parallelism by available CPUs. Shared CI builds still pass an explicit worker limit.
+    maxWorkers: Math.min(6, availableParallelism()),
     environment: 'jsdom',
     globals: true,
     restoreMocks: true,

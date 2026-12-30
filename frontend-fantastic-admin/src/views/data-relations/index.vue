@@ -601,7 +601,8 @@ async function locateIssueArchive(issue: DataQualityIssue) {
   searchType.value = sjh ? 'SJH' : 'BAH'
   searchValue.value = sjh || bah
   activeTab.value = 'archive'
-  await searchArchives()
+  // A patient sample can point at the wrong admission. Never open that result automatically.
+  await searchArchives(issueEntityType(issue) !== 'mr_patient')
 }
 
 async function locateCensusShelf(shelf: string) {
@@ -1271,6 +1272,17 @@ onMounted(() => {
     <MrrDrawer v-model="previewVisible" :footer="false" :destroy-on-close="false" title="只读修复预览" size="min(520px, 100%)">
       <div v-loading="previewLoading" class="preview-content">
         <AppError v-if="previewError" message="修复预览读取失败" @retry="retryPreview" />
+        <template v-else-if="repairPreview && issueEntityType(repairPreview.issue) === 'mr_patient'">
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="住院来源 ID">
+              {{ issueEntityId(repairPreview.issue) }}
+            </el-descriptions-item>
+            <el-descriptions-item label="当前主档 ID">
+              {{ repairPreview.currentEntity.archiveId ?? (repairPreview.currentEntity.entityId ? '未关联' : '待核实') }}
+            </el-descriptions-item>
+          </el-descriptions>
+          <el-alert :title="repairPreview.reason" type="warning" :closable="false" show-icon />
+        </template>
         <template v-else-if="repairPreview">
           <el-alert
             title="预览不会修改数据库；提交工单后须独立审批和显式执行"

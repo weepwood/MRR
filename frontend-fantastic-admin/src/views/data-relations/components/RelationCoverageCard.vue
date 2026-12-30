@@ -12,7 +12,7 @@ const coverageDisplay = computed(() => {
   if (source === 'STATISTICS_UNAVAILABLE') { return { label: '统计不可用' } }
   if (source === 'PATIENT_LINK_NOT_MEASURED') { return { label: '待核实' } }
   if (source === 'POSTGRES_STATISTICS' && props.relation.totalCount === 0) { return { label: '无样本' } }
-  if (!coverageIncluded) { return { label: '遗留关联' } }
+  if (!coverageIncluded && source !== 'PATIENT_ARCHIVE_ESTIMATE') { return { label: '遗留关联' } }
   if (coverage == null || !Number.isFinite(coverage) || coverage < 0 || coverage > 100) {
     return { label: '未知' }
   }
@@ -38,7 +38,8 @@ function relationStatusLabel(status: RelationCoverage['status']) {
     :description="`数据表 ${relation.tableName} · ${relation.relation} · 来源 ${relation.source}`"
   >
     <template #actions>
-      <MrrStatusTag v-if="coverageDisplay.percentage == null && relation.status !== 'LEGACY'" label="未知" tone="neutral" />
+      <MrrStatusTag v-if="relation.source === 'PATIENT_ARCHIVE_ESTIMATE' && coverageDisplay.percentage != null" label="估算" tone="neutral" />
+      <MrrStatusTag v-else-if="coverageDisplay.percentage == null && relation.status !== 'LEGACY'" label="未知" tone="neutral" />
       <MrrStatusTag v-else :label="relationStatusLabel(relation.status)" :title="relation.status" :tone="relationTagType(relation.status)" />
     </template>
     <div class="coverage-row">

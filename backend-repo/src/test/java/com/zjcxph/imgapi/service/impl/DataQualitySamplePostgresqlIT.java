@@ -50,4 +50,38 @@ class DataQualitySamplePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 first.toString());
         assertThat(sample).containsEntry("bah", "10188888").containsEntry("sjh", "7811");
     }
+
+    @Test
+    void patientChecksKeepMissingWrongAndConflictingDocumentsSeparate() {
+        var catalogue = DataQualityCheckCatalog.standardChecks();
+        var missing = catalogue.stream().filter(c -> c.code().equals("PATIENT_ARCHIVE_UNLINKED")).findFirst().orElseThrow();
+        var wrong = catalogue.stream().filter(c -> c.code().equals("PATIENT_ARCHIVE_LINK_MISMATCH")).findFirst().orElseThrow();
+        var conflict = catalogue.stream().filter(c -> c.code().equals("PATIENT_SHELF_ID_CONFLICT")).findFirst().orElseThrow();
+        long a = jdbc.queryForObject(missing.countSql(), Long.class);
+        long b = jdbc.queryForObject(wrong.countSql(), Long.class);
+        long c = jdbc.queryForObject(conflict.countSql(), Long.class);
+        var masters = jdbc.queryForList("""
+                insert into app.mr_archive(bah,sjh) values ('11152786','765243'),('11152786','765244'),
+                ('12152786','765245'),('0755246','755246') returning id
+                """, Long.class);
+        jdbc.update("""
+                insert into app.mr_patient(archive_id,bah,sjh,idcard) values
+                (?, '11152786','00765243','private-fixture-a'),
+                (?, '11152786','765244','private-fixture-a'),
+                (?, '12152786','765249','private-fixture-b'),
+                (?, '755246',null,'private-fixture-c'),
+                (null,'00765243',null,'private-fixture-d'),
+                (null,'11152786','765244','private-fixture-a'),
+                (null,'11152786','765244','   '),
+                (null,'11152786',null,null)
+                """,masters.toArray());
+        assertThat(jdbc.queryForObject(missing.countSql(), Long.class)).isEqualTo(a+4);
+        assertThat(jdbc.queryForObject(wrong.countSql(), Long.class)).isEqualTo(b+1);
+        assertThat(jdbc.queryForObject(conflict.countSql(), Long.class)).isEqualTo(c+1);
+        for (var check : java.util.List.of(missing,wrong,conflict)) {
+            var samples = jdbc.queryForList(check.sampleSql());
+            assertThat(samples).hasSize(jdbc.queryForObject(check.countSql(), Integer.class));
+            assertThat(samples.toString()).doesNotContain("private-fixture");
+        }
+    }
 }

@@ -184,6 +184,35 @@ describe('dataRelationWorkbenchPage', () => {
     })
   })
 
+  it('住院异常只显示当前关联和复核入口说明，不展示候选姓名或通用工单操作', async () => {
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as { showRepairPreview: (issue: { id: number }) => Promise<void> }
+      apiMocks.getDataQualityRepairPreview.mockResolvedValueOnce({
+        data: {
+          issue: { id: 21, entity_type: 'mr_patient', entity_id: '3219' },
+          currentEntity: { entityId: 3219, archiveId: '9007199254740993' },
+          candidateArchives: [{ patientName: '禁止回显的候选' }],
+          deterministic: true,
+          canApply: true,
+          reason: '请在主数据对账中核实住院归属',
+        },
+      })
+      await vm.showRepairPreview({ id: 21 })
+      await flushPromises()
+      const text = wrapper.get('aside').text()
+      expect(text).toContain('3219')
+      expect(text).toContain('9007199254740993')
+      expect(text).toContain('核实住院归属')
+      expect(text).not.toContain('禁止回显的候选')
+      expect(text).not.toContain('能否直接执行')
+    }
+    finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each(['denied', 'newRun'])('样本拒绝或批次更换时废弃未完成的工单预览 %s', async (kind) => {
     const wrapper = mountPage()
     try {
@@ -384,16 +413,18 @@ describe('dataRelationWorkbenchPage', () => {
           { ...sample, tableName: 'empty', totalCount: 0, coverage: 100, status: 'HEALTHY' },
           { ...sample, tableName: 'near', coverage: 99.999 },
           { ...sample, tableName: 'zero', coverage: 0 },
+          { ...sample, tableName: 'mr_patient', source: 'PATIENT_ARCHIVE_ESTIMATE', estimated: true, coverageIncluded: false, coverage: 75, status: 'UNKNOWN' },
         ],
       },
     })
     const wrapper = mountPage()
     await flushPromises()
     const cards = wrapper.findAll('.relation-card')
-    expect(cards.map(card => card.get('.coverage-row strong').text())).toEqual(['统计不可用', '待核实', '未知', '无样本', '<100%', '0%'])
+    expect(cards.map(card => card.get('.coverage-row strong').text())).toEqual(['统计不可用', '待核实', '未知', '无样本', '<100%', '0%', '75%'])
     expect(cards[3].text()).not.toContain('正常')
     expect(cards[4].text()).toContain('未核实孤立或冲突')
-    expect(cards.map(card => card.find('progress').exists())).toEqual([false, false, false, false, true, true])
+    expect(cards[6].get('.mrr-status-tag--neutral').text()).toBe('估算')
+    expect(cards.map(card => card.find('progress').exists())).toEqual([false, false, false, false, true, true, true])
     wrapper.unmount()
   })
 

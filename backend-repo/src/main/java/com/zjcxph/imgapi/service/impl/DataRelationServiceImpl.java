@@ -40,7 +40,7 @@ public class DataRelationServiceImpl implements DataRelationService {
                 "装箱记录",
                 "mr_archive_box_record.archive_id → mr_archive.id"
         ));
-        relations.add(unmeasuredPatientCoverage());
+        relations.add(patientCoverage());
 
         long linkedTotal = 0;
         long relationTotal = 0;
@@ -64,7 +64,7 @@ public class DataRelationServiceImpl implements DataRelationService {
                 ? repository.relationChecks(id.longValue()) : List.of());
         result.put("notes", List.of(
                 "mr_scan 覆盖率来自 PostgreSQL 统计信息，页面打开时不会全表扫描三千万级数据",
-                "mr_patient 已具备 archive_id；关联覆盖率尚未验收，不把 BAH 样本或 patient_id 猜测为正式关联",
+                "患者关联键非空率单独估算，不计入综合分，不能证明住院归属正确",
                 "所有概览计数为统计估算，精确关联完整性以分批检查和外键验收为准"
         ));
         return result;
@@ -295,7 +295,19 @@ public class DataRelationServiceImpl implements DataRelationService {
         for (String key : List.of("coverage","totalCount","linkedCount","missingCount")) relation.put(key,null);
     }
 
-    private Map<String, Object> unmeasuredPatientCoverage() {
+    private Map<String, Object> patientCoverage() {
+        var stats = repository.archiveCoverage("mr_patient");
+        // Metadata only. Preserve the original score denominator and never certify patient identity.
+        long estimated = number(stats.get("total_count"));
+        long linked = number(stats.get("linked_count"));
+        if (Boolean.TRUE.equals(stats.get("statistics_available")) && stats.get("analyzed_at") != null
+                && estimated > 0 && stats.get("linked_count") instanceof Number && linked >= 0 && linked <= estimated) {
+            var result = relationOverview("mr_patient", "患者记录", "mr_patient.archive_id → mr_archive.id",
+                    estimated, linked, true, "PATIENT_ARCHIVE_ESTIMATE", false);
+            result.put("analyzedAt", stats.get("analyzed_at"));
+            result.put("status", "UNKNOWN");
+            return result;
+        }
         Long estimatedTotal = repository.countTable("mr_patient");
         long total = estimatedTotal == null ? 0 : estimatedTotal;
         Map<String, Object> result = relationOverview(

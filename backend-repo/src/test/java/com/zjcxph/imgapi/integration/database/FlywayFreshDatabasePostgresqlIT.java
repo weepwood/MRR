@@ -1690,7 +1690,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("0");
                 assertThat(singleString(sql,"SELECT probe FROM app.mrr_patient_execution_attempt")).isEqualTo("synthetic-preserved");
                 sql.execute("DROP TABLE app.mrr_patient_execution_attempt");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(4);
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
                 assertThat(singleString(sql,"SELECT count(*)::text FROM app.mrr_patient_execution_attempt")).isEqualTo("0");
                 assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("1");
@@ -1904,8 +1904,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000", "20261211120000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(29);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000", "20261211120000", "20261230150000", "20261230151000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(31);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);
@@ -2100,5 +2100,71 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     private static String quoteIdentifier(String value) {
         return '"' + value.replace("\"", "\"\"") + '"';
+    }
+
+    @Test
+    void dateUpgradePreservesResultsAndExistingIndexInParallelQueries() throws Exception {
+        String source = postgresqlJdbcUrl();
+        String admin = databaseUrl(source, databaseName(source));
+        String name = "mrr_dates_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(admin, name);
+        try {
+            String url = databaseUrl(source, name);
+            newFlyway(url, "20261211120000").migrate();
+            try (Connection conn = connection(url); Statement sql = conn.createStatement()) {
+                sql.execute("set max_parallel_workers_per_gather=0");
+                sql.execute("""
+                        create table app.test_date_equivalence as
+                        select d, app.try_parse_date(d) as old_value from (
+                            select y || '-' || m || '/' || day as d
+                            from unnest(array['0000','0001','0100','1582','1900','2000','2024','2100','9999']) y
+                            cross join generate_series(0,13) m cross join generate_series(0,32) day
+                            union all select to_char(date '1999-01-01' + n, 'YYYY-MM-DD') from generate_series(0,10000) n
+                            union all select unnest(array[null,'','bad','2025-02-29','2024/02/29','2024-00-20',
+                                '2000-02-29','1900-02-29',' 2024/2-3 ', '2024.01.01','2024-1-01 10:30','0000-01-01'])
+                        ) inputs
+                        """);
+                sql.execute("""
+                        create index idx_stats_calendar_page on app.mr_statistics
+                        (app.try_parse_date(replace(date, '.', '-')) desc,bah,id) include(date)
+                        """);
+                String oid = singleString(sql, "select 'app.idx_stats_calendar_page'::regclass::oid::text");
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
+                assertThat(singleString(sql,"select 'app.idx_stats_calendar_page'::regclass::oid::text")).isEqualTo(oid);
+                sql.execute("reset max_parallel_workers_per_gather");
+                sql.execute("set debug_parallel_query=on");
+                sql.execute("set min_parallel_table_scan_size=0");
+                sql.execute("set parallel_setup_cost=0");
+                sql.execute("set parallel_tuple_cost=0");
+                String comparison = "select count(*) from app.test_date_equivalence where app.try_parse_date(d) is distinct from old_value";
+                assertThat(singleString(sql, comparison)).isEqualTo("0");
+                assertThat(singleString(sql, "select proparallel::text from pg_proc where oid='app.try_parse_date(text)'::regprocedure"))
+                        .isEqualTo("s");
+            }
+        } finally {
+            dropDatabase(admin, name);
+        }
+    }
+
+    @Test
+    void pageIndexMigrationStopsBeforeReusingAnUnrelatedIndex() throws Exception {
+        String source = postgresqlJdbcUrl();
+        String admin = databaseUrl(source, databaseName(source));
+        String name = "mrr_idx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(admin, name);
+        try {
+            String url = databaseUrl(source, name);
+            newFlyway(url, "20261230150000").migrate();
+            try (Connection conn = connection(url); Statement sql = conn.createStatement()) {
+                sql.execute("create index idx_box_updated_cursor on app.mr_archive_box_record(id)");
+                assertThatThrownBy(() -> newFlyway(url).migrate())
+                        .isInstanceOf(org.flywaydb.core.api.FlywayException.class)
+                        .hasStackTraceContaining("Conflicting or invalid page index: app.idx_box_updated_cursor");
+                assertThat(singleString(sql, "select to_regclass('app.idx_stats_calendar_page') is null")).isEqualTo("t");
+            }
+        } finally {
+            dropDatabase(admin, name);
+        }
     }
 }

@@ -9,25 +9,25 @@ engineStrict: true
 # 定向安全修复；仅覆盖已审计的版本区间及父依赖。
 overrides:
   '@nuxt/schema@>=4.0.0 <4.6.4': 4.6.4
-  '@typescript-eslint/typescript-estree@8.71.2>minimatch': 11.0.10
+  '@typescript-eslint/typescript-estree@8.71.2>minimatch': 11.0.25
   baseline-browser-mapping@>=2.0.0 <2.11.0: 2.11.0
   browserslist@>=4.0.0 <4.28.7: 4.28.7
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   css-what@>=3.0.0 <8.1.0: 8.1.0
   domutils@3.2.2: 4.1.2
-  editorconfig>minimatch: 11.0.10
+  editorconfig>minimatch: 11.0.25
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
   import-from-string>esbuild: 0.25.12
   js-beautify>glob: 14.0.6
   js-yaml@>=4.0.0 <4.3.2: 4.3.2
   micromark-extension-math>katex: 0.18.10
-  minimatch@>=11.0.0 <11.0.10: 11.0.10
+  minimatch@>=11.0.0 <11.0.25: 11.0.25
   node-plop>handlebars: 4.7.10
   npm-run-all2>shell-quote: 1.12.0
   picomatch@>=4.0.0 <4.0.4: 4.0.4
   postcss-selector-parser@7.1.6: 7.2.1
   qs: ^6.16.0
-  readdir-glob>minimatch: 11.0.10
+  readdir-glob>minimatch: 11.0.25
   semver@6.3.1: 6.3.2
   semver@7.8.5: 7.8.6
   svgo@>=4.0.0 <4.1.0: 4.1.0

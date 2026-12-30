@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { QualityRecheck, QualityReview, ReviewAction, ReviewContext, ReviewEvent } from '@/api/modules/quality-case-review'
 import type { MrrTableAction } from '@/components/MrrTableActions/types'
+import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { decideQualityReview, getQualityReview, getQualityReviewEvents, listQualityReviews, recheckQualityReview } from '@/api/modules/quality-case-review'
 import AppEmpty from '@/components/AppEmpty/index.vue'
@@ -124,12 +125,25 @@ function viewHistory(row: QualityReview) {
   if (maxInlineActions.value > 0) { focusHistory(row) }
 }
 
+// 上方工单可能稍后才返回。只在键盘焦点仍在案件标题且标题被挤出视口时纠正位置。
+function revealFocusedHistory() {
+  const heading = historyHeading.value
+  if (!heading || document.activeElement !== heading) { return }
+  const bounds = heading.getBoundingClientRect()
+  if (bounds.height && (bounds.bottom > window.innerHeight || bounds.top < 0)) {
+    heading.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+  }
+}
+useResizeObserver(computed(() => historyHeading.value?.closest('.quality-stack')), revealFocusedHistory)
+
 // 窄屏等待菜单释放键盘焦点。取消菜单或另一行关闭时不移动焦点。
 function focusHistory(row: QualityReview) {
   if (pendingFocus !== row.id) { return }
   pendingFocus = undefined
   void nextTick(() => {
-    if (selected.value?.id === row.id) { historyHeading.value?.focus() }
+    if (selected.value?.id !== row.id) { return }
+    historyHeading.value?.focus()
+    revealFocusedHistory()
   })
 }
 

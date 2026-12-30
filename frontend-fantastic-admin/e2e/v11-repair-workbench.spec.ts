@@ -289,6 +289,22 @@ test('独立病案工作台可从菜单打开，且兼容旧数据治理入口',
 test('人工决策历史支持键盘查阅，窄屏菜单和行点击均只读取所选案件', async ({ page }) => {
   await isolateLocalVisualSettings(page)
   await page.setViewportSize({ width: 1440, height: 900 })
+  // 先打开下方案件，再让上方工单返回，覆盖两块内容分别加载时的焦点定位。
+  let releaseOrders!: () => void
+  const ordersReady = new Promise<void>((resolve) => { releaseOrders = resolve })
+  await page.route('**/api/v1/system/data-quality/repair-orders**', async (route) => {
+    await ordersReady
+    const orders = Array.from({ length: 8 }, (_, i) => ({
+      id: 9108 - i,
+      issueId: 2 + i,
+      scanId: 3 + i,
+      targetArchiveId: 2,
+      status: 'PROPOSED',
+      proposedBy: 11,
+      approvedBy: null,
+    }))
+    await route.fulfill({ json: { code: 200, data: { enabled: false, actorId: 12, orders } } })
+  })
   const base = '/api/v1/system/data-quality/case-reviews'
   const reviews = ['102', '101'].map(id => ({
     id,
@@ -321,6 +337,8 @@ test('人工决策历史支持键盘查阅，窄屏菜单和行点击均只读�
   })
 
   await page.goto('/data-relations')
+  // 模拟没有浏览器自动滚动锚定的终端，核验工作台自己的键盘定位。
+  await page.addStyleTag({ content: 'html { overflow-anchor: none }' })
   await page.getByRole('tab', { name: '修复工单', exact: true }).click()
   const panel = page.locator('.mrr-section-card').filter({ has: page.getByRole('heading', { name: '异常人工决策', exact: true }) })
   const rows = panel.locator('.el-table__row')
@@ -328,6 +346,10 @@ test('人工决策历史支持键盘查阅，窄屏菜单和行点击均只读�
   await expect(rows).toHaveCount(2)
   await rows.nth(1).getByRole('button', { name: '查看决策历史' }).press('Enter')
   await expect(heading).toContainText('案件 #101')
+  await expect(heading).toBeFocused()
+  await expect(heading).toBeInViewport()
+  releaseOrders()
+  await expect(page.getByRole('cell', { name: '9101', exact: true }).first()).toBeVisible()
   await expect(heading).toBeFocused()
   await expect(heading).toBeInViewport()
   await expect(panel.getByText(/样本 #101 · 操作者 #11/)).toBeVisible()

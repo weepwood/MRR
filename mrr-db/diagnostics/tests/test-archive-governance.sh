@@ -23,12 +23,19 @@ sql() {
 }
 dir="$root/mrr-db/diagnostics/governance"
 sql fixture -c 'CREATE SCHEMA app'
-for file in "$root"/backend-repo/src/main/resources/db/migration/V*.sql; do
+guard="$root/backend-repo/src/main/resources/db/migration/V20261231020000__archive_write_conflict_guard.sql"
+test -f "$guard"
+migrate() {
+  local file="$1"
   if [[ -f "$file.conf" ]] || grep -qi 'create.*index concurrently' "$file"; then
     sql fixture -f "$file" >/dev/null
   else
     sql fixture -1 -f "$file" >/dev/null
   fi
+}
+for file in "$root"/backend-repo/src/main/resources/db/migration/V*.sql; do
+  [[ "$file" != "$guard" ]] || break
+  migrate "$file"
 done
 sql fixture <<'SQL'
 CREATE ROLE audit_fixture LOGIN;
@@ -53,6 +60,7 @@ if grep -q STOP "$work/check.csv"; then cat "$work/check.csv"; exit 1; fi
 grep -q 'fk.mr_scan,REVIEW_HISTORY' "$work/check.csv"
 grep -q 'patient_unique_archive_id,OK' "$work/check.csv"
 grep -q 'trigger.trg_mr_statistics_sync_archive,OK' "$work/check.csv"
+grep -Fqx 'trigger.trg_mrr_archive_guard_insert,REVIEW_TRIGGERS' "$work/check.csv"
 mv "$work/02-summary.csv" "$work/empty.csv"
 # Characterize legacy direct writes with the real triggers. This is evidence of risk, not approval.
 sql fixture <<'SQL'
@@ -94,6 +102,53 @@ assert row['summary_finding']==group['finding'] and row['summary_scope']==group[
 assert row['priority']=='HOLD' and '暂停' in row['next_step']
 print('PASS original conflict retained alongside source review. W01/W02 still require site controls.')
 PY
+# Migrate the same dirty database. Future migrations must run too, in version order.
+sql fixture -Atc 'select to_jsonb(a) from app.mr_archive a order by a.id' >"$work/before"
+for file in "$root"/backend-repo/src/main/resources/db/migration/V*.sql; do
+  if [[ "$file" < "$guard" ]]; then continue; fi
+  migrate "$file"
+done
+sql fixture -Atc 'select to_jsonb(a) from app.mr_archive a order by a.id' >"$work/after"
+cmp "$work/before" "$work/after"
+sql audit_fixture --csv -f "$dir/01-readiness.sql" >"$work/upgraded.csv"
+grep -q 'trigger.trg_mrr_archive_guard_insert,OK' "$work/upgraded.csv"
+grep -q 'trigger.trg_mrr_archive_guard_update,OK' "$work/upgraded.csv"
+for source in mr_scan mr_archive_box_record mr_statistics; do
+  grep -Fqx "trigger.$source.zz_mrr_archive_link,OK" "$work/upgraded.csv"
+done
+sql fixture <<'SQL'
+DO $$
+DECLARE
+    problem text;
+    reason text;
+BEGIN
+    -- The conflicting W02 write below uses the original ID, now different from the overwritten value.
+    FOREACH problem IN ARRAY ARRAY[
+        $x$INSERT INTO app.mr_scan(bah,sjh,uploadflag) VALUES ('16100001','000710121',1)$x$,
+        $x$INSERT INTO app.mr_statistics(bah,sjh) VALUES ('16100002','710122')$x$,
+        $x$INSERT INTO app.mr_archive_box_record(bah,sjh,box_no) VALUES ('16100001','0710121','SYN')$x$
+    ] LOOP
+        BEGIN
+            EXECUTE problem;
+            RAISE EXCEPTION 'Legacy conflict was not rejected';
+        EXCEPTION WHEN SQLSTATE '23M01' THEN
+            GET STACKED DIAGNOSTICS reason = CONSTRAINT_NAME;
+            IF reason IS DISTINCT FROM 'mrr_archive_write_conflict' THEN RAISE; END IF;
+        END;
+    END LOOP;
+END $$;
+SQL
+sql fixture -Atc 'select to_jsonb(a) from app.mr_archive a order by a.id' >"$work/rejected"
+cmp "$work/before" "$work/rejected"
+sql audit_fixture --csv -f "$dir/02-summary.sql" >"$work/guarded-summary.csv"
+cmp "$work/legacy-02-summary.csv" "$work/guarded-summary.csv"
+# A disabled guard must not be mistaken for a working one. Disposable lab only.
+sql fixture -c 'ALTER TABLE app.mr_scan DISABLE TRIGGER zz_mrr_archive_link'
+sql audit_fixture --csv -f "$dir/01-readiness.sql" >"$work/missing-guard.csv"
+grep -Fqx 'trigger.mr_scan.zz_mrr_archive_link,REVIEW_TRIGGERS' "$work/missing-guard.csv"
+grep -Fqx 'trigger.mr_statistics.zz_mrr_archive_link,OK' "$work/missing-guard.csv"
+sql fixture -c 'ALTER TABLE app.mr_scan ENABLE TRIGGER zz_mrr_archive_link'
+echo 'PASS legacy upgrade preserves every master and rejects conflicting scan, box and statistics writes'
 sql fixture -c 'TRUNCATE app.mr_scan, app.mr_statistics, app.mr_archive RESTART IDENTITY CASCADE'
 # Only this private synthetic cluster has impossible historical states injected.
 sql fixture <<'SQL'
@@ -226,8 +281,13 @@ compare_masters() {
 compare_masters > "$work/unchanged"
 grep -q '原编号一致.*6' "$work/unchanged"
 sql fixture <<'SQL'
+-- Synthesize a second pre-upgrade snapshot for the read-only comparison.
+BEGIN;
+ALTER TABLE app.mr_archive DISABLE TRIGGER trg_mrr_archive_guard_update;
 UPDATE app.mr_archive SET bah='19400586' WHERE id=1;
 UPDATE app.mr_archive SET bah='011000211' WHERE id=2;
+ALTER TABLE app.mr_archive ENABLE TRIGGER trg_mrr_archive_guard_update;
+COMMIT;
 DELETE FROM app.mr_archive WHERE id=6;
 INSERT INTO app.mr_archive(id,bah,sjh) VALUES (25,'12345678','812300');
 SQL

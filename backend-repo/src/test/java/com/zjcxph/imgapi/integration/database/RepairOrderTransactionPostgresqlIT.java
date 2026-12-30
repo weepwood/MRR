@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.config.CacheConfig;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import org.springframework.cache.CacheManager;
@@ -226,7 +227,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             try {
                 assertThatThrownBy(()->service.executePatientLink(id,wrong,ref,sha,12L)).hasMessageContaining("目标候选不一致");
             } finally { jdbc.update("DELETE FROM app.mr_archive WHERE id=?",wrong); }
-            long duplicate=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('07654315') RETURNING id",Long.class);
+            long duplicate=LegacyArchiveRows.queryForObject(jdbc, "INSERT INTO app.mr_archive(bah) VALUES ('07654315') RETURNING id",Long.class);
             try {
                 assertThatThrownBy(()->service.executePatientLink(id,archive,ref,sha,12L)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
                 assertThat(service.get(id).status()).isEqualTo("APPROVED");
@@ -528,7 +529,7 @@ class RepairOrderTransactionPostgresqlIT extends PostgresqlIntegrationTestSuppor
             scanCache.put(scan, "linked");
             assertThatThrownBy(() -> observed(id+"/compensate",12,()->service.compensate(id,12))).hasMessageContaining("重新关联");
             assertThat(scanCache.get(scan, String.class)).isEqualTo("linked");
-            duplicate=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
+            duplicate=LegacyArchiveRows.queryForObject(jdbc, "INSERT INTO app.mr_archive(bah) VALUES (?) RETURNING id",Long.class,bah);
             assertThat(observed(id+"/compensate",12,()->service.compensate(id,12)).status()).isEqualTo("COMPENSATED");
             assertThat(requestIds).hasSize(17);
             assertThat(scanCache.get(scan)).isNull();

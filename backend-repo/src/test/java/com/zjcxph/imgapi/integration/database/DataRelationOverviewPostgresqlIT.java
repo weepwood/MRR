@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.repository.DataRelationRepository;
 import com.zjcxph.imgapi.service.DataExchangeExportService;
@@ -215,7 +216,7 @@ class DataRelationOverviewPostgresqlIT extends PostgresqlIntegrationTestSupport 
     void shelfSearchKeepsImplicitCompetitorAfterExplicitMatch() {
         long explicit = jdbc.queryForObject(
                 "INSERT INTO app.mr_archive(bah,sjh) VALUES ('30000002','7234567') RETURNING id", Long.class);
-        long implicit = jdbc.queryForObject(
+        long implicit = LegacyArchiveRows.queryForObject(jdbc,
                 "INSERT INTO app.mr_archive(bah,sjh) VALUES ('7234567',NULL) RETURNING id", Long.class);
 
         var rows = service.searchArchives("SJH", "7234567", 2);

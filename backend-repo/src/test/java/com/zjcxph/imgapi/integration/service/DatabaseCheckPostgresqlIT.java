@@ -43,11 +43,12 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
         try {
             var result = checks.start();
             assertThat(result.status()).as(result.message()).isEqualTo("SUCCESS");
-            assertThat(result.guards()).hasSize(23).anyMatch(g -> "只读事务".equals(g.item()) && "通过".equals(g.result()));
+            assertThat(result.guards()).hasSize(28).anyMatch(g -> "只读事务".equals(g.item()) && "通过".equals(g.result()));
             assertThat(result.findings().stream().filter(f -> "总行数".equals(f.item()))).hasSize(5);
             assertThat(result.findings()).anyMatch(f -> "住院".equals(f.source()) && "未关联".equals(f.item()) && f.count()>0);
             String csv = new String(checks.export(result.id()),StandardCharsets.UTF_8);
-            assertThat(csv).contains("只读事务,通过","扫描","住院","统计","装箱","主档","交叉检查")
+            assertThat(csv).contains("只读事务,通过","主档防重建,通过","主档编号保护,通过",
+                    "扫描归属保护,通过","统计归属保护,通过","装箱归属保护,通过","扫描","住院","统计","装箱","主档","交叉检查")
                     .doesNotContain("private-fixture","19348501","982341","hidden-name",result.id());
             assertThat(jdbc.queryForObject("select archive_id is null from app.mr_patient where id=?",Boolean.class,id)).isTrue();
         } finally {

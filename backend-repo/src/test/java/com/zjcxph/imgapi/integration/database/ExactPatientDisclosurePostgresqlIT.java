@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -169,7 +170,7 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     private void anotherStay(String card, String bah, String sjh) {
         jdbc.update("UPDATE app.mr_patient SET idcard=? WHERE archive_id=?", CARD, MASTER);
-        jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)", OTHER, bah, sjh);
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)", OTHER, bah, sjh);
         jdbc.update("INSERT INTO app.mr_patient(archive_id,bah,sjh,name,idcard) VALUES (?,?,?,?,?)",
                 OTHER, bah, sjh, NAME, card);
     }
@@ -298,7 +299,7 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
     }
 
     @Test void normalizedDuplicateMasterMustNotDisclose() throws Exception {
-        jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
         String trace=trace();
         request(token("ADMIN"),trace,MASTER,BAH,SJH).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.state").value("REVIEW_REQUIRED"))
@@ -321,7 +322,7 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
             assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_archive WHERE id=?",Long.class,OTHER)).isZero();
             writer.executeWithoutResult(w -> {
                 assertThat(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class)).isNotEqualTo(readerPid);
-                jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
+                LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
                 jdbc.update("UPDATE app.mr_patient SET name='synthetic-new-name' WHERE archive_id=?",MASTER);
             });
             var old=search.getPatientByArchive(MASTER,BAH,SJH);
@@ -342,7 +343,7 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
         reader.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         writer.executeWithoutResult(w -> {
             int writerPid=jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class);
-            jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)",OTHER,BAH,"0"+SJH);
             jdbc.update("UPDATE app.mr_patient SET name='synthetic-new-name' WHERE archive_id=?",MASTER);
             reader.executeWithoutResult(r -> {
                 assertThat(jdbc.queryForObject("SELECT pg_backend_pid()",Integer.class)).isNotEqualTo(writerPid);

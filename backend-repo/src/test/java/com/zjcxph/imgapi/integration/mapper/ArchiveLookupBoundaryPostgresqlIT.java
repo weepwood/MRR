@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.mapper;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.dto.req.ScanRequest;
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.controller.ArchiveRecordController;
@@ -110,7 +111,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         Long other = insertArchive("10000811","00008373");
         insertScan("10000811","00008372","a.jpg",1,"partial-shelf");
         insertScan("10000811","00008373","b.jpg",1,"partial-shelf");
-        jdbcTemplate.update("""
+        LegacyArchiveRows.update(jdbcTemplate, """
                 INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,pages,uploadflag)
                 VALUES (?, '10000811', '8372', 'other-owner.jpg', 2, 0)
                 """,other);
@@ -192,7 +193,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
         assertThat(archiveRecords.findScans(empty)).isEmpty();
         assertThat(archiveRecords.findScans(Long.MAX_VALUE)).isNull();
 
-        jdbcTemplate.update("""
+        LegacyArchiveRows.update(jdbcTemplate, """
                 INSERT INTO app.mr_scan(archive_id,bah,sjh,filename,uploadflag)
                 VALUES (?,'10000105','00001951','matching.jpg',1),
                        (?,'10000105','00001952','wrong-shelf.jpg',1)
@@ -219,7 +220,18 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
     void rejectsDuplicateSjhEvenWhenBahDiffers() {
         insertArchive("10000001", "00003333");
 
+        // The BEFORE guard now rejects competing identities before the unique index is reached.
         assertThatThrownBy(() -> insertArchive("10000002", "00003333"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause().isInstanceOfSatisfying(java.sql.SQLException.class,
+                        e -> assertThat(e.getSQLState()).isEqualTo("23M01"));
+    }
+
+    @Test
+    @DisplayName("病案号完全相同时仍由原唯一索引阻止重复上架号")
+    void exactDuplicateStillEnforcedByOriginalUniqueIndex() {
+        insertArchive("10000001", "00003333");
+        assertThatThrownBy(() -> insertArchive("10000001", "00003333"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("ux_mr_archive_sjh");
     }
@@ -247,7 +259,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
     @DisplayName("历史补零形成多个等价上架号时兼容解析返回空")
     void compatibleSjhLookupRejectsEquivalentDuplicates() {
         Long shortCodeArchiveId = insertArchive("10000020", "1234");
-        Long paddedCodeArchiveId = insertArchive("10000021", "00001234");
+        Long paddedCodeArchiveId = LegacyArchiveRows.queryForObject(jdbcTemplate, "insert into app.mr_archive(bah,sjh) values(?,?) returning id", Long.class, "10000021", "00001234");
 
         assertThat(scanMapper.resolveArchiveIdBySearchCode("", "1234")).isNull();
         assertThat(scanMapper.resolveArchiveId("", "1234"))
@@ -265,7 +277,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
     void foreignKeyDoesNotOverrideConflictingShelfOnScan() {
         Long archive = insertArchive("10000082", "00001821");
         insertScan("10000082", "00001821", "matching-encounter.jpg", 1, "identity-boundary");
-        jdbcTemplate.update("""
+        LegacyArchiveRows.update(jdbcTemplate, """
                 INSERT INTO app.mr_scan(archive_id, bah, sjh, filename, pages, uploadflag)
                 VALUES (?, '10000082', '00001822', 'different-encounter.jpg', 2, 1)
                 """, archive);
@@ -328,7 +340,7 @@ class ArchiveLookupBoundaryPostgresqlIT extends PostgresqlIntegrationTestSupport
     @Test
     void diagnosticsDistinguishExactMatchFromAmbiguousCompatibilityKeys() {
         insertArchive("10000084", "1841");
-        insertArchive("10000085", "00001841");
+        LegacyArchiveRows.queryForObject(jdbcTemplate, "insert into app.mr_archive(bah,sjh) values(?,?) returning id", Long.class, "10000085", "00001841");
         var service = new QueryDiagnosticsService(jdbcTemplate, new ConcurrentMapCacheManager("scanLookupByCode"));
 
         var steps = (List<?>) service.diagnose("", "1841").get("steps");

@@ -67,6 +67,14 @@ class NativeBackendVerifyTest(unittest.TestCase):
                 else:
                     self.assertEqual(command[-2:], ["clean", "verify"])
 
+    def test_archive_governance_keeps_upgrade_and_current_writes_together(self):
+        expected = runner.expected_integrations("archive-governance")
+        self.assertTrue({"ArchiveGovernancePostgresqlIT", "FlywayFreshDatabasePostgresqlIT",
+                         "DatabaseCheckPostgresqlIT", "DataExchangeValidationPostgresqlIT",
+                         "DataQualityRepairOrderPostgresqlIT"}.issubset(expected))
+        unit = next(flag for flag in runner.maven_command("archive-governance") if flag.startswith("-Dtest="))
+        self.assertIn("GlobalExceptionHandlerTest", unit.removeprefix("-Dtest=").split(","))
+
     def test_scope_only_uses_explicit_tests_and_clean_verify(self):
         command = runner.maven_command("patient-link")
         self.assertEqual(command[-2:], ["clean", "verify"])

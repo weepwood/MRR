@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service.impl;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
@@ -43,7 +44,7 @@ class DataQualitySamplePostgresqlIT extends PostgresqlIntegrationTestSupport {
         Long first = jdbc.queryForObject("""
                 INSERT INTO app.mr_archive(bah,sjh) VALUES ('10188888','7811') RETURNING id
                 """, Long.class);
-        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10177777','00007811')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10177777','00007811')");
         var check = DataQualityCheckCatalog.standardChecks().stream()
                 .filter(row -> "DUPLICATE_SJH".equals(row.code())).findFirst().orElseThrow();
         var sample = jdbc.queryForMap("SELECT * FROM (" + check.sampleSql() + ") d WHERE entity_id = ?",

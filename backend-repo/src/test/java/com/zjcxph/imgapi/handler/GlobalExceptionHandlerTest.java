@@ -106,6 +106,58 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getHeaders().getFirst(ErrorReference.RESPONSE_HEADER)).isNull();
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "23M01,ARCHIVE_WRITE_CONFLICT,核实原始登记",
+            "23M02,ARCHIVE_WRITE_BUSY,重新校验"
+    })
+    void archiveConflictReturnsSafeActionWithoutSql(String state, String reason, String hint) {
+        var cause = new java.sql.SQLException("SYNTHETIC_SOURCE", state);
+        var wrapped = new org.springframework.dao.DataIntegrityViolationException("SYNTHETIC_SQL", cause);
+        var response = handler.handleException(wrapped, new MockHttpServletRequest());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody().getCode()).isEqualTo(409);
+        assertThat(response.getBody().getMessage()).contains(hint).doesNotContain("SYNTHETIC", state);
+        assertThat(response.getBody().getMeta()).containsOnly(java.util.Map.entry("reasonCode", reason));
+        assertThat(response.getBody().getData()).isNull();
+    }
+
+    @Test
+    void archiveConflictLogsOnlyASafeReasonWithTheRequestReference() {
+        var log = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        var level = log.getLevel();
+        String previous = org.slf4j.MDC.get("errorId");
+        events.start();
+        log.addAppender(events);
+        try {
+            log.setLevel(ch.qos.logback.classic.Level.WARN);
+            org.slf4j.MDC.put("errorId", "write-guard-reference");
+            handler.handleException(new java.sql.SQLException("SYNTHETIC_PRIVATE_SQL", "23M01"),
+                    new MockHttpServletRequest());
+            assertThat(events.list).singleElement().satisfies(event -> {
+                assertThat(event.getFormattedMessage()).contains("409", "冲突").doesNotContain("SYNTHETIC", "23M01");
+                assertThat(event.getThrowableProxy()).isNull();
+                assertThat(com.zjcxph.imgapi.utils.RuntimeLogIdentity.of(event).errorId()).isEqualTo("write-guard-reference");
+            });
+        } finally {
+            if (previous == null) org.slf4j.MDC.remove("errorId");
+            else org.slf4j.MDC.put("errorId", previous);
+            log.setLevel(level);
+            log.detachAppender(events);
+            events.stop();
+        }
+    }
+
+    @Test
+    void otherIntegrityErrorsDoNotMasqueradeAsArchiveConflicts() {
+        var response = handler.handleException(new java.sql.SQLException("23M01", "23514"),
+                new MockHttpServletRequest());
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody().getMessage()).doesNotContain("23M01");
+        assertThat(response.getBody().getMeta()).isNull();
+    }
+
     @Test
     void shouldNotExposeInternalExceptionMessage() {
         ResponseEntity<Result<Void>> response = handler.handleException(

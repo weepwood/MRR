@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.service;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.StatisticsMapper;
 import com.zjcxph.imgapi.service.impl.StatisticsServiceImpl;
@@ -28,7 +29,7 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     @Test void batchUsesWholeCodesAndPairsForPageCountAndCsv() throws Exception {
         jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
-        jdbc.update("""
+        LegacyArchiveRows.update(jdbc, """
                 insert into app.mr_statistics(bah,sjh,pages,date,type) values
                 ('0012','0001',15,'2098-01-01','synthetic'),
                 ('0012','0002',20,'2098-01-02','synthetic'),
@@ -73,7 +74,7 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     @Test void deepDatePageKeepsFiltersTiesAndLastPartialPage() {
         jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
-        jdbc.update("""
+        LegacyArchiveRows.update(jdbc, """
                 insert into app.mr_statistics(bah, pages, date, type)
                 select (i % 100)::text, i, case when i % 2 = 0 then '2025/01/01' else '2025-01-01' end,
                        case when i <= 10003 then 'included' else 'excluded' end
@@ -135,7 +136,7 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     @Test void summaryPageIsAppliedAfterCanonicalGrouping() throws Exception {
         jdbc.execute("TRUNCATE TABLE app.mr_statistics RESTART IDENTITY CASCADE");
-        jdbc.update("""
+        LegacyArchiveRows.update(jdbc, """
                 insert into app.mr_statistics(bah,pages,date,type) values
                 ('1',3,'2098-01-15','synthetic'), ('00000001',7,'2098-01-15','synthetic'),
                 ('2',5,'2098-01-15','synthetic'), ('3',6,'2098-01-15','synthetic')
@@ -167,7 +168,7 @@ class StatisticsDashboardPostgresqlIT extends PostgresqlIntegrationTestSupport {
                 select i::text, i % 50 + 1, '2026-01-01', 'synthetic'
                 from generate_series(1,20000) i
                 """);
-        jdbc.update("insert into app.mr_statistics(bah,pages,date,type) values ('00000001',99,'2026-01-01','synthetic')");
+        LegacyArchiveRows.update(jdbc, "insert into app.mr_statistics(bah,pages,date,type) values ('00000001',99,'2026-01-01','synthetic')");
         var totals = mapper.getTotalStatistics();
         assertThat(totals).containsEntry("totalRecords", 20001L)
                 .containsEntry("totalPages", 510099L)

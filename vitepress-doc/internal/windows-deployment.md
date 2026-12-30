@@ -167,7 +167,7 @@ release-notes.md
   "buildTime": "2026-12-15T12:30:00Z",
   "database": {
     "minimumCompatibleMigration": "20260715113552",
-    "maximumCompatibleMigration": "20261230222000",
+    "maximumCompatibleMigration": "20261231020000",
     "backwardCompatibleWithPreviousApplication": false
   },
   "applicationRollback": {

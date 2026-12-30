@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.service.DataQualityRepairOrderService;
 import com.zjcxph.imgapi.service.DeploymentReadinessService;
@@ -47,7 +48,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
     void approvalRechecksImplicitShelfAgainstNewExplicitClaim() {
         var service = service(true);
         var order = service.propose(fixture(), 11L);
-        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000045','07654321')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000045','07654321')");
         assertThatThrownBy(() -> service.approve(order.id(),12L)).hasMessageContaining("候选主档");
         assertThat(service.get(order.id()).status()).isEqualTo("PROPOSED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,order.scanId())).isNull();
@@ -89,7 +90,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?", Long.class, approved.scanId())).isEqualTo(approved.targetArchiveId());
         assertThat(service.verify(order, 13L).status()).isEqualTo("VERIFIED");
         assertThatThrownBy(() -> service.compensate(order, 12L)).hasMessageContaining("重新关联");
-        jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
         assertThat(service.list(null, null, null, 12L).compensationHints())
                 .containsEntry(Long.toString(order), "CONDITIONAL");
         assertThat(service.compensate(order, 12L).status()).isEqualTo("COMPENSATED");
@@ -102,7 +103,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         long issue = fixture();
         var service = service(true);
         var order = service.approve(service.propose(issue, 11L).id(), 12L);
-        jdbc.update("UPDATE app.mr_scan SET sjh='07654321' WHERE id=?", order.scanId());
+        LegacyArchiveRows.update(jdbc, "UPDATE app.mr_scan SET sjh='07654321' WHERE id=?", order.scanId());
         assertThat(service.list(null, issue, null, 12L).compensationHints())
                 .containsEntry(Long.toString(order.id()), "SHELF");
         assertThatThrownBy(() -> service.apply(order.id(), 12L)).isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
@@ -145,7 +146,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
     void approvedOrderRejectsNewAmbiguityAndExpiry() {
         var service = service(true);
         var order = service.approve(service.propose(fixture(),11L).id(),12L);
-        jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
         assertThatThrownBy(() -> service.apply(order.id(),12L)).hasMessageContaining("不唯一");
         jdbc.update("UPDATE app.mrr_data_quality_repair_order SET approved_at=clock_timestamp()-interval '25 hours' WHERE id=?",order.id());
         assertThat(service.list(null,null,null,12).transitionBlocks())
@@ -162,7 +163,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         service.apply(old.id(),12L);
         service.verify(old.id(),13L);
         // Construct a synthetic recurrence using the existing trigger (ambiguity then resolution).
-        long duplicate = jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('7654321') RETURNING id",Long.class);
+        long duplicate = LegacyArchiveRows.queryForObject(jdbc, "INSERT INTO app.mr_archive(bah) VALUES ('7654321') RETURNING id",Long.class);
         jdbc.update("UPDATE app.mr_scan SET archive_id=NULL WHERE id=?",old.scanId());
         jdbc.update("DELETE FROM app.mr_archive WHERE id=?",duplicate);
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,old.scanId())).isNull();
@@ -216,7 +217,7 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(jdbc.queryForObject("SELECT box_no FROM app.mr_archive_box_record WHERE id=?",String.class,box)).isEqualTo("synthetic-box");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,scanOrder.scanId())).isNull();
         assertThatThrownBy(()->service.compensate(order.id(),12L)).hasMessageContaining("重新关联");
-        jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('654321')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah) VALUES ('654321')");
         assertThat(service.compensate(order.id(),12L).status()).isEqualTo("COMPENSATED");
         assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,box)).isNull();
     }
@@ -328,14 +329,14 @@ class DataQualityRepairOrderPostgresqlIT extends PostgresqlIntegrationTestSuppor
         long issue = fixture();
         var quality = new DataQualityServiceImpl(jdbc, new SimpleMeterRegistry());
         assertThat(quality.previewRepair(issue)).containsEntry("deterministic", true).containsEntry("canApply", false);
-        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10177771','7654321')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10177771','7654321')");
         assertThat(quality.previewRepair(issue)).containsEntry("deterministic", false).containsEntry("canApply", false);
     }
 
     @Test
     void previewReportsTruncationWithoutExpandingTheResponse() {
         long issue = fixture();
-        jdbc.update("INSERT INTO app.mr_archive(bah) SELECT '7654321' FROM generate_series(1,5)");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah) SELECT '7654321' FROM generate_series(1,5)");
         var quality = new DataQualityServiceImpl(jdbc, new SimpleMeterRegistry());
         var result = quality.previewRepair(issue);
         assertThat(result).containsEntry("candidateTruncated", true).containsEntry("deterministic", false);

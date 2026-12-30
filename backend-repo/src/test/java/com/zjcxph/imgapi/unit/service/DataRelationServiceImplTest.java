@@ -120,6 +120,21 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void missingPatientEstimateDoesNotTurnUnknownOwnershipIntoZeroRows() {
+        when(repository.archiveCoverage("mr_patient")).thenReturn(Map.of());
+        when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
+        when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
+        when(repository.countTable("mr_patient")).thenReturn(null);
+        var relations = (List<Map<String,Object>>) service.getOverview().get("relations");
+        assertThat(relations.stream().filter(row -> "mr_patient".equals(row.get("tableName"))))
+                .singleElement().satisfies(row -> assertThat(row)
+                        .containsEntry("totalCount", null).containsEntry("linkedCount", null)
+                        .containsEntry("missingCount", null).containsEntry("coverage", null)
+                        .containsEntry("source", "PATIENT_LINK_NOT_MEASURED")
+                        .containsEntry("status", "UNKNOWN").containsEntry("coverageIncluded", false));
+    }
+
+    @Test
     void sameBahPatientSamplesDoNotBecomeEncounterFieldComparisons() {
         when(repository.findArchive(42L)).thenReturn(Map.of("id",42L,"bah","10000001","sjh","456","patientName","Synthetic"));
         var samples=List.<Map<String,Object>>of(Map.of("id",1,"name","Synthetic other stay","bah","10000001","relationMode","LEGACY_BAH_EXACT"),

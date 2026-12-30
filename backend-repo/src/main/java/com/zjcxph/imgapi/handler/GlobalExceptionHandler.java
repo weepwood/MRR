@@ -108,6 +108,18 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<Void>> handleException(Exception e, HttpServletRequest request) {
+        // JDBC and MyBatis wrap the trigger failure. Never echo SQL, parameters or database details.
+        if (org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e) instanceof java.sql.SQLException sql) {
+            if ("23M01".equals(sql.getSQLState())) {
+                return handleBusinessException(new BusinessException(409,
+                        "病案编号或归属存在冲突，本次写入已取消，请核实原始登记", "ARCHIVE_WRITE_CONFLICT"));
+            }
+            if ("23M02".equals(sql.getSQLState())) {
+                return handleBusinessException(new BusinessException(409,
+                        "暂时无法复核病案归属，本次写入已取消，请刷新后重新校验", "ARCHIVE_WRITE_BUSY"));
+            }
+        }
+
         String errorId = ErrorReference.ensure(request);
         MDC.put("errorId", errorId);
         try {

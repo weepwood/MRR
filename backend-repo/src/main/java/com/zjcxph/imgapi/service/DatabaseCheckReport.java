@@ -23,6 +23,11 @@ public final class DatabaseCheckReport {
             Map.entry("trigger.trg_mr_scan_resolve_archive","扫描触发器"),
             Map.entry("trigger.trg_mr_statistics_sync_archive","统计触发器"),
             Map.entry("trigger.trg_archive_box_resolve_archive","装箱触发器"),
+            Map.entry("trigger.trg_mrr_archive_guard_insert","主档防重建"),
+            Map.entry("trigger.trg_mrr_archive_guard_update","主档编号保护"),
+            Map.entry("trigger.mr_scan.zz_mrr_archive_link","扫描归属保护"),
+            Map.entry("trigger.mr_statistics.zz_mrr_archive_link","统计归属保护"),
+            Map.entry("trigger.mr_archive_box_record.zz_mrr_archive_link","装箱归属保护"),
             Map.entry("patient_unique_archive_id","患者关联唯一约束"));
     private static final Map<String,String> RESULTS = Map.of(
             "OK","通过", "STOP","未通过", "REVIEW_HISTORY","历史行待验证",

@@ -35,8 +35,9 @@ SCOPES = {
         "-Dit.test=DatabaseCheckPostgresqlIT",
     ),
     "archive-governance": (
-        "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest",
-        "-Dit.test=DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
+        "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest,GlobalExceptionHandlerTest",
+        "-Dit.test=ArchiveGovernancePostgresqlIT,FlywayFreshDatabasePostgresqlIT,DatabaseCheckPostgresqlIT,"
+        "DataExchangeValidationPostgresqlIT,DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
         "DataQualityRepairOrderPostgresqlIT,QualityCaseReviewPostgresqlIT,DataRelationOverviewPostgresqlIT",
     ),
     "database-check-load": (

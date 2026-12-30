@@ -112,6 +112,24 @@ class DatabaseBrowseCatalogPostgresqlIT extends PostgresqlIntegrationTestSupport
                 .isTrue();
     }
 
+    @Test
+    void unflushedStatisticsAreUnknownButAnalyzedZeroAndPositiveAreRetained() {
+        var repository = new DatabaseBrowseRepository(jdbc.getDataSource());
+        // The test transaction sees its insert before the collector receives a commit.
+        jdbc.execute("create table app.mrr_browse_estimate_probe (id integer)");
+        jdbc.update("insert into app.mrr_browse_estimate_probe values (1)");
+        assertThat(jdbc.queryForObject("select id from app.mrr_browse_estimate_probe", Integer.class)).isOne();
+        assertThat(jdbc.queryForObject("select reltuples::bigint from pg_class where oid = 'app.mrr_browse_estimate_probe'::regclass",
+                Long.class)).isNegative();
+        assertThat(repository.estimateRows("app", "mrr_browse_estimate_probe")).isNull();
+        jdbc.execute("analyze app.mrr_browse_estimate_probe");
+        assertThat(repository.estimateRows("app", "mrr_browse_estimate_probe")).isOne();
+        jdbc.update("delete from app.mrr_browse_estimate_probe");
+        jdbc.execute("analyze app.mrr_browse_estimate_probe");
+        assertThat(repository.estimateRows("app", "mrr_browse_estimate_probe")).isZero();
+        assertThat(repository.estimateRows("app", "mrr_browse_estimate_absent")).isNull();
+    }
+
     private static String selectExpression(DbBrowseColumn column) {
         if (column.type() == ColumnType.DATETIME) {
             return "to_char(" + column.name() + ", 'YYYY-MM-DD\"T\"HH24:MI:SS') AS " + column.name();

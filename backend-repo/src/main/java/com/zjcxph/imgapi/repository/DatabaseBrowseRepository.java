@@ -37,7 +37,8 @@ public class DatabaseBrowseRepository {
      * 读取行数估算。绝不退化为 {@code count(*)}。
      *
      * <p>优先用 {@code pg_class.reltuples}（ANALYZE 的产物）。{@code reltuples = -1}
-     * 表示这张表从未被 ANALYZE 过，此时退回统计收集器的 {@code n_live_tup}。</p>
+     * 表示这张表从未被 ANALYZE 过。普通表仅使用统计收集器已经观察到的正数，
+     * 避免把尚未刷新的 {@code n_live_tup=0} 当成空表。</p>
      *
      * <p>不要用 {@code relpages = 0} 判断「空表」：{@code pg_class.relpages} 只在
      * VACUUM/ANALYZE 时更新，新建表插入数据后仍是 0。实测 {@code flyway_schema_history}
@@ -76,8 +77,8 @@ public class DatabaseBrowseRepository {
             }
             Number liveTuples = (Number) row.get("live_tuples");
             Number hasStats = (Number) row.get("has_stats");
-            if (hasStats != null && hasStats.intValue() == 1 && liveTuples != null) {
-                return Math.max(liveTuples.longValue(), 0L);
+            if (hasStats != null && hasStats.intValue() == 1 && liveTuples != null && liveTuples.longValue() > 0) {
+                return liveTuples.longValue();
             }
             return null;
         } catch (DataAccessException e) {

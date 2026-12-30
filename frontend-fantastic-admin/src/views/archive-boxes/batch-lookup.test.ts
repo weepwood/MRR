@@ -3,10 +3,16 @@ import { buildPickList, parseBoxLookup } from './batch-lookup'
 
 describe('按原始上架号批量查档', () => {
   it('识别 Excel 表头、空行和两列，保留前导零且只提交一次相同编号对', () => {
-    expect(parseBoxLookup('病案号\t上架号\r\n 0012\t000001 \r\n\r\n0012，000001\n123 ABC-123\n00001')).toEqual({
-      items: [{ sjh: '000001', bah: '0012' }, { sjh: 'ABC-123', bah: '123' }, { sjh: '00001' }],
+    expect(parseBoxLookup('病案号\t上架号\r\n 0012\t000001 \r\n\r\n0012，000001\n123 ABC-123')).toEqual({
+      items: [{ sjh: '000001', bah: '0012' }, { sjh: 'ABC-123', bah: '123' }],
       duplicates: 1,
     })
+  })
+  it('有表头时全批列数固定，无表头仍可按行使用两种精确查档方式', () => {
+    expect(() => parseBoxLookup('病案号\t上架号\n001\t002\n003')).toThrow('第 3 行')
+    expect(() => parseBoxLookup('bah,sjh\n003')).toThrow('第 2 行')
+    expect(() => parseBoxLookup('上架号\n001\t002')).toThrow('第 2 行')
+    expect(parseBoxLookup('001\t002\n00001').items).toEqual([{ bah: '001', sjh: '002' }, { sjh: '00001' }])
   })
   it.each(['123\t', '\t123', '12,34,56', 'a'.repeat(65)])('不把有缺列或无效编号的行当上架号 %s', (line) => {
     expect(() => parseBoxLookup(`上架号\n${line}`)).toThrow('第 2 行')

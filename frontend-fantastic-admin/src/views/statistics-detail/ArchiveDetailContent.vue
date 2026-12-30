@@ -31,7 +31,7 @@ import useAuth from '@/utils/composables/useAuth'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { formatObservedCount, isObservedCount } from '@/utils/display-format'
 import { downloadBlob } from '@/utils/file-download'
-import { formatMedicalRecordCode } from '@/utils/medical-record-code'
+import { formatMedicalRecordCode, resolveArchiveLookup } from '@/utils/medical-record-code'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { pageRowOffset, tableSequenceColumn } from '@/utils/table-sequence'
@@ -445,15 +445,16 @@ function startArchiveResizeObserver() {
 
 function openArchive(item: ArchiveItem) {
   if (!isCurrentPage()) { return }
-  if (!item?.bah) {
-    ElMessage.warning('当前档案袋缺少病案号，无法打开影像')
+  const { bah, sjh, validationMessage } = resolveArchiveLookup(item?.bah, item?.sjh)
+  if (validationMessage) {
+    ElMessage.warning(validationMessage)
     return
   }
   router.push({
     path: '/archive/embed',
     query: {
       from: 'statistics-detail',
-      bah: item.bah,
+      bah: bah || undefined,
       cid: item.cid || '',
       // 不带 type：影像档案袋的 type 参数是页面类型（btype，0～15），
       // 而这里的 item.type 是病案级类型（住院病案），传过去会被误当成
@@ -461,7 +462,7 @@ function openArchive(item: ArchiveItem) {
       date: item.date || '',
       pages: String(item.pages ?? ''),
       openerNo: item.openerNo || '',
-      sjh: item.sjh || '',
+      sjh: sjh || '',
     },
   })
 }

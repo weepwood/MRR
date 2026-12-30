@@ -291,3 +291,22 @@ test('窄屏按多组病案号查询，翻页和切换列表沿用批次，重�
   await expect(codes).toHaveValue('')
   expect(errors).toEqual([])
 })
+
+test('仅有上架号的统计登记沿用档案袋的上架号查询并保留原值', async ({ page }) => {
+  await page.route('**/api/v1/statistics/batch-query', route => route.fulfill({
+    json: { code: 200, data: { total: 1, list: [{ bah: null, sjh: '08003002', pages: 1, type: '住院病案' }] } },
+  }))
+  await page.goto('/statistics-detail')
+  await page.locator('.archive-folder-card').first().waitFor()
+  await page.getByRole('button', { name: /^批量查询/ }).click()
+  const input = page.getByRole('dialog', { name: '批量查询' }).getByRole('textbox', { name: '查档编号' })
+  await input.fill('08003002')
+  await input.press('Control+Enter')
+  const row = page.locator('.archive-folder-card').filter({ hasText: '08003002' })
+  const query = page.waitForRequest(r => new URL(r.url()).pathname.endsWith('/img/search'))
+  await row.getByRole('button', { name: '查看影像' }).click()
+  await expect(page).toHaveURL(/\/archive\/embed\?/)
+  const params = new URL((await query).url()).searchParams
+  expect(params.get('sjh')).toBe('08003002')
+  expect(params.has('bah')).toBe(false)
+})

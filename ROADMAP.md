@@ -7,6 +7,7 @@
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
+| P1 | [跨模块一致性与依赖修复](docs/engineering/mrr-local-consistency-20261230.md) | 院方确认跨日口径、长上架号与历史授权，复核实物取档和离线恢复。出现跨患者或错次住院时停用对应调阅。合并后复查依赖告警。 |
 | P1 | [上架号定位与同身份证历史调阅](docs/backend/archive-history-by-shelf.md) | 本地验证。现场核查住院关联覆盖率、占位证件、完整历史授权、只读工具栏和 HIS 容器退出联动。HIS 客户端历史权限默认关闭，未核实前不得放行。 |
 | P1 | [统计明细批量查询](docs/engineering/statistics-detail-batch.md) | 验收 Excel 原值和两列配对、同一病案号多条登记与筛选导出。错配、越权或导出范围不符时停用。 |
 | P1 | [批量查档与取档清单](docs/engineering/archive-box-batch-lookup.md) | 本地核对编号、待核对项及输出前复查。现场验收 Excel 粘贴、实物取档及打印机出纸，编号或位置不符时停止使用。 |

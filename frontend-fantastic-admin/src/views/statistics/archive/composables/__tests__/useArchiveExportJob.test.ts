@@ -297,7 +297,7 @@ describe('useArchiveExportJob', () => {
     }
   })
 
-  it.each(['poll', 'cancel'])('整档 %s 回执的页数改变时保留原计划且不下载', async (phase) => {
+  it.each(['poll', 'cancel'])('整档 %s 回执允许后台重新核定页数并保持病案范围', async (phase) => {
     const initial = { ...job('whole', 'PENDING', 'ZIP'), scope: 'WHOLE_ARCHIVE', plannedCount: 1000 }
     api.createArchiveExportJob.mockResolvedValueOnce({ data: initial })
     const scope = effectScope()
@@ -307,15 +307,14 @@ describe('useArchiveExportJob', () => {
       if (phase === 'poll') {
         api.getArchiveExportJob.mockResolvedValueOnce({ data: { ...initial, status: 'SUCCESS', plannedCount: 1, processedCount: 1, outputBytes: 900 } })
         await vi.advanceTimersByTimeAsync(500)
-        expect(task.pollIssue.value).toEqual({ id: 'whole', retryable: false })
+        expect(exportDownload.downloadExportJobToBrowser).toHaveBeenCalledOnce()
       }
       else {
         api.cancelArchiveExportJob.mockResolvedValueOnce({ data: { ...initial, status: 'CANCELLED', plannedCount: 1, cancelRequested: true } })
         await task.cancel()
-        expect(task.cancelling.value).toBe(false)
+        expect(task.job.value?.status).toBe('CANCELLED')
       }
-      expect(exportDownload.downloadExportJobToBrowser).not.toHaveBeenCalled()
-      expect(task.job.value).toMatchObject({ status: 'PENDING', plannedCount: 1000 })
+      expect(task.job.value?.plannedCount).toBe(1)
     }
     finally { scope.stop() }
   })

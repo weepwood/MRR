@@ -94,8 +94,9 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
   function matchesJob(next: ArchiveExportJob | undefined, expected: Pick<ArchiveExportJob, 'format' | 'scope'> & { plannedCount?: number }) {
     return next && next.format === expected.format && next.scope === expected.scope
       && Number.isSafeInteger(next.plannedCount) && next.plannedCount > 0
-      // 整档首次回执确定张数，之后的轮询和取消都必须与建单一致。
-      && (expected.plannedCount === undefined || next.plannedCount === expected.plannedCount)
+      // 整档建单可能只返回预估页数，后台准备完成后可按实际影像修正计划。
+      // 选中影像的页数来自固定 ID 集合，必须始终与建单一致。
+      && (expected.scope === 'WHOLE_ARCHIVE' || expected.plannedCount === undefined || next.plannedCount === expected.plannedCount)
       && (next.status === 'PENDING' || next.status === 'PROCESSING' || isTerminal(next.status))
   }
 

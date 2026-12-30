@@ -101,6 +101,7 @@ public interface ExternalArchiveAccessMapper {
               AND revoked_at IS NULL
               AND expires_at > NOW()
             """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE, timeout = 3)
     ExternalArchiveStoredGrant findSession(@Param("sessionHash") String sessionHash);
 
     @Update("""

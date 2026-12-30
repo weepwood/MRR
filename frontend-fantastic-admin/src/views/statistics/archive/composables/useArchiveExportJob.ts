@@ -155,7 +155,7 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
           downloading.value = true
           const completedJob = job.value
           try {
-            await downloadExportJobToBrowser(completedJob, () => isCurrent(id, token))
+            await downloadExportJobToBrowser(completedJob, () => isCurrent(id, token), ownsSession.revalidate)
             if (!isCurrent(id, token)) { return }
             ElMessage.success('病案导出文件已生成，已开始下载')
           }
@@ -347,7 +347,7 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
     autoDownloadGeneration = token
     downloading.value = true
     try {
-      const mode = await downloadExportJobWithResume(current, () => isCurrent(current.id, token))
+      const mode = await downloadExportJobWithResume(current, () => isCurrent(current.id, token), ownsSession.revalidate)
       if (!isCurrent(current.id, token)) { return }
       ElMessage.success(mode === 'resumable' ? '导出文件已写入磁盘' : '导出文件已开始下载')
     }

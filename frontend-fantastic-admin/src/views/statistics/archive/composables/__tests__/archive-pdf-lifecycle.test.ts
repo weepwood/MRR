@@ -5,7 +5,7 @@ import { effectScope, reactive, ref } from 'vue'
 import { setArchiveAccessMode } from '@/utils/archive-access-mode'
 import { useArchivePrint } from '../useArchivePrint'
 
-const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true })
+const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true, refreshOutputPermissions: vi.fn(async () => true) })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 const api = vi.hoisted(() => ({
   getSelectedImagesPdfExportPlan: vi.fn(),
@@ -292,6 +292,32 @@ describe('选页 PDF 异步生命周期', () => {
     plan.resolve({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
     await task
     expect(clientPdf.createPdfFromImageUrls).not.toHaveBeenCalled()
+  })
+
+  it.each(['CLIENT_PDF', 'BACKEND_STREAM'])('%s 生成后复核失败时绝不交付', async (executionMode) => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode } })
+    const ready = new Blob(['synthetic'])
+    clientPdf.createPdfFromImageUrls.mockResolvedValue(ready)
+    api.downloadSelectedImagesPdf.mockResolvedValue(ready)
+    user.refreshOutputPermissions.mockResolvedValueOnce(false)
+    const { pdf } = setup()
+    await pdf.exportSelectedPdf(images)
+    expect(user.refreshOutputPermissions).toHaveBeenCalledOnce()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(pdf.exportingPdf.value).toBe(false)
+  })
+
+  it('交付前复核期间改选影像，旧授权不能保存新清单', async () => {
+    api.getSelectedImagesPdfExportPlan.mockResolvedValue({ data: { ...selectedPlan, executionMode: 'CLIENT_PDF' } })
+    clientPdf.createPdfFromImageUrls.mockResolvedValue(new Blob(['synthetic']))
+    user.refreshOutputPermissions.mockImplementationOnce(async () => {
+      changeSelection()
+      return true
+    })
+    const { pdf } = setup()
+    await pdf.exportSelectedPdf(images)
+    expect(user.refreshOutputPermissions).toHaveBeenCalledOnce()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
   it('共享会话被替换后不交付服务端PDF', async () => {

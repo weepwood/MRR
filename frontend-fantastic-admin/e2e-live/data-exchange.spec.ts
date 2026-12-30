@@ -411,7 +411,7 @@ test('统计重放在预检、正式回执及审计回查中区分匹配和变�
 test('异步 ZIP 建单去重，新增影像后旧文件拒绝续传且拒绝审计可追踪', async ({ request }) => {
   const api = `${apiPrefix}/api/v1`
   const jobs = `${api}/archive-exports/jobs`
-  const headers = await access('e2e_zip')
+  let headers = await access('e2e_zip')
   const create = async () => {
     const response = await request.post(jobs, {
       headers,
@@ -445,6 +445,21 @@ test('异步 ZIP 建单去重，新增影像后旧文件拒绝续传且拒绝审
     expect(response.status()).toBe(200)
     return { Authorization: `Bearer ${(await response.json()).data.token}` }
   }
+  await test.step('退出后旧凭证不能继续下载，同账号重新登录也无法恢复旧凭证', async () => {
+    const previous = headers
+    expect((await request.post(`${api}/auth/logout`, { headers: previous })).status()).toBe(200)
+    exportSessions.delete('e2e_zip')
+    const rejected = await request.get(file, { headers: { ...previous, 'Range': 'bytes=3-', 'If-Range': etag } })
+    expect(rejected.status()).toBe(401)
+    expect(rejected.headers()['content-range']).toBeUndefined()
+    expect(rejected.headers()['content-disposition']).toBeUndefined()
+    headers = await access('e2e_zip')
+    expect((await request.head(file, { headers: previous })).status()).toBe(401)
+    const active = await request.head(file, { headers })
+    expect(active.status()).toBe(200)
+    expect(active.headers().etag).toBe(etag)
+    expect(await status()).toMatchObject({ status: 'SUCCESS', downloadCount: 1 })
+  })
   const added = await request.post(`${api}/data-exchange/scan/import?dryRun=false`, {
     headers: await access('e2e_editor'),
     multipart: {

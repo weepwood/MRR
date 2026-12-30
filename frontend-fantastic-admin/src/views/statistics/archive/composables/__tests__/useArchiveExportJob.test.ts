@@ -5,7 +5,7 @@ import { ArchiveFileRecoveryError } from '../../utils/resumable-export-download'
 import { useArchiveExportJob } from '../useArchiveExportJob'
 import { useArchiveSelectedZip } from '../useArchiveSelectedZip'
 
-const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true })
+const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true, refreshOutputPermissions: async () => true })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 const api = vi.hoisted(() => ({
   createArchiveExportJob: vi.fn(),
@@ -548,7 +548,7 @@ describe('useArchiveExportJob', () => {
     await composable.start({ format: 'PDF', ids: [1, 2] })
     await vi.advanceTimersByTimeAsync(500)
 
-    expect(exportDownload.downloadExportJobToBrowser).toHaveBeenCalledWith(completedJob, expect.any(Function))
+    expect(exportDownload.downloadExportJobToBrowser).toHaveBeenCalledWith(completedJob, expect.any(Function), expect.any(Function))
     const isCurrent = exportDownload.downloadExportJobToBrowser.mock.calls[0][1]
     expect(isCurrent()).toBe(true)
     scope.stop()

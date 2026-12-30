@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as exports from '../archive-export'
 import * as manifest from '../archive-manifest'
+import { createArchiveSearchHistory, getArchiveSearchHistory, updateArchiveSearchHistoryFavorite } from '../archive-search-history'
 import { getBrowseRows, getBrowseSchema, getBrowseTables } from '../database-browse'
 import * as image from '../image'
 import * as ocr from '../ocr'
@@ -226,4 +227,18 @@ describe('实际业务 API 请求契约（仅传输替身）', () => {
     expect(http.putRequest).toHaveBeenCalledExactlyOnceWith(path, { value: 'false', _expected: { 'synthetic/key': null } })
     expect(http.deleteRequest).toHaveBeenCalledExactlyOnceWith(path, { data: { _expected: { 'synthetic/key': 'false' } } })
   })
+})
+
+it('病案历史翻页、保存和收藏均绑定发起时的登录，不借用当前账号', () => {
+  const path = '/api/v1/archive-search-history'
+  const token = 'earlier-synthetic-session'
+  const config = { skipGlobalError: true, authSessionToken: token }
+  const page = { limit: 10, beforeId: 5, beforeSearchedAt: '2026-01-02T00:00:00' }
+  const record = { bah: 'SYNTHETIC', sjh: '001', success: true, imageCount: 1, queryCount: 1, favorite: false, searchedAt: page.beforeSearchedAt }
+  getArchiveSearchHistory(token, page)
+  createArchiveSearchHistory(record, token)
+  updateArchiveSearchHistoryFavorite(5, true, token)
+  expect(http.getRequest).toHaveBeenCalledExactlyOnceWith(path, { ...config, params: page })
+  expect(http.postRequest).toHaveBeenCalledExactlyOnceWith(path, record, config)
+  expect(http.putRequest).toHaveBeenCalledExactlyOnceWith(`${path}/5/favorite`, { favorite: true }, config)
 })

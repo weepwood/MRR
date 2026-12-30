@@ -39,10 +39,72 @@ import static org.mockito.Mockito.mock;
 @MybatisTest
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@org.springframework.test.context.TestPropertySource(properties = "mybatis.configuration.map-underscore-to-camel-case=true")
 class ArchiveHistoryTicketPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Autowired ArchiveHistoryMapper history;
     @Autowired ExternalArchiveAccessMapper tickets;
     @Autowired JdbcTemplate jdbc;
+
+    @Autowired com.zjcxph.imgapi.mapper.ScanMapper scans;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"replace", "add", "disable", "client"})
+    void explicitGrantNeverFollowsChangedImagesOrDisabledClient(String change) throws Exception {
+        var config = com.zjcxph.imgapi.integration.ExternalScopeFixture.enabled("synthetic-explicit");
+        var client = config.getClients().getFirst();
+        client.setSecret(UUID.randomUUID().toString());
+        client.setAllowedIps(List.of("127.0.0.1"));
+        var scanService = new com.zjcxph.imgapi.service.impl.ScanServiceImpl(scans,
+                mock(com.zjcxph.imgapi.service.ImageTypeService.class), mock(com.zjcxph.imgapi.security.MedicalAccess.class),
+                mock(org.springframework.cache.CacheManager.class));
+        var json = new ObjectMapper();
+        var service = new ExternalArchiveAccessService(config, scanService, tickets, json, new ArchiveHistoryService(history));
+        String insert = "insert into app.mr_scan(bah,sjh,uploadflag,filename) values('16138201','720911',1,?) returning id";
+        int first = jdbc.queryForObject(insert,Integer.class,"synthetic-a.jpg");
+        String path = "/api/v1/integration/archive/tickets";
+        String body = "{\"externalUserId\":\"synthetic-staff\",\"bah\":\"16138201\",\"sjh\":\"720911\"}";
+        var previous = RequestContextHolder.getRequestAttributes();
+        var http = new MockHttpServletRequest("POST",path);
+        http.setAttribute("requestId","synthetic-" + UUID.randomUUID());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
+        try {
+            var issued = new java.util.ArrayList<String>();
+            for (int i=0; i<2; i++) {
+                String timestamp = Long.toString(Instant.now().getEpochSecond());
+                String nonce = UUID.randomUUID().toString();
+                var digest = MessageDigest.getInstance("SHA-256").digest(body.getBytes(UTF_8));
+                var signed = String.join("\n","POST",path,timestamp,nonce,HexFormat.of().formatHex(digest));
+                var mac = Mac.getInstance("HmacSHA256");
+                mac.init(new SecretKeySpec(client.getSecret().getBytes(UTF_8),"HmacSHA256"));
+                String signature = HexFormat.of().formatHex(mac.doFinal(signed.getBytes(UTF_8)));
+                issued.add(service.createTicket(client.getClientId(),timestamp,nonce,signature,"POST",path,body,
+                        "127.0.0.1",json.readValue(body,ExternalArchiveTicketRequest.class)).token());
+            }
+            var active = service.consumeTicket(issued.getFirst(),"127.0.0.1");
+            var grant = service.requireSession(active.token());
+            assertThat(service.loadImages(grant,"16138201","720911")).singleElement()
+                    .satisfies(row -> assertThat(row.getId()).isEqualTo(first));
+            switch (change) {
+                case "replace" -> {
+                    jdbc.update("delete from app.mr_scan where id=?", first);
+                    assertThat(jdbc.queryForObject(insert,Integer.class,"synthetic-b.jpg")).isNotEqualTo(first);
+                }
+                case "add" -> jdbc.queryForObject(insert,Integer.class,"synthetic-b.jpg");
+                case "disable" -> jdbc.update("update app.mr_scan set uploadflag=0 where id=?", first);
+                case "client" -> client.setEnabled(false);
+                default -> throw new AssertionError(change);
+            }
+            assertThatThrownBy(() -> service.requireSession(active.token()))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+            assertThatThrownBy(() -> service.consumeTicket(issued.getLast(),"127.0.0.1"))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+            assertThat(jdbc.queryForObject("select count(*) from app.mr_external_archive_session where client_id=?",
+                    Integer.class,client.getClientId())).isOne();
+        } finally {
+            if (previous == null) RequestContextHolder.resetRequestAttributes();
+            else RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
 
     private void stay(String bah, String sjh, String document) {
         Long id = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES (?,?) RETURNING id",

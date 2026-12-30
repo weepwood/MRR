@@ -70,6 +70,8 @@ class ExternalArchiveAccessServiceTest {
         properties.setClients(List.of(client));
 
         objectMapper = new ObjectMapper();
+        when(scanService.archiveExportRevision(anyString(), anyString(), org.mockito.Mockito.eq(List.of()),
+                org.mockito.Mockito.anyInt())).thenReturn("a".repeat(64));
         service = new ExternalArchiveAccessService(
                 properties, scanService, accessMapper, objectMapper, history
         );
@@ -288,7 +290,7 @@ class ExternalArchiveAccessServiceTest {
         var storedJson=org.mockito.ArgumentCaptor.forClass(String.class);
         org.mockito.Mockito.verify(accessMapper).insertTicket(anyString(),anyString(),anyString(),anyBoolean(),
                 storedJson.capture(),any(LocalDateTime.class),anyString());
-        assertThat(objectMapper.readTree(storedJson.getValue()).path("version").asInt()).isEqualTo(2);
+        assertThat(objectMapper.readTree(storedJson.getValue()).path("version").asInt()).isEqualTo(4);
         ExternalArchiveStoredGrant storedTicket = storedGrant(ticket.grant().cases());
         storedTicket.setGrantJson(storedJson.getValue());
         when(accessMapper.consumeTicket(anyString())).thenReturn(storedTicket, null);
@@ -487,12 +489,92 @@ class ExternalArchiveAccessServiceTest {
                 .hasMessageContaining("白名单");
     }
 
-    private ExternalArchiveStoredGrant storedGrant(List<?> cases) throws Exception {
+    @Test
+    void oldExplicitCredentialsWithoutMembershipEvidenceAreNeverRestored() throws Exception {
+        var row = storedGrant(List.of());
+        row.setGrantJson("{\"version\":2,\"cases\":[{\"bah\":\"11110000\",\"sjh\":\"771122\"}]}");
+        when(accessMapper.consumeTicket(anyString())).thenReturn(row);
+        when(accessMapper.findSession(anyString())).thenReturn(row);
+        when(accessMapper.touchSession(anyString())).thenReturn(1);
+        assertThatThrownBy(() -> service.requireSession("previous"))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+        assertThatThrownBy(() -> service.consumeTicket("old-ticket","127.0.0.1"))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+        verify(accessMapper, org.mockito.Mockito.never()).touchSession(anyString());
+    }
+
+    @Test
+    void changedImageVersionOrDisabledClientInvalidatesBothTicketAndSession() throws Exception {
+        var request = new ExternalArchiveTicketRequest();
+        request.setExternalUserId("HIS-USER-10086");
+        request.setBah("11110000");
+        request.setSjh("771122");
+        when(scanService.getFreshImageListByCode(anyString(),anyString(),anyString(),anyString()))
+                .thenReturn(List.of(scan(1, "11110000", "771122")));
+        when(scanService.archiveExportRevision("11110000","771122",List.of(),1)).thenReturn("a".repeat(64));
+        issueHistory(request);
+        var json = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(accessMapper).insertTicket(anyString(),anyString(),anyString(),anyBoolean(),json.capture(),
+                any(LocalDateTime.class),anyString());
+        var row = storedGrant(List.of());
+        row.setGrantJson(json.getValue());
+        when(accessMapper.findSession(anyString())).thenReturn(row);
+        when(accessMapper.consumeTicket(anyString())).thenReturn(row);
+        when(accessMapper.touchSession(anyString())).thenReturn(1);
+        assertThat(service.requireSession("current").allows("11110000","771122")).isTrue();
+        properties.getClients().getFirst().setEnabled(false);
+        assertThatThrownBy(() -> service.requireSession("disabled")).isInstanceOf(BusinessException.class);
+        properties.getClients().getFirst().setEnabled(true);
+        when(scanService.archiveExportRevision("11110000","771122",List.of(),1)).thenReturn("b".repeat(64));
+        assertThatThrownBy(() -> service.requireSession("changed"))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+        assertThatThrownBy(() -> service.consumeTicket("unused","127.0.0.1"))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+        verify(accessMapper).touchSession(anyString());
+        verify(accessMapper,org.mockito.Mockito.never()).insertSession(anyString(),anyString(),anyString(),
+                anyBoolean(),anyString(),any(LocalDateTime.class),anyString());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"missing", "empty", "key", "duplicate", "zero",
+            "fraction", "overflow", "revision", "disabled", "client", "unavailable", "invalid"})
+    void incompleteOrAmbiguousEvidenceCannotAuthorizeARead(String scenario) throws Exception {
+        var item = new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("11110000", "771122", null, null, null);
+        var row = storedGrant(List.of(item));
+        var root = (com.fasterxml.jackson.databind.node.ObjectNode) objectMapper.readTree(row.getGrantJson());
+        var sources = root.withArray("sources");
+        var stamp = (com.fasterxml.jackson.databind.node.ObjectNode) sources.get(0);
+        switch (scenario) {
+            case "missing" -> root.remove("sources");
+            case "empty" -> sources.removeAll();
+            case "key" -> stamp.put("key", "other");
+            case "duplicate" -> {
+                sources.add(stamp.deepCopy());
+                root.withArray("cases").add(root.path("cases").get(0));
+            }
+            case "zero" -> stamp.put("count", 0);
+            case "fraction" -> stamp.put("count", 1.5);
+            case "overflow" -> stamp.put("count", Long.MAX_VALUE);
+            case "revision" -> stamp.putNull("revision");
+            case "disabled" -> properties.setEnabled(false);
+            case "client" -> row.setClientId("unknown");
+            case "unavailable", "invalid" -> when(scanService.archiveExportRevision("11110000", "771122", List.of(), 1))
+                    .thenReturn("invalid".equals(scenario) ? "short" : null);
+            default -> throw new AssertionError(scenario);
+        }
+        row.setGrantJson(objectMapper.writeValueAsString(root));
+        when(accessMapper.findSession(anyString())).thenReturn(row);
+        assertThatThrownBy(() -> service.requireSession("test"))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(401));
+        verify(accessMapper, org.mockito.Mockito.never()).touchSession(anyString());
+    }
+
+    private ExternalArchiveStoredGrant storedGrant(List<com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO> cases) throws Exception {
         ExternalArchiveStoredGrant stored = new ExternalArchiveStoredGrant();
         stored.setClientId(CLIENT_ID);
         stored.setExternalUserId("HIS-USER-10086");
         stored.setAllowDownload(false);
-        stored.setGrantJson(objectMapper.writeValueAsString(java.util.Map.of("version",2,"cases",cases)));
+        stored.setGrantJson(objectMapper.writeValueAsString(com.zjcxph.imgapi.integration.ExternalScopeFixture.scope(cases)));
         stored.setExpiresAt(LocalDateTime.now().plusMinutes(2));
         return stored;
     }

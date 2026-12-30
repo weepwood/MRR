@@ -523,6 +523,13 @@ function blockWhilePrinting(event: Event) {
     event.stopPropagation()
   }
 }
+// The parent must still own this exact preview after an asynchronous permission check.
+defineExpose({
+  ownsPlan(candidate: PrintPlan) {
+    return plan.value === candidate && loaded.value && !failed.value && verifyPreview()
+  },
+})
+
 function confirm() {
   if (plan.value && loaded.value && !failed.value && !props.printing && !comparingOriginal.value && !comparisonOpen.value && !filenameEditing.value && verifyPreview()) { emit('print', plan.value) }
 }

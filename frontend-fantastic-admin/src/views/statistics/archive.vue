@@ -867,6 +867,7 @@ const printSecurityMark = ref('')
 const printFilename = ref('')
 const studioExporting = ref(false)
 let studioPdfController: AbortController | undefined
+const printStudio = shallowRef<InstanceType<typeof PrintStudio> | null>(null)
 let printEpoch = -1
 let printLookup = -1
 
@@ -944,7 +945,7 @@ async function handlePrint(page?: GalleryImage) {
 watch(printOpen, (open) => { if (!open) { closePrint() } })
 
 async function confirmStudioPdf(plan: PrintPlan) {
-  const allowed = () => printOpen.value && canPrint() && auth('record:pdf:export')
+  const allowed = () => ownsPrintPlan(plan) && auth('record:pdf:export')
   if (!allowed() || studioExporting.value || printing.value || !supportsDirectPdf(plan)) { return }
   const ids = plan.images.map(image => image.id)
   if (ids.some(id => id === undefined) || new Set(ids).size !== ids.length || ids.some(id => !printSnapshot.value.some(image => image.id === id))) {
@@ -966,7 +967,7 @@ async function confirmStudioPdf(plan: PrintPlan) {
     }
     requireArchiveExportSize(authorization.estimatedBytes)
     const blob = requireArchiveExportBlob(await createPrintLayoutPdf(plan, current.signal))
-    if (!valid()) { return }
+    if (!valid() || !await userStore.refreshOutputPermissions() || !valid()) { return }
     downloadBlob(blob, `${plan.filename}.pdf`, 1000)
     ElMessage.success('已生成排版 PDF')
   }
@@ -981,12 +982,17 @@ async function confirmStudioPdf(plan: PrintPlan) {
   }
 }
 
-function confirmPrint(plan: PrintPlan) {
-  if (!printOpen.value || !canPrint() || studioExporting.value) { closePrint(); return }
-  void printSelected(plan.images, plan, () => printOpen.value && canPrint())
+function ownsPrintPlan(plan: PrintPlan) {
+  return printOpen.value && canPrint() && printStudio.value?.ownsPlan(plan) === true
 }
 
-watch([images, () => route.query.bah, () => route.query.sjh, () => route.query.id, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified, () => auth('record:read'), () => auth('record:pdf:export'), () => archiveSettings.archiveWatermarkEnabled, () => archiveSettings.archiveWatermarkOpacity], () => {
+function confirmPrint(plan: PrintPlan) {
+  if (!ownsPrintPlan(plan) || studioExporting.value || printing.value) { return }
+  void printSelected(plan.images, plan, () => ownsPrintPlan(plan), () => userStore.refreshOutputPermissions())
+}
+
+// 权限复核会刷新用户对象。只比较实际的清单引用和权限值，避免 shallowRef 强制触发误关预览。
+watch([() => images.value, () => route.query.bah, () => route.query.sjh, () => route.query.id, showSelectionStatus, () => userStore.sessionEpoch, () => userStore.isSessionVerified, () => auth('record:read'), () => auth('record:pdf:export'), () => archiveSettings.archiveWatermarkEnabled, () => archiveSettings.archiveWatermarkOpacity], () => {
   if (printOpen.value) { closePrint() }
 }, { flush: 'sync' })
 
@@ -1305,6 +1311,7 @@ onUnmounted(() => {
     />
     <PrintStudio
       v-if="printOpen && printInitial"
+      ref="printStudio"
       v-model="printOpen"
       v-model:preparation="printPreparation"
       :initial="printInitial"

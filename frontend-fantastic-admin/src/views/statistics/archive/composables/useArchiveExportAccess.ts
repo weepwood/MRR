@@ -19,5 +19,11 @@ export function useArchiveExportAccess(format: () => Format | undefined, dismiss
       if (!valid || epoch !== oldEpoch || token !== oldToken) { dismiss() }
     }, { flush: 'sync' })
   }
-  return (kind?: Format) => allowed(kind) && user.sharedSessionIsCurrent()
+  const ownsSession = (kind?: Format) => allowed(kind) && user.sharedSessionIsCurrent()
+  async function revalidate() {
+    if (!ownsSession() || !await user.refreshOutputPermissions() || !ownsSession()) {
+      throw new Error('无法确认当前导出权限，请重新核对后再试')
+    }
+  }
+  return Object.assign(ownsSession, { revalidate })
 }

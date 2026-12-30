@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.interceptors;
 
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.config.ImageDeliveryProperties;
 import com.zjcxph.imgapi.mapper.AuthUserMapper;
@@ -195,6 +196,72 @@ class LoginInterceptorImageAccessTest {
         org.mockito.Mockito.clearInvocations(authUserMapper);
         String pair = header.substring(0, header.indexOf(';'));
         return pair.substring(pair.indexOf('=') + 1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"revoked", "password", "disabled", "missing",
+            "permission", "reset", "unavailable", "renamed", "different", "unknown"})
+    void imageAuthorizationIsRecheckedOffThreadBeforeBytes(String reason) throws Exception {
+        var request = contentRequest(issueCookie());
+        var user = user("active",2);
+        when(authUserMapper.observeSession(eq(USER_ID),anyString())).thenReturn(user);
+        var response = new MockHttpServletResponse();
+        assertThat(loginInterceptor.preHandle(request,response,new Object())).isTrue();
+        var check = ArchiveDelivery.capture(request,"record:read");
+        loginInterceptor.afterConcurrentHandlingStarted(request,response,new Object());
+        check.run();
+        switch (reason) {
+            case "revoked" -> user.setTokenRevoked(true);
+            case "unknown" -> user.setTokenRevoked(null);
+            case "password" -> user.setPasswordVersion(3);
+            case "disabled" -> user.setStatus("disabled");
+            case "permission" -> user.setPermissionsCsv("");
+            case "reset" -> user.setMustChangePassword(true);
+            case "renamed" -> user.setUsername("synthetic.other");
+            case "different" -> user.setId(99L);
+            case "missing" -> when(authUserMapper.observeSession(eq(USER_ID),anyString())).thenReturn(null);
+            case "unavailable" -> when(authUserMapper.observeSession(eq(USER_ID),anyString()))
+                    .thenThrow(new DataAccessResourceFailureException("synthetic"));
+            default -> throw new AssertionError(reason);
+        }
+        var target = new java.io.ByteArrayOutputStream();
+        var stream = ArchiveDelivery.checked(target,check);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> stream.write(42)).isInstanceOf(java.io.IOException.class);
+        assertThat(target.size()).isZero();
+    }
+
+    @Test
+    void bearerDownloadCannotRelyOnReadAloneOrLoseItsBinding() throws Exception {
+        var request = new MockHttpServletRequest("GET", "/api/v1/archive/export");
+        var actor = user("active", 2);
+        actor.setPermissionsCsv("record:read,record:download");
+        when(authUserMapper.observeSession(eq(USER_ID), anyString())).thenReturn(actor);
+        var content = new MockHttpServletRequest("GET", "/api/v1/export/download");
+        content.addHeader("Authorization", "Bearer " + bearerToken);
+        assertThat(loginInterceptor.preHandle(content, new MockHttpServletResponse(), new Object())).isTrue();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ArchiveDelivery.capture(request, "record:download"))
+                .isInstanceOf(IllegalStateException.class);
+        var check = ArchiveDelivery.capture(content, "record:download");
+        check.run();
+        actor.setPermissionsCsv("record:read");
+        org.assertj.core.api.Assertions.assertThatThrownBy(check::run).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void oneLargeWriteCannotBypassRevocationOrAppendAZipTrailer() throws Exception {
+        var target = new java.io.ByteArrayOutputStream();
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        var stream = ArchiveDelivery.checked(target, () -> {
+            if (checks.incrementAndGet() == 2) throw new IllegalStateException("revoked");
+        });
+        stream.write(1);
+        stream.flush();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> stream.write(new byte[2*1024*1024]))
+                .isInstanceOf(java.io.IOException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> stream.write(2)).isInstanceOf(java.io.IOException.class);
+        stream.flush();
+        assertThat(target.size()).isEqualTo(1024*1024);
+        assertThat(checks).hasValue(2);
     }
 
     private static MockHttpServletRequest contentRequest(String cookie) {

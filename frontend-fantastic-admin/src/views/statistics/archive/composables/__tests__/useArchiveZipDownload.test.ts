@@ -124,7 +124,7 @@ describe('internal archive ZIP download', () => {
       cases: [{ bah: 'SYNTHETIC-ARCHIVE' }],
     })
     await value.handleDownload()
-    expect(externalDownload).toHaveBeenCalledExactlyOnceWith('SYNTHETIC-ARCHIVE', undefined)
+    expect(externalDownload).toHaveBeenCalledExactlyOnceWith('SYNTHETIC-ARCHIVE', undefined, { signal: expect.any(AbortSignal) })
     expect(start).not.toHaveBeenCalled()
     expect(plan).not.toHaveBeenCalled()
     expect(value.downloading.value).toBe(false)
@@ -222,4 +222,30 @@ it('整案 ZIP 创建未返回时切换就诊，新任务不受旧任务失败�
   finish()
   await second
   expect(value.downloading.value).toBe(false)
+})
+
+it('同一外调会话切换住院后，即使旧 ZIP 返回也不保存且请求已取消', async () => {
+  setArchiveAccessMode('external-ticket')
+  const a = { bah: '16138201', sjh: '720911' }
+  const b = { bah: a.bah, sjh: '720912' }
+  const value = archive({ clientId: 'client', externalUserId: 'user', allowDownload: true, expiresIn: 90, cases: [a, b] })
+  value.loadedImageQuery.value = a
+  value.images.value = [{ ...a, id: 1 }]
+  let finish!: (result: { data: Blob }) => void
+  externalDownload.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const create = vi.fn(() => 'blob:synthetic')
+  vi.stubGlobal('URL', class extends URL { static createObjectURL = create; static revokeObjectURL = vi.fn() })
+  try {
+    const pending = value.handleDownload()
+    const signal = externalDownload.mock.calls[0][2]?.signal
+    value.loadedImageQuery.value = b
+    value.images.value = [{ ...b, id: 2 }]
+    finish({ data: new Blob(['synthetic']) })
+    await pending
+    expect(create).not.toHaveBeenCalled()
+    expect(signal?.aborted).toBe(true)
+    expect(value.downloading.value).toBe(false)
+    expect(message.success).not.toHaveBeenCalled()
+  }
+  finally { vi.unstubAllGlobals() }
 })

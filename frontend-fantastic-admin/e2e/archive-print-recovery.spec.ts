@@ -294,3 +294,51 @@ test('打印确认前切换住院，失效的确认按钮不能把上次选页�
   await expect(page.locator('.print-paper-frame')).toHaveCount(0)
   expect(await outputs()).toEqual([])
 })
+
+for (const change of ['换档', '撤权']) {
+  test(`打印确认后等待服务器复核时${change}，迟到响应不能送印`, async ({ page }) => {
+    await prepareReader(page)
+    await page.goto(`/archive?bah=${firstBah}`)
+    await expect(page.locator('.archive-download-all')).toBeEnabled()
+    const outputs = await observeOutputFrame(page)
+    await page.locator('.thumb-check').first().click()
+    await page.getByRole('button', { name: '打印选中页面（1）' }).click()
+    const dialog = page.getByRole('dialog', { name: '打印预览' })
+    const confirm = dialog.getByRole('button', { name: '确认打印' })
+    await expect(confirm).toBeEnabled()
+    const started = holdRequest()
+    const server = holdRequest()
+    await page.route('**/api/v1/auth/me', async (route) => {
+      const response = await route.fetch()
+      const json = await response.json()
+      if (change === '撤权') {
+        json.data.roleCode = 'OPERATOR'
+        json.data.permissions = ['search:read']
+      }
+      started.release()
+      await server.ready
+      await route.fulfill({ response, json })
+    }, { times: 1 })
+    const finished = page.waitForResponse('**/api/v1/auth/me')
+    try {
+      await confirm.click()
+      await started.ready
+      expect(await outputs()).toEqual([])
+      if (change === '换档') {
+        await page.evaluate((bah) => {
+          history.pushState(history.state, '', `/archive?bah=${bah}`)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+        }, nextBah)
+        await expect(dialog).toHaveCount(0)
+        await expect(page.locator('.preview-image.is-loaded')).toHaveAttribute('src', new RegExp(`${nextBah}-0.svg$`))
+      }
+    }
+    finally { server.release() }
+    await (await finished).finished()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.print-paper-frame')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '打印选中页面（1）' })).toHaveCount(0)
+    await settleGeometry(page.locator('body'))
+    expect(await outputs()).toEqual([])
+  })
+}

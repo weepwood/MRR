@@ -232,6 +232,17 @@ public class ArchiveExportJobService {
         return file;
     }
 
+    public void recheckDownload(AuthSession session, ArchiveExportJob opened) {
+        var current = requireOwned(session, opened.getId());
+        if (!"SUCCESS".equals(current.getStatus()) || !java.util.Objects.equals(current.getSha256(), opened.getSha256())
+                || !java.util.Objects.equals(current.getSourceRevision(), opened.getSourceRevision())
+                || !java.util.Objects.equals(current.getFormat(), opened.getFormat())
+                || current.getExpiresAt() == null || !current.getExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new BusinessException(409, "导出文件已失效，请重新核实");
+        }
+        requireDelivery(current);
+    }
+
     private void requireDelivery(ArchiveExportJob job) {
         executionAccess.require(job);
         archiveExportService.requireCurrentSource(job);

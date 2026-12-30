@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.mapper;
 
+import com.zjcxph.imgapi.integration.ExternalScopeFixture;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.mapper.ExternalArchiveAccessMapper;
 import org.junit.jupiter.api.Test;
@@ -29,11 +30,11 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
                 .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         String client = "synthetic-logout-confirm";
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
-        String cases = json.writeValueAsString(java.util.Map.of("version", 2, "cases", java.util.List.of(
+        String cases = json.writeValueAsString(ExternalScopeFixture.scope(java.util.List.of(
                 new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456", "", null, null, null))));
         var access = new com.zjcxph.imgapi.service.ExternalArchiveAccessService(
-                new com.zjcxph.imgapi.config.IntegrationProperties(),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class), mapper, json,
+                ExternalScopeFixture.enabled(client),
+                ExternalScopeFixture.stableScans(), mapper, json,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var controller = new com.zjcxph.imgapi.controller.ExternalArchiveController(json, access,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class),
@@ -133,11 +134,11 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
         String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         String client="synthetic-audit-failure";
         var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        String cases=json.writeValueAsString(java.util.Map.of("version",2,"cases",java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456","1234",null,null,null))));
-        var scanService=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class);
+        String cases=json.writeValueAsString(ExternalScopeFixture.scope(java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("123456","1234",null,null,null))));
+        var scanService=ExternalScopeFixture.stableScans();
         var images=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ImageContentService.class);
         var exports=org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class);
-        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),scanService,mapper,json,
+        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(ExternalScopeFixture.enabled(client),scanService,mapper,json,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var controller=new com.zjcxph.imgapi.controller.ExternalArchiveController(json,access,exports,images);
         var req=new org.springframework.mock.web.MockHttpServletRequest("GET","/api/v1/external/archive/"+action);
@@ -166,7 +167,9 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
                         default -> throw new AssertionError(action);
                     }
                 }).isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(503));
-                org.mockito.Mockito.verifyNoInteractions(scanService,images,exports);
+                // Only the aggregate authorization check may precede audit admission, never a disclosure.
+                org.mockito.Mockito.verify(scanService).archiveExportRevision("123456","1234",java.util.List.of(),1);
+                org.mockito.Mockito.verifyNoMoreInteractions(scanService,images,exports);
                 if("exchange".equals(action)) {
                     assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM app.mr_external_archive_ticket WHERE ticket_hash=?",Boolean.class,hash)).isTrue();
                     assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isZero();
@@ -191,12 +194,12 @@ class ExternalArchiveAccessPostgresqlIT extends PostgresqlIntegrationTestSupport
         String client="synthetic-stream-"+outcome;
         String trace="synthetic-stream-"+java.util.UUID.randomUUID();
         var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var cases=json.writeValueAsString(java.util.Map.of("version",2,"cases",java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("8765433","",null,null,null))));
+        var cases=json.writeValueAsString(ExternalScopeFixture.scope(java.util.List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO("8765433","",null,null,null))));
         var settings=new com.zjcxph.imgapi.config.ImageProperties();settings.setBasePath(root.toString());
         var storage=new com.zjcxph.imgapi.storage.LocalImageStorage(settings);
         var images=new com.zjcxph.imgapi.service.impl.ImageContentServiceImpl(contentMapper,storage);
-        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),mapper,json,
+        var access=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(ExternalScopeFixture.enabled(client),
+                ExternalScopeFixture.stableScans(),mapper,json,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         var controller=new com.zjcxph.imgapi.controller.ExternalArchiveController(json,access,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveExportService.class),images);

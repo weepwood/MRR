@@ -267,7 +267,10 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
         anotherStay(CARD,BAH,"7400292");
         assertThat(history.history("7400292",100)).extracting(row -> row.archiveId()).containsExactly(OTHER,MASTER);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> history.history(SJH,1))
-                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class, error -> {
+                    assertThat(error.getCode()).isEqualTo(409);
+                    assertThat(error.getReasonCode()).isEqualTo("ARCHIVE_HISTORY_LIMIT");
+                });
         jdbc.update("UPDATE app.mr_patient SET sjh='7400299' WHERE archive_id=?",MASTER);
         assertThat(history.history(SJH,100)).isEmpty();
         assertThat(history.history("7400292",100)).extracting(row -> row.archiveId()).containsExactly(OTHER);

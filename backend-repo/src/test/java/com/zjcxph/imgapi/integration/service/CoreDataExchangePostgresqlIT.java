@@ -136,6 +136,122 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(count("select count(*) from app.mr_archive")).isEqualTo(2);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "true,  2026-01-03", "false, 2026-01-03",
+            "true,  2026/01/03", "false, 2026/01/03",
+            "true,  2026.01.03", "false, 2026.01.03",
+            "true,  2026-1-3",   "false, 2026-1-3",
+            "true,  2026-02-30", "false, 2026-02-30",
+            "true,  2024.2.29T23:59:59.125-05:00", "false, 2024.2.29T23:59:59.125-05:00"
+    })
+    void replaysExportedLegacyDatesWithoutWritingEitherTable(boolean hasShelf, String raw) throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,sjh,date,dischargedate,type,pages)
+                values (?,?,?,?,'未扫描',1)
+                """, hasShelf ? "17100004" : "760123", hasShelf ? "760123" : null, raw, raw);
+        var original = registrationSnapshot();
+        var writer = new StringWriter();
+        exportService.exportStatistics(null,null,null,null,null,null,writer);
+        assertThat(writer.toString()).contains(raw);
+        var file = csv("export.csv", writer.toString());
+        for (boolean preview : new boolean[]{true, false, false}) {
+            var result = statisticsDataExchangeService.importStatistics(file, preview);
+            assertThat(registrationSnapshot()).isEqualTo(original);
+            assertThat(result.insertedRows()).isZero();
+            if ("2026-02-30".equals(raw)) {
+                assertThat(result.canImport()).isFalse();
+                assertThat(result.errors()).extracting("field").containsExactly("date", "dischargedate");
+                continue;
+            }
+            assertThat(result.errors()).isEmpty();
+            assertThat(result.canImport()).isTrue();
+            assertThat(result.matchedRows()).isEqualTo(hasShelf ? 1 : 0);
+            assertThat(result.duplicateRows()).isEqualTo(hasShelf ? 0 : 1);
+            assertThat(result.changedRows()).isZero();
+            if (!preview) {
+                assertThat(statisticsAudit(result)).isEqualTo(hasShelf
+                        ? "正式导入 新增 0 匹配 1 变化 0 重复 0" : "正式导入 新增 0 匹配 0 变化 0 重复 1");
+            }
+        }
+    }
+
+    private java.util.List<?> registrationSnapshot() {
+        // xmin alone cannot distinguish updates made in the same test transaction.
+        return java.util.List.of(
+                jdbcTemplate.queryForList("select ctid::text, * from app.mr_statistics order by id"),
+                jdbcTemplate.queryForList("select ctid::text, * from app.mr_archive order by id"));
+    }
+
+    private String statisticsAudit(DataExchangeImportResult result) {
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var entry = new com.zjcxph.imgapi.entity.Log();
+        entry.setMethod("POST");
+        entry.setEndpointTemplate("/api/v1/data-exchange/statistics/import");
+        com.zjcxph.imgapi.audit.UserOperation.captureImport(request, result);
+        com.zjcxph.imgapi.audit.UserOperation.annotate(request, entry);
+        assertThat(entry.getAuditAction()).isEqualTo("STATISTICS_IMPORT");
+        return entry.getAuditDescription();
+    }
+
+    @Test
+    void mixedReplayOnlyChangesTheIntendedFieldsOnce() throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,sjh,date,dischargedate,type,pages) values
+                ('18701001','870101','2026.1.3','2026/01/02','未扫描',1),
+                ('18701002','870102','2026-1-3','2026.1.2','未扫描',2)
+                """);
+        var before = registrationSnapshot();
+        var writer = new StringWriter();
+        exportService.exportStatistics(null,null,null,null,null,null,writer);
+        var edited = writer.toString().replace(",2,870102", ",3,870102");
+        assertThat(edited).contains(",3,870102");
+        var conflict = csv("conflict.csv", edited.replace("18701001", "18701003"));
+        for (boolean preview : new boolean[]{true, false}) {
+            assertThat(statisticsDataExchangeService.importStatistics(conflict, preview).canImport()).isFalse();
+            assertThat(registrationSnapshot()).isEqualTo(before);
+        }
+        var update = csv("update.csv", edited);
+        var dry = statisticsDataExchangeService.importStatistics(update, true);
+        assertThat(dry.matchedRows()).isEqualTo(2);
+        assertThat(dry.changedRows()).isOne();
+        assertThat(registrationSnapshot()).isEqualTo(before);
+        var result = statisticsDataExchangeService.importStatistics(update, false);
+        assertThat(statisticsAudit(result)).isEqualTo("正式导入 新增 0 匹配 2 变化 1 重复 0");
+        assertThat(jdbcTemplate.queryForList("select date, dischargedate, pages from app.mr_statistics order by id"))
+                .extracting(row -> row.get("date"), row -> row.get("dischargedate"), row -> row.get("pages"))
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("2026.1.3","2026/01/02",1),
+                        org.assertj.core.groups.Tuple.tuple("2026-1-3","2026.1.2",3));
+        assertThat(count("select count(*) from mr_archive where sjh='870102' and page_count=3 and discharge_date is null")).isOne();
+        var after = registrationSnapshot();
+        assertThat(statisticsDataExchangeService.importStatistics(update, false).changedRows()).isZero();
+        assertThat(registrationSnapshot()).isEqualTo(after);
+    }
+
+    @Test
+    void realDateCorrectionPreservesTheOtherDayAndRejectsDamagedSource() throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,sjh,date,dischargedate,type,pages)
+                values ('871201','871201','2024.2.29','2024/2/28','未扫描',1)
+                """);
+        var file = csv("correction.csv", """
+                bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
+                871201,,,2024-03-01,未扫描,1,871201,,,,2024-02-28
+                """);
+        assertThat(statisticsDataExchangeService.importStatistics(file, false).changedRows()).isOne();
+        assertThat(count("select count(*) from mr_statistics where date='2024-03-01' and dischargedate='2024/2/28'")).isOne();
+        assertThat(count("select count(*) from mr_archive where archive_date=date '2024-03-01'")).isOne();
+        assertThat(statisticsDataExchangeService.importStatistics(file, false).changedRows()).isZero();
+        jdbcTemplate.update("update app.mr_statistics set dischargedate='2024-02-28 25:00'");
+        var before = registrationSnapshot();
+        for (boolean preview : new boolean[]{true, false}) {
+            var rejected = statisticsDataExchangeService.importStatistics(file, preview);
+            assertThat(rejected.canImport()).isFalse();
+            assertThat(rejected.errors()).extracting("field").containsExactly("date/dischargedate");
+            assertThat(registrationSnapshot()).isEqualTo(before);
+        }
+    }
+
     @Test
     @DisplayName("相同上架号导入新内容时更新原统计记录")
     void updatesStatisticsBySjh() throws Exception {

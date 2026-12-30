@@ -791,6 +791,48 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void statisticsCommitRechecksCompetingMasterChangeAfterPreview(
+            @Autowired PlatformTransactionManager transactions) throws Exception {
+        var upload = csv(STATISTICS_HEADERS
+                + "891,C01,U01,2024.2.29,synthetic,11,891,first,,,\n"
+                + "892,C01,U01,2024.2.29,synthetic,12,892,new,,,\n");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,cid,openerno,date,type,pages,sjh,patientname)
+                values ('891','C01','U01','2024.2.29','synthetic',10,'891','first')
+                """);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var preview = statistics.importStatistics(upload, true);
+            assertThat(preview.changedRows()).isOne();
+            assertThat(preview.insertedRows()).isOne();
+            var owner = transactions.getTransaction(null);
+            try {
+                jdbc.update("update app.mr_archive set patient_name='reviewed' where sjh='891'");
+                var waiting = pool.submit(() -> statistics.importStatistics(upload, false));
+                org.awaitility.Awaitility.await().pollInSameThread().atMost(5, TimeUnit.SECONDS)
+                        .until(() -> waiting.isDone() || jdbc.queryForObject("""
+                                select exists(select from pg_locks where not granted
+                                    and pg_backend_pid() = any(pg_blocking_pids(pid)))
+                                """, Boolean.class));
+                assertThat(waiting.isDone()).isFalse();
+                transactions.commit(owner);
+                var result = waiting.get(10, TimeUnit.SECONDS);
+                assertThat(result.canImport()).isFalse();
+                assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+                assertThat(count("mr_archive")).isOne();
+                assertThat(count("mr_statistics")).isOne();
+                assertThat(jdbc.queryForObject("select patient_name from mr_archive", String.class)).isEqualTo("reviewed");
+                assertThat(jdbc.queryForObject("select pages from mr_statistics", Integer.class)).isEqualTo(10);
+            } finally {
+                if (!owner.isCompleted()) transactions.rollback(owner);
+            }
+        } finally {
+            jdbc.update("delete from mr_statistics where sjh in ('891','892')");
+            jdbc.update("delete from mr_archive where sjh in ('891','892')");
+        }
+    }
+
+    @Test
     void mixedStatisticsReplayDoesNotTreatUnparseableDatesAsBlank() throws Exception {
         String noShelf = "941,C01,U01,,synthetic,12,,first,,,\n";
         String shelf = "942,C02,U02,,synthetic,13,942,second,,,\n";

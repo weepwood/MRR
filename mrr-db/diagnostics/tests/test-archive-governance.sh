@@ -54,6 +54,44 @@ grep -q 'fk.mr_scan,REVIEW_HISTORY' "$work/check.csv"
 grep -q 'patient_unique_archive_id,OK' "$work/check.csv"
 grep -q 'trigger.trg_mr_statistics_sync_archive,OK' "$work/check.csv"
 mv "$work/02-summary.csv" "$work/empty.csv"
+# Characterize legacy direct writes with the real triggers. This is evidence of risk, not approval.
+sql fixture <<'SQL'
+INSERT INTO app.mr_archive(bah,sjh) VALUES
+ ('16100001','710121'), ('16100002','710122'), ('16100004','710123');
+INSERT INTO app.mr_scan(bah,sjh,uploadflag,filename) VALUES ('16100001','00710121',1,'legacy.jpg');
+INSERT INTO app.mr_statistics(bah,sjh) VALUES ('16100003','710122');
+INSERT INTO app.mr_scan(bah,sjh,uploadflag,filename,archive_id)
+SELECT '16100004','710124',1,'review.jpg',id FROM app.mr_archive WHERE sjh='710123';
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM app.mr_archive WHERE app.numeric_code_key(sjh)='710121') <> 2
+       OR (SELECT resolution_state FROM app.resolve_archive_identity_v1('16100001','710121'))
+            IS DISTINCT FROM 'AMBIGUOUS'
+       OR (SELECT bah FROM app.mr_archive WHERE sjh='710122') IS DISTINCT FROM '16100003' THEN
+        RAISE EXCEPTION 'W01/W02 legacy behavior changed. Reassess the baseline and controls.';
+    END IF;
+END $$;
+SQL
+for name in 02-summary 03-review-page 05-priority; do
+  sql audit_fixture --csv -f "$dir/$name.sql" > "$work/legacy-$name.csv"
+done
+python3 - "$work" <<'PY'
+import csv, pathlib, sys
+def report(name):
+    with (pathlib.Path(sys.argv[1]) / f'legacy-{name}.csv').open(encoding='utf-8') as file:
+        return list(csv.DictReader(file))
+summary = report('02-summary')
+assert any(r['source']=='统计' and r['link_state']=='LINKED_MATCH' and r['row_count']=='1' for r in summary)
+assert any(r['source']=='扫描' and r['link_state']=='LINKED_CODE_CONFLICT'
+           and r['finding']=='NO_MATCH' and r['row_count']=='1' for r in summary)
+group, = [r for r in report('05-priority') if r['source']=='扫描' and r['link_state']=='LINKED_CODE_CONFLICT']
+row, = [r for r in report('03-review-page') if r['kind']=='SCAN' and r['source_id']==group['example_source_id']]
+assert group['affected_rows']=='1' and group['finding']==row['reason']=='NO_MATCH'
+assert group['current_archive_id']==row['current_archive_id'] and row['current_archive_id']
+assert row['link_state']=='LINKED_UNVERIFIED'
+print('OBSERVED W01/W02 and 02/05 conflict vs 03 unverified. No clearance for legacy writes.')
+PY
+sql fixture -c 'TRUNCATE app.mr_scan, app.mr_statistics, app.mr_archive RESTART IDENTITY CASCADE'
 # Only this private synthetic cluster has impossible historical states injected.
 sql fixture <<'SQL'
 BEGIN;

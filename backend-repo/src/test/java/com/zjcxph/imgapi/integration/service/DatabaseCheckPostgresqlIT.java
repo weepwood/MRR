@@ -53,6 +53,49 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
+    // T03: use an independent source oracle. A self-consistent report can still be wrong.
+    @Test
+    @Transactional
+    void comparesClassificationFaultsWithTheActualSourceByActivity() throws Exception {
+        jdbc.execute("truncate app.mr_scan cascade");
+        jdbc.update("""
+                insert into app.mr_scan(bah,sjh,uploadflag,filename) values
+                ('19103001','907001',1,'one.jpg'), ('19103001','907001',0,'two.jpg')
+                """);
+        var source = jdbc.queryForObject("""
+                select count(*), count(*) filter(where uploadflag<>0), count(*) filter(where uploadflag=0)
+                from app.mr_scan
+                """, (rs, n) -> new ScanCounts(rs.getLong(1), rs.getLong(2), rs.getLong(3)));
+        assertThat(source).isEqualTo(new ScanCounts(2,1,1));
+        var sql = new org.springframework.core.io.ClassPathResource("governance/summary.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        assertThat(scanCounts(sql)).isEqualTo(source);
+        var faults = java.util.Map.of(
+                "select * from observed where activity<>'失效'", new ScanCounts(1,1,0),
+                "select * from observed union all select * from observed where activity='有效'", new ScanCounts(3,2,1),
+                "select * from observed where activity<>'失效' union all select * from observed where activity='有效'",
+                new ScanCounts(2,2,0));
+        for (var fault : faults.entrySet()) {
+            String mutated = sql.replace("FROM observed GROUP BY", "FROM (" + fault.getKey() + ") faulty GROUP BY");
+            assertThat(mutated).isNotEqualTo(sql);
+            var result = scanCounts(mutated);
+            assertThat(result).isEqualTo(fault.getValue()).isNotEqualTo(source);
+        }
+    }
+
+    private record ScanCounts(long total, long active, long inactive) {}
+
+    private ScanCounts scanCounts(String sql) {
+        var rows = jdbc.query(sql, (rs, n) -> new DatabaseCheckReport.Observation(
+                rs.getString("source"), rs.getString("scope"), rs.getString("link_state"),
+                rs.getString("finding"), rs.getLong("row_count")));
+        var report = DatabaseCheckReport.validate(rows);
+        java.util.function.ToLongFunction<String> count = scope -> report.stream()
+                .filter(f -> f.source().equals("扫描") && f.scope().equals(scope))
+                .mapToLong(DatabaseCheckReport.Finding::count).sum();
+        return new ScanCounts(count.applyAsLong("全部"), count.applyAsLong("有效"), count.applyAsLong("失效"));
+    }
+
     @Test void competingGovernanceLockRejectsTask() throws Exception {
         var checks = service();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {

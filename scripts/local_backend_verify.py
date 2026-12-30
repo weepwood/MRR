@@ -46,6 +46,11 @@ SCOPES = {
         "-Dtest=FlywayMigrationChecksumTest,FlywayConfigurationDefaultsTest",
         "-Dit.test=FlywayNativeBackupRehearsal",
     ),
+    "registration-dates": (
+        "-Dtest=StatisticsDataExchangeServiceTest,DatabaseCheckServiceTest,PatientServiceTest",
+        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
+        "PatientAnalyticsServicePostgresqlIT,DatabaseCheckPostgresqlIT,MedicalImportAuthorizationPostgresqlIT",
+    ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
         "-Dit.test=CoreDataExchangePostgresqlIT,CsvExportConnectionPostgresqlIT,DataExchangeValidationPostgresqlIT,"

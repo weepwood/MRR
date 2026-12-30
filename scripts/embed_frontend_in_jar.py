@@ -9,9 +9,11 @@ import shutil
 import sys
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 STATIC_PREFIX = PurePosixPath("BOOT-INF/classes/static")
+# Already compressed by the frontend build. Preserve these bytes through both JARs.
+PRECOMPRESSED = frozenset({".woff2", ".br", ".gz"})
 
 
 def _site_files(dist: Path) -> list[Path]:
@@ -67,11 +69,12 @@ def embed_site(jar: Path, dist: Path, mount: str = "") -> int:
 
                 for site_file in files:
                     relative = PurePosixPath(site_file.relative_to(dist).as_posix())
+                    store = site_file.suffix.lower() in PRECOMPRESSED
                     target.write(
                         site_file,
                         str(mount_prefix / relative),
-                        compress_type=ZIP_DEFLATED,
-                        compresslevel=9,
+                        compress_type=ZIP_STORED if store else ZIP_DEFLATED,
+                        compresslevel=None if store else 6,
                     )
 
         os.replace(temporary, jar)

@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from scripts.embed_frontend_in_jar import (
     embed_frontend,
@@ -50,6 +50,28 @@ class EmbedFrontendInJarTest(unittest.TestCase):
                     archive.getinfo("BOOT-INF/lib/dependency.jar").compress_type,
                     ZIP_STORED,
                 )
+
+    def test_precompressed_resources_preserve_bytes_and_text_still_uses_deflate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            jar = root / "app.jar"
+            dist = root / "dist"
+            assets = dist / "assets"
+            assets.mkdir(parents=True)
+            (dist / "index.html").write_text("<html><body>MRR</body></html>", encoding="utf-8")
+            with ZipFile(jar, "w") as archive:
+                archive.writestr("BOOT-INF/classes/application.properties", "server.port=18045")
+            formats = {"app.js.gz": ZIP_STORED, "app.css.br": ZIP_STORED, "font.WOFF2": ZIP_STORED,
+                       "app.js": ZIP_DEFLATED, "font.woff2.css": ZIP_DEFLATED}
+            for name in formats:
+                (assets / name).write_bytes(b"fixture-" + name.encode())
+            embed_frontend(jar, dist)
+            with ZipFile(jar) as archive:
+                self.assertIsNone(archive.testzip())
+                for name, compression in formats.items():
+                    member = "BOOT-INF/classes/static/assets/" + name
+                    self.assertEqual(archive.read(member), (assets / name).read_bytes())
+                    self.assertEqual(archive.getinfo(member).compress_type, compression)
 
     def test_replaces_existing_static_resources_without_duplicate_entries(self):
         with tempfile.TemporaryDirectory() as directory:

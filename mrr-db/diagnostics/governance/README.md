@@ -49,10 +49,11 @@ psql -X -q -v ON_ERROR_STOP=1 --csv -d "service=mrr_review_copy" -f 02-summary.s
 ## 明细只留在院内
 
 - 02 报出引用失效、错挂、编号冲突或主档待复核时，先看 05-priority.sql。该文件每次重新核对全库已挂记录和主档，只能在固定副本低峰执行。按来源、状态、问题、当前主档和候选主档归组，默认显示前 100 组。按最后的 group_no 修改 after_group，直到 total_groups。出现 STOP 或任何报错都先停止。各状态的 affected_rows 合计应与 02 同类行数相等。
-- example_source_id 是一组中的一个定位示例，放到 03 中查该条。共同分组不能证明同一患者或同一次住院，不得按组回填。05 不列未关联、已有引用待补证、证件冲突分组或其他交叉检查，空清单也要看 02。
-- 03-review-page.sql 每类默认读取 100 行，含正常记录。每页把各类型最后一行的 source_id 原样填入对应 after 字段再运行，保持同一固定副本。某类无后续行时保留上次游标。禁止让电子表格将长 ID 转为浮点数。要从某条来源记录开始，可将对应 after 设为该行 ID 减一，核对实际返回 ID。
+- example_source_id 是一组中的一个定位示例。在 03 的 params 中，将 focus_source 和 focus_id 的两个 NULL 分别替换为 05 的中文来源和完整整数 ID，例如 `'扫描'::text AS focus_source, 5::bigint AS focus_id`。两项一起填，按来源和 ID 精确匹配。无返回、返回多行、引用或汇总风险与 05 不符时停止，检查固定副本和脚本版本。不得用下一条记录替代。共同分组不能证明同一患者或同一次住院，不得按组回填。05 不列未关联、已有引用待补证、证件冲突分组或其他交叉检查，空清单也要看 02。
+- 03-review-page.sql 的两个定位参数都留空时，每类按 ID 顺序读 100 行，含正常记录。翻页时把各类最后一个 source_id 原样填入对应 after 字段的默认值位置，保留 `::bigint`。某类无后续行时保留上次游标。禁止让电子表格将长 ID 转为浮点数。
+- 03 的 summary_source、summary_scope、summary_link_state、summary_finding、summary_rule_version 按同一副本上的 02、05 规则复算。原 link_state、reason、review、rule_version 是当前分来源核查结果。住院来源复核规则为 2，编号汇总规则为 1。priority 和 next_step 按风险较高的一侧提示。STOP 停止本批，HOLD 先控制争议范围，MASTER_REVIEW 先核主档，REVIEW 待补证，VERIFY 仍需核实归属。即使 03 显示 LINKED_UNVERIFIED，也不能解除原 LINKED_CODE_CONFLICT。该脚本不保存跨副本的历史结论，先前争议须人工复核。
 - current_archive_id 为已保存的引用，候选列为该类型现有核对函数给出的建议。患者函数还检查其他登记、上架号占用和证据上限，比 02 的编号候选严格。03 为分来源核对，状态未必与 02 一一相同，不能把本页作为回写清单。
-- 04-conflict-groups.sql 每页 50 组。按最后一个 group_no 修改 after_group。在同一副本按组复核全部来源 ID，包括同组缺证件的记录。组号是当前副本的临时序号，不能跨版本作为患者标识。三份明细都有内部 ID，请仅限授权人员使用。
+- 04-conflict-groups.sql 每页 50 组。按最后一个 group_no 修改 after_group。核对 total_groups 与 02 中 PATIENT_SHELF_ID_CONFLICT 一致，逐组核对返回行数等于 group_rows。两个数量按行重复展示，不可累加。组内包括缺证件和以短病案号声明同架的记录。组号是当前副本的临时序号，不能跨版本作为患者标识。三份明细都有内部 ID，请仅限授权人员使用。
 
 ## 在 MRR 中管理
 

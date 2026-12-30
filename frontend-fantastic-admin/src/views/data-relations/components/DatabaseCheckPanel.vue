@@ -27,6 +27,7 @@ function priority(row: DatabaseCheck['findings'][number]) {
     || ['同一上架号不同证件', '同一主档多条登记'].includes(row.detail))
 }
 const findings = computed(() => [...(report.value?.findings || [])].sort((a, b) => Number(priority(b)) - Number(priority(a))))
+const hasPriority = computed(() => findings.value.some(priority))
 const labels = { IDLE: '未检查', PREFLIGHT: '正在预检', RUNNING: '正在核对五张表', CANCELLING: '正在取消', CANCELLED: '已取消', FAILED: '检查未完成', SUCCESS: '检查完成' }
 const tone = computed(() => {
   if (error.value || status.value === 'FAILED') { return 'danger' }
@@ -200,6 +201,9 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <template v-if="complete">
+        <p v-if="hasPriority" class="db-check__note">
+          优先核查标红项。请按院内流程暂停争议记录的调阅和导出。由授权人员在同一副本用 05 定位、03 对照来源，同架证件冲突查 04 全组登记。来源显示待核时仍保留原冲突。
+        </p>
         <div class="db-check__table" tabindex="0" role="region" aria-label="数据库检查分项结果">
           <table>
             <thead>

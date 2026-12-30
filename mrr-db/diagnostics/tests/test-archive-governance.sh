@@ -89,7 +89,10 @@ row, = [r for r in report('03-review-page') if r['kind']=='SCAN' and r['source_i
 assert group['affected_rows']=='1' and group['finding']==row['reason']=='NO_MATCH'
 assert group['current_archive_id']==row['current_archive_id'] and row['current_archive_id']
 assert row['link_state']=='LINKED_UNVERIFIED'
-print('OBSERVED W01/W02 and 02/05 conflict vs 03 unverified. No clearance for legacy writes.')
+assert row['summary_link_state']==group['link_state']=='LINKED_CODE_CONFLICT'
+assert row['summary_finding']==group['finding'] and row['summary_scope']==group['scope']
+assert row['priority']=='HOLD' and '暂停' in row['next_step']
+print('PASS original conflict retained alongside source review. W01/W02 still require site controls.')
 PY
 sql fixture -c 'TRUNCATE app.mr_scan, app.mr_statistics, app.mr_archive RESTART IDENTITY CASCADE'
 # Only this private synthetic cluster has impossible historical states injected.
@@ -150,6 +153,63 @@ COMMIT;
 SQL
 sql audit_fixture --csv -f "$dir/05-priority.sql" > "$work/combined.csv"
 sed 's/0::bigint AS after_group, 100 AS page_size/1::bigint AS after_group, 1 AS page_size/' "$dir/05-priority.sql" | sql audit_fixture --csv > "$work/next.csv"
+# A second group with both explicit/implicit claims and a missing document. Exercise status partitions.
+sql fixture <<'SQL'
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO app.mr_patient (id,bah,sjh,idcard) VALUES
+ (7,'00853311','853311','private-C'), (8,'853311',NULL,'private-D'), (9,'13001234','0853311',' ');
+INSERT INTO app.mr_scan (id,bah,sjh,archive_id,uploadflag,filename) VALUES
+ (9,'11000211','722212',1,NULL,'private.jpg'),(10,'11000211','722212',1,0,'private.jpg');
+UPDATE app.mr_archive_box_record SET status='MISSING' WHERE archive_id IS NOT NULL;
+COMMIT;
+SQL
+for file in 02-summary 03-review-page 04-conflict-groups 05-priority; do
+  sql audit_fixture --csv -f "$dir/$file.sql" > "$work/extended-$file.csv"
+done
+sed 's/0::bigint AS after_group, 50 AS page_size/1::bigint AS after_group, 1 AS page_size/' "$dir/04-conflict-groups.sql" |
+  sql audit_fixture --csv > "$work/conflicts-next.csv"
+# Exact 05 -> 03 navigation must respect both source type and ID. ID 8 is absent between 7 and 9.
+for id in 5 8; do
+  sed "s/NULL::text AS focus_source, NULL::bigint AS focus_id/'扫描'::text AS focus_source, $id::bigint AS focus_id/" \
+      "$dir/03-review-page.sql" | sql audit_fixture --csv > "$work/focus-$id.csv"
+done
+python3 - "$work" <<'PY'
+import csv,sys
+from collections import Counter
+from pathlib import Path
+def rows(name):
+    text=(Path(sys.argv[1])/(name+'.csv')).read_text()
+    assert not any(s in text for s in ['private','722211','11000211','853311'])
+    return list(csv.DictReader(text.splitlines()))
+summary=rows('extended-02-summary')
+details=rows('extended-03-review-page')
+groups=rows('extended-04-conflict-groups')
+queue=rows('extended-05-priority')
+assert len(details)==31 and len({(r['kind'],r['source_id']) for r in details})==31
+def key(r, prefix=''):
+    return tuple(r[prefix+name] for name in ('source','scope','link_state','finding'))
+expected={key(r):int(r['row_count']) for r in summary if r['link_state'] not in ('TOTAL','CROSS_CHECK')}
+assert Counter(key(r,'summary_') for r in details)==expected
+high={'MASTER_REVIEW','ORPHAN','LINKED_WRONG_TARGET','LINKED_CODE_CONFLICT'}
+actual=Counter()
+for q in queue:
+    actual[key(q)]+=int(q['affected_rows'])
+    row,=[r for r in details if r['source_id']==q['example_source_id'] and r['summary_source']==q['source']]
+    assert key(row,'summary_')==key(q) and row['current_archive_id']==q['current_archive_id']
+    assert row['priority']==('MASTER_REVIEW' if q['link_state']=='MASTER_REVIEW' else 'HOLD')
+assert actual=={k:v for k,v in expected.items() if k[2] in high}
+assert {'有效','失效','状态未知','其他状态'} <= {q['scope'] for q in queue}
+focus,=rows('focus-5')
+assert focus['kind']=='SCAN' and focus['source_id']=='5' and focus['priority']=='HOLD'
+assert not rows('focus-8')
+assert [r['patient_source_id'] for r in groups]==['1','3','4','7','8','9']
+assert [r['patient_source_id'] for r in groups if r['document_state']=='MISSING']==['4','9']
+assert all(r['total_groups']=='2' and r['group_rows']=='3' for r in groups)
+assert rows('conflicts-next')==groups[3:]
+assert [r['row_count'] for r in summary if r['finding']=='PATIENT_SHELF_ID_CONFLICT']==['2']
+print(f'PASS {len(details)} source rows, {len(queue)} priority groups, exact or absent example and 2 full document groups')
+PY
 # Snapshot of this private cluster. Compare by immutable archive ID, never by source codes.
 env -i PATH="$PATH" HOME="$work" createdb -w -h "$work" -p 55418 -U fixture -T postgres before_copy
 cat >> "$work/service.conf" <<CONFIG

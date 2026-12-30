@@ -142,6 +142,37 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(service().start().status()).isEqualTo("SUCCESS");
     }
 
+    @Test void smallDocumentChecksAlsoSuppressTheRelatedPatientTotal() throws Exception {
+        // Use a fixture-only source to keep the 0/1/4/5 thresholds independent of other test classes.
+        String sql = summary().replace("app.mr_patient", "fixture_patients")
+                .replace("WITH sources", """
+                        WITH fixture_patients AS (
+                            SELECT * FROM app.mr_patient WHERE name='t07-card-fixture'
+                        ), sources""");
+        jdbc.update("""
+                insert into app.mr_patient(bah,name,idcard)
+                select (19507000+i)::text,'t07-card-fixture',(102030405060708000+i)::text
+                from generate_series(1,10) i
+                """);
+        try {
+            for (int n : new int[]{0,1,4,5}) {
+                jdbc.update("update app.mr_patient set idcard=null where name='t07-card-fixture' and bah::int<=?",
+                        19507000+n);
+                var checks = withSummary(sql,90,Runnable::run);
+                var run = checks.start();
+                assertThat(run.status()).as(run.message()).isEqualTo("SUCCESS");
+                assertThat(run.findings()).anyMatch(f -> f.detail().equals("缺少证件") && f.count()==n);
+                boolean small = n>0 && n<5;
+                String csv = new String(checks.export(run.id()),StandardCharsets.UTF_8);
+                assertThat(csv).contains("证件,住院行,交叉检查,缺少证件," + (small ? "不足5" : n) + "\r\n")
+                        .contains("住院,全部,总行数,合计," + (small ? "已隐藏" : "10") + "\r\n")
+                        .doesNotContain(run.id(),"t07-card-fixture","1950700","1020304","source_id","archive_id");
+            }
+        } finally {
+            jdbc.update("delete from app.mr_patient where name='t07-card-fixture'");
+        }
+    }
+
     @Test void competingGovernanceLockRejectsTask() throws Exception {
         var checks = service();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {

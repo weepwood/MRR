@@ -51,6 +51,24 @@ class DatabaseCheckServiceTest {
         assertThatThrownBy(() -> checks.cancel(first.id())).isInstanceOf(BusinessException.class);
     }
 
+    @Test void suppressesOnlyTheAffectedTotalsAtTheSmallSampleBoundary() {
+        for (var reason : List.of("DOCUMENT_MISSING","DOCUMENT_FORMAT","PATIENT_SHELF_ID_CONFLICT")) {
+            for (int n : new int[]{0,1,4,5}) {
+                var rows = data();
+                rows.removeIf(row -> "住院".equals(row.source()) && !"CROSS_CHECK".equals(row.state())
+                        && !"TOTAL".equals(row.state()));
+                rows.add(new Observation("住院","全部","UNLINKED","NO_MATCH",12));
+                rows.replaceAll(row -> "证件".equals(row.source())
+                        ? new Observation(row.source(),row.scope(),row.state(),row.reason(),row.reason().equals(reason) ? n : 0)
+                        : row);
+                String csv = new String(DatabaseCheckReport.csv(List.of(),DatabaseCheckReport.validate(rows)),
+                        StandardCharsets.UTF_8);
+                assertThat(csv).contains("住院,全部,总行数,合计," + (n==1 || n==4 ? "已隐藏" : "12") + "\r\n")
+                        .contains("统计,全部,总行数,合计,0\r\n");
+            }
+        }
+    }
+
     @Test void cannotPublishPartialDuplicateUnknownOrMismatch() {
         var rows = data();
         rows.removeLast();

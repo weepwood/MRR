@@ -113,7 +113,10 @@ public final class DatabaseCheckReport {
     static byte[] csv(List<Guard> guards, List<Finding> findings) {
         var hideTotals = new HashSet<String>();
         for (var row : findings) {
-            if (row.count() > 0 && row.count() < 5) hideTotals.add(row.source());
+            // Document checks are patient-derived. There is no separate document TOTAL row.
+            if (row.count() > 0 && row.count() < 5) {
+                hideTotals.add("证件".equals(row.source()) ? "住院" : row.source());
+            }
         }
         var csv = new StringBuilder("\uFEFF类别,范围,检查项,结果或原因,数量\r\n");
         for (var guard : guards) {

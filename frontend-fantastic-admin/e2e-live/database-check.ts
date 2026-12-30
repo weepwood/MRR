@@ -25,6 +25,19 @@ export async function checkDatabaseDownload(page: Page, request: APIRequestConte
   const text = await readFile(await file.path(), 'utf8')
   expect(text).toContain('预检,数据库,只读事务,通过')
   expect(text).toContain('不足5')
+  const lines = text.replace(/^\uFEFF/, '').trimEnd().split('\r\n')
+  expect(lines[0]).toBe('类别,范围,检查项,结果或原因,数量')
+  expect(lines).toHaveLength(1 + snapshot.guards.length + snapshot.findings.length)
+  const hidden = new Set<string>()
+  for (const row of snapshot.findings) {
+    if (row.count > 0 && row.count < 5) { hidden.add(row.source === '证件' ? '住院' : row.source) }
+  }
+  for (const row of snapshot.findings) {
+    const masked = row.item === '总行数' && hidden.has(row.source)
+    const count = masked ? '已隐藏' : row.count > 0 && row.count < 5 ? '不足5' : String(row.count)
+    expect(lines).toContain([row.source, row.scope, row.item, row.detail, count].join(','))
+  }
+  expect(text).not.toMatch(/summary_source|example_source_id|current_archive_id|candidate_archive_id|source_id|priority|next_step/i)
   expect(text).not.toMatch(/Synthetic Patient|E2E-SYNTHETIC|000000000000073|7654300|synthetic.jpg|e2e_settings|archive_id|idcard/i)
   expect(text).not.toContain(snapshot.id)
 }

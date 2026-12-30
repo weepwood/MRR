@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '5min';
 SELECT current_setting('server_version') AS version, pg_is_in_recovery() AS replica;
 WITH wanted(idx) AS (VALUES
-    ('idx_stats_calendar_page'), ('idx_box_updated_cursor'), ('idx_patient_missing_date'),
+    ('idx_stats_calendar_page'), ('idx_box_updated_cursor'), ('idx_patient_missing_date'), ('idx_patient_missing_day'),
     ('idx_box_sjh_trgm'), ('idx_scan_sjh_trgm'), ('idx_scan_bah_trgm'))
 SELECT w.idx, i.indisready, i.indisvalid, i.indislive,
        pg_relation_size(i.indexrelid) AS bytes, pg_get_indexdef(i.indexrelid) AS definition

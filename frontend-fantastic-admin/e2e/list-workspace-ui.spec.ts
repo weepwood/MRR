@@ -701,6 +701,19 @@ test('批量查档关闭后丢弃在途结果，窄屏仍可修正输入重新�
   await expect(input).toHaveValue('002')
 })
 
+test('跨年旧登记保留两个来源值并提示统计口径', async ({ page }) => {
+  const legacy = { ...patient, ruyuan: '2025-12-31', admissiontime: '2026-1-1 00:01:00' }
+  await page.route('**/api/v1/patients/query', route => route.fulfill({ json: { code: 200, data: { list: [legacy], total: 1 } } }))
+  await page.goto('/patients')
+  const row = page.getByRole('row').filter({ hasText: legacy.bah }).first()
+  await expect(row).toContainText(legacy.ruyuan)
+  await expect(row).toContainText(legacy.admissiontime)
+  const warning = row.getByTitle(/统计按入院日期/)
+  await warning.scrollIntoViewIfNeeded()
+  await expect(warning).toBeInViewport()
+  await expect(warning).toHaveText('跨年')
+})
+
 test('旧登记单独时分原样保存，长上架号提示仅保留来源', async ({ page }) => {
   const legacy = { ...patient, admissiontime: '9:08:01.123', sjh: '081000001' }
   await page.route('**/api/v1/patients/query', route => route.fulfill({ json: { code: 200, data: { list: [legacy], total: 1 } } }))

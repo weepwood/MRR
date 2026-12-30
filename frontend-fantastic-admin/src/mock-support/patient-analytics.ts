@@ -2,14 +2,15 @@ import type { createDemoRecords } from './records'
 import type { PatientAnalyticsSummary, PatientMultiRecordGroup } from '@/api/modules/patients'
 import type { PaginatedResult } from '@/api/types'
 import dayjs from 'dayjs'
+import { admissionDay } from '@/utils/patient-source'
 import { demoClock } from './clock'
 import { demoError, demoOk } from './response'
 
-type Patient = ReturnType<typeof createDemoRecords>['patients'][number]
+type Patient = ReturnType<typeof createDemoRecords>['patients'][number] & { ruyuan?: string | null }
 interface DemoResult<T> { code: number, message: string, data?: T, timestamp: string }
 
 const distinct = (values: string[]) => [...new Set(values.filter(Boolean))]
-const dateOf = (row: Patient) => row.admissiontime.slice(0, 10)
+const dateOf = (row: Patient) => row.ruyuan || admissionDay(row.admissiontime)
 const compareText = (a: string, b: string) => a.localeCompare(b, 'zh-CN')
 const missingId = (row: Patient) => !row.idCard.trim()
 

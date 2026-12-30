@@ -22,8 +22,9 @@ import java.util.Map;
 @Service
 public class PatientAnalyticsService {
 
+    // Analytics keeps the registered day first. Only the fallback token matches history ordering.
     private static final String EVENT_DATE_EXPRESSION =
-            "coalesce(ruyuan, app.try_parse_date(left(btrim(admissiontime), 10)))";
+            "coalesce(ruyuan, app.try_parse_date(split_part(replace(btrim(admissiontime), 'T', ' '), ' ', 1)))";
 
     private final JdbcTemplate jdbcTemplate;
 

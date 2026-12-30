@@ -107,6 +107,7 @@ class QueryThroughputExperiment extends PostgresqlIntegrationTestSupport {
         indexes("build-linked-query-indexes.sql");
         run("linked");
         indexes("build-selective-search-indexes.sql");
+        indexes("build-patient-missing-day-index.sql");
         run("selective");
         concurrentLookups();
         compareBatches(main);
@@ -193,7 +194,8 @@ class QueryThroughputExperiment extends PostgresqlIntegrationTestSupport {
                 + "from app.mr_statistics order by day_key desc,bah,id limit 25 offset 80000");
         plan("scan", "select * from app.mr_scan where sjh like '%80119999%' order by id limit 25");
         plan("missing", "select id from app.mr_patient where nullif(btrim(idcard),'') is null "
-                + "order by coalesce(ruyuan,app.try_parse_date(left(btrim(admissiontime),10))) desc nulls last, id desc limit 25");
+                + "order by coalesce(ruyuan,app.try_parse_date(split_part(replace(btrim(admissiontime),'T',' '),' ',1))) "
+                + "desc nulls last, id desc limit 25");
         measure("stats_day_page", () ->
                 statistics.getPageSnapshot(1, 25, null, null, null, null, day, day, "date", "desc").getTotal());
         measure("stats_day_count", () -> stats.getTotalCountByCondition(null, null, null, null, day, day));

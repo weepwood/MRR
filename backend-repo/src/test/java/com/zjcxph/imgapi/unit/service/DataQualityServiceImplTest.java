@@ -232,6 +232,34 @@ class DataQualityServiceImplTest {
     }
 
     @Test
+    void pendingWorkerDoesNotAcquireOrReleaseAnotherRunsSlot() {
+        var running = (AtomicBoolean) ReflectionTestUtils.getField(service, "running");
+        assertThat(running).isNotNull();
+        ReflectionTestUtils.setField(service, "asyncEnabled", false);
+        service.processPending();
+        assertThat(running.get()).isFalse();
+        ReflectionTestUtils.setField(service, "asyncEnabled", true);
+        running.set(true);
+        service.processPending();
+        assertThat(running.get()).isTrue();
+        verifyNoInteractions(jdbcTemplate);
+    }
+
+    @Test
+    void pendingWorkerLeavesQueueUntouchedDuringMaintenanceOrReadOnlyMode() {
+        var readiness = mock(com.zjcxph.imgapi.service.DeploymentReadinessService.class);
+        var maintenance = mock(com.zjcxph.imgapi.service.MaintenanceModeService.class);
+        var worker = new DataQualityServiceImpl(jdbcTemplate, meterRegistry, readiness, maintenance);
+        when(readiness.isReadOnly()).thenReturn(true, false);
+        worker.processPending();
+        verifyNoInteractions(maintenance);
+        when(maintenance.isEnabled()).thenReturn(true);
+        worker.processPending();
+        verify(maintenance).isEnabled();
+        verifyNoInteractions(jdbcTemplate);
+    }
+
+    @Test
     void concurrentRunIsRejectedBeforeDatabaseAccess() {
         AtomicBoolean running = (AtomicBoolean) ReflectionTestUtils.getField(service, "running");
         assertThat(running).isNotNull();

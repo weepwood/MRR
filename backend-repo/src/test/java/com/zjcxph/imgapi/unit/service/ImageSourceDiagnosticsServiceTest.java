@@ -33,7 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 class ImageSourceDiagnosticsServiceTest {
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(ints = {302, 204, 206, 200})
+    @org.junit.jupiter.params.provider.ValueSource(ints = {302, 204, 206, 200, 401, 403, 404, 410, 408, 504, 429})
     void directProbeRejectsRedirectAndPartialOrAbsentContent(int status) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger redirected = new AtomicInteger();
@@ -66,6 +66,16 @@ class ImageSourceDiagnosticsServiceTest {
             try { report = service.diagnose(null, null, 1); }
             finally { service.shutdown(); }
             assertThat(redirected.get()).isZero();
+            String category = switch (status) {
+                case 401, 403 -> "ACCESS_DENIED";
+                case 404, 410 -> "NOT_FOUND";
+                case 408, 504 -> "TIMEOUT";
+                case 429 -> "SOURCE_BUSY";
+                case 302 -> "REDIRECT_REJECTED";
+                default -> "HTTP_ERROR";
+            };
+            assertThat(((Map<?, ?>) step(report, "LOCAL_SOURCE").get("details")).get("error"))
+                    .isEqualTo(category);
             assertThat(step(report, "LOCAL_SOURCE")).containsEntry("success", false);
             assertThat(step(report, "FINAL_SELECTION")).containsEntry("success", false);
             assertThat(report.toString()).doesNotContain(url);
@@ -206,6 +216,75 @@ class ImageSourceDiagnosticsServiceTest {
         } finally {
             service.shutdown();
         }
+    }
+
+    @Test
+    void incompleteIdentityAndInvalidIdsStopBeforeAnyLookup() {
+        var scans = mock(ScanService.class);
+        var urls = mock(ImageUrlService.class);
+        var oss = mock(OssService.class);
+        var mapper = mock(ImageContentMapper.class);
+        var storage = mock(ResolvedImageStorage.class);
+        var service = new ImageSourceDiagnosticsService(scans, urls, oss, mapper, storage);
+        try {
+            for (Integer id : new Integer[]{null, 0, -1}) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.verifyContent(id))
+                        .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class)
+                        .hasMessage("请输入有效图片 ID");
+            }
+            assertThat(step(service.diagnose(null, null, null), "INPUT_VALIDATE")).containsEntry("success", false);
+            assertThat(step(service.diagnose("10000000", null, null), "ARCHIVE_RULE")).containsEntry("success", false);
+            verifyNoInteractions(scans, urls, oss, mapper, storage);
+        } finally { service.shutdown(); }
+    }
+
+    @Test
+    void boundedVerificationReportsOnlySingleImageOutcomeWithoutDigest() {
+        var scan = identityRow(7, 2L, "123", "234");
+        scan.setChecksumMd5("private-baseline");
+        var mapper = mock(ImageContentMapper.class);
+        var storage = mock(ResolvedImageStorage.class);
+        when(mapper.findActiveById(7)).thenReturn(scan);
+        when(storage.verifyContent(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("private-baseline")))
+                .thenReturn(new ResolvedImageStorage.ContentVerification("MISMATCH", 8192L, "private-digest"));
+        var service = new ImageSourceDiagnosticsService(mock(ScanService.class), mock(ImageUrlService.class),
+                mock(OssService.class), mapper, storage);
+        try {
+            var report = service.verifyContent(7);
+            assertThat(report).containsEntry("scope", "SINGLE_IMAGE_BOUNDED").containsEntry("imageId", 7)
+                    .containsEntry("status", "MISMATCH").containsEntry("bytesRead", 8192L)
+                    .containsOnlyKeys("scope", "imageId", "status", "bytesRead", "checkedAt");
+            assertThat(report.toString()).doesNotContain("private-");
+        } finally { service.shutdown(); }
+    }
+
+    @Test
+    void objectSelectionRequiresPositiveProbeAndNeverReturnsTheKeyOrSignedAddress() {
+        var scan = identityRow(8, 2L, "123", "234");
+        scan.setOssUrl("private-key");
+        var mapper = mock(ImageContentMapper.class);
+        var urls = mock(ImageUrlService.class);
+        var oss = mock(OssService.class);
+        when(mapper.findActiveById(8)).thenReturn(scan);
+        when(urls.getEffectiveImageSource()).thenReturn("oss");
+        when(urls.buildPreferredImageUrl(scan)).thenReturn("private-signed", "private-signed", "");
+        when(oss.doesObjectExist("private-key")).thenReturn(true, false)
+                .thenThrow(new IllegalStateException("private-internal"));
+        var service = new ImageSourceDiagnosticsService(mock(ScanService.class), urls, oss, mapper, mock(ResolvedImageStorage.class));
+        try {
+            var reachable = service.diagnose(null, null, 8);
+            var absent = service.diagnose(null, null, 8);
+            var failed = service.diagnose(null, null, 8);
+            assertThat(reachable).containsEntry("selectedSource", "OSS");
+            assertThat(step(reachable, "FINAL_SELECTION")).containsEntry("success", true);
+            assertThat(step(absent, "FINAL_SELECTION")).containsEntry("success", false);
+            assertThat(failed).containsEntry("selectedSource", "NONE");
+            assertThat(step(failed, "OSS_SOURCE").toString()).contains("SOURCE_UNAVAILABLE");
+            for (var report : List.of(reachable, absent, failed)) {
+                assertThat(report).containsEntry("selectedUrl", "");
+                assertThat(report.toString()).doesNotContain("private-");
+            }
+        } finally { service.shutdown(); }
     }
 
     private static Scan identityRow(int id,Long archiveId,String bah,String sjh) {

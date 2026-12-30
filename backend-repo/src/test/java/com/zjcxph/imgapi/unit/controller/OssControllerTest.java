@@ -7,6 +7,10 @@ import com.zjcxph.imgapi.dto.req.MigrationJobRequest;
 import com.zjcxph.imgapi.dto.req.MigrationRetryRequest;
 import com.zjcxph.imgapi.dto.req.OssUploadRequest;
 import com.zjcxph.imgapi.dto.resp.MigrationReadinessDTO;
+import com.zjcxph.imgapi.dto.resp.MigrationStatisticsDTO;
+import com.zjcxph.imgapi.dto.resp.OssBrowserPageDTO;
+import com.zjcxph.imgapi.dto.resp.PageResult;
+import com.zjcxph.imgapi.entity.MigrationArchiveRecord;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult;
 import com.zjcxph.imgapi.dto.resp.OssUploadResult.Outcome;
 import com.zjcxph.imgapi.entity.MigrationJob;
@@ -94,6 +98,74 @@ class OssControllerTest {
         job.setScopeValue("private-scope");
         job.setErrorMessage("private-error");
         return job;
+    }
+
+    @Test
+    void invalidRequestsAndRefusedMigrationOperationsDoNotReportSuccess() {
+        assertThat(controller.upload(null).getMessage()).isEqualTo("scanIds 不能为空");
+        assertThat(controller.uploadByBah(" ", null).getMessage()).isEqualTo("病案号不能为空");
+        var request = new OssUploadRequest();
+        request.setScanIds(List.of(31));
+        when(migrationService.uploadSingleScan(31)).thenThrow(new IllegalArgumentException("无效影像"));
+        when(migrationService.uploadByBah("123", null)).thenThrow(new IllegalStateException("已暂停"));
+        when(migrationService.createMigrationJob(null)).thenThrow(new IllegalStateException("队列已满"));
+        when(migrationService.retryFailedScans(null)).thenThrow(new IllegalArgumentException("需指定失败项"));
+        assertThat(controller.upload(request).getMessage()).isEqualTo("无效影像");
+        assertThat(controller.uploadByBah(" 123 ", null).getMessage()).isEqualTo("已暂停");
+        assertThat(controller.createMigrationJob(null).getMessage()).isEqualTo("队列已满");
+        assertThat(controller.retryFailedScans(null).getMessage()).isEqualTo("需指定失败项");
+    }
+
+    @Test
+    void missingObjectAndSignerFailureRemainDistinctAndPrivate() {
+        when(migrationService.getOssSignedUrl(42)).thenReturn(null)
+                .thenThrow(new IllegalStateException("private-signature"));
+        assertThat(controller.getOssUrl(42).getMessage()).isEqualTo("该记录未迁移到 OSS");
+        assertThat(controller.getOssUrl(42).getMessage()).isEqualTo("获取 OSS URL 失败");
+    }
+
+    @Test
+    void browseAndSignKeepTheRequestedKeyAndCursor() {
+        var page = org.mockito.Mockito.mock(OssBrowserPageDTO.class);
+        when(ossService.browseObjects("in/", "next", 17)).thenReturn(page);
+        when(ossService.generateBrowserPresignedUrl("in/a.png")).thenReturn("https://example.invalid/view");
+        assertThat(controller.browseOssFiles("in/", "next", 17).getData()).isSameAs(page);
+        assertThat(controller.getBrowserOssUrl("in/a.png").getData())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("key", "in/a.png", "ossUrl", "https://example.invalid/view"));
+    }
+
+    @Test
+    void bothNewAndListedJobsProtectPrivateFields() {
+        var request = new MigrationJobRequest();
+        var list = PageResult.of(List.of(privateJob()), 1L, 1, 10);
+        when(migrationService.createMigrationJob(request)).thenReturn(privateJob());
+        when(migrationService.listMigrationJobs(1, 10)).thenReturn(list);
+        var created = controller.createMigrationJob(request);
+        assertThat(created.getMessage()).isEqualTo("迁移任务已创建");
+        for (var job : List.of(created.getData(), controller.listMigrationJobs(1, 10).getData().getList().getFirst())) {
+            assertThat(job.getId()).isEqualTo(8L);
+            assertThat(job.getScopeValue()).isEqualTo("[SCOPE OMITTED]");
+            assertThat(job.getErrorMessage()).doesNotContain("private-error");
+        }
+    }
+
+    @Test
+    void historyAndPendingRequestsPreserveFilterAndCursorBoundaries() {
+        var page = PageResult.<MigrationArchiveRecord>of(List.of(), 0L, 2, 15);
+        var folders = List.<Map<String, Object>>of(Map.of("count", 7));
+        var stats = org.mockito.Mockito.mock(MigrationStatisticsDTO.class);
+        when(migrationService.listArchiveHistory("FAILED", "A", 2, 15)).thenReturn(page);
+        when(migrationService.getStatistics()).thenReturn(stats);
+        when(migrationService.getPendingFolders()).thenReturn(folders);
+        when(migrationService.archiveHistorySummary()).thenReturn(Map.of("pending", 7));
+        when(migrationService.nextArchiveCandidates()).thenReturn(folders);
+        when(migrationService.archiveUnmigratedImages(9L, 10, 5)).thenReturn(Map.of("next", 11));
+        assertThat(controller.archiveHistory("FAILED", "A", 2, 15).getData()).isSameAs(page);
+        assertThat(controller.getMigrationStatistics().getData()).isSameAs(stats);
+        assertThat(controller.getPendingFolders().getData()).isEqualTo(folders);
+        assertThat(controller.archiveHistorySummary().getData()).containsEntry("pending", 7);
+        assertThat(controller.nextArchiveCandidates().getData()).isEqualTo(folders);
+        assertThat(controller.archiveUnmigrated(9L, 10, 5).getData()).containsEntry("next", 11);
     }
 
     @Test

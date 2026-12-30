@@ -5,6 +5,10 @@ import { checkSessionPermission } from '@/utils/permission'
 
 type Format = 'ZIP' | 'PDF'
 
+// 静态演示使用浏览器内置的 Dev User，会话没有真实后端用户主键。
+// 生产会话仍必须在交付前刷新服务端权限，演示会话只做本地共享会话复核。
+const isDemoMode = import.meta.env.VITE_APP_DEMO_MODE
+
 /** 权限变动立即收起任务。跨标签页的 storage 事件可能晚于文件返回，交付前再读一次共享令牌。 */
 export function useArchiveExportAccess(format: () => Format | undefined, dismiss: () => void) {
   const user = useUserStore()
@@ -21,7 +25,7 @@ export function useArchiveExportAccess(format: () => Format | undefined, dismiss
   }
   const ownsSession = (kind?: Format) => allowed(kind) && user.sharedSessionIsCurrent()
   async function revalidate() {
-    if (!ownsSession() || !await user.refreshOutputPermissions() || !ownsSession()) {
+    if (!ownsSession() || (!isDemoMode && !await user.refreshOutputPermissions()) || !ownsSession()) {
       throw new Error('无法确认当前导出权限，请重新核对后再试')
     }
   }

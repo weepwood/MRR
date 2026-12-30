@@ -87,6 +87,34 @@ COMMIT;
 SQL
 sql audit_fixture --csv -f "$dir/05-priority.sql" > "$work/combined.csv"
 sed 's/0::bigint AS after_group, 100 AS page_size/1::bigint AS after_group, 1 AS page_size/' "$dir/05-priority.sql" | sql audit_fixture --csv > "$work/next.csv"
+# Snapshot of this private cluster. Compare by immutable archive ID, never by source codes.
+env -i PATH="$PATH" HOME="$work" createdb -w -h "$work" -p 55418 -U fixture -T postgres before_copy
+cat >> "$work/service.conf" <<CONFIG
+[mrr_review_before]
+host=$work
+port=55418
+user=audit_fixture
+dbname=before_copy
+CONFIG
+compare_masters() {
+  env -i PATH="$PATH" HOME="$work" PGSERVICEFILE="$work/service.conf" PYTHONDONTWRITEBYTECODE=1 \
+    python3 "$dir/compare-masters.py" mrr_review_before mrr_review_copy "$@"
+}
+compare_masters > "$work/unchanged"
+grep -q '原编号一致.*6' "$work/unchanged"
+sql fixture <<'SQL'
+UPDATE app.mr_archive SET bah='19400586' WHERE id=1;
+UPDATE app.mr_archive SET bah='011000211' WHERE id=2;
+DELETE FROM app.mr_archive WHERE id=6;
+INSERT INTO app.mr_archive(id,bah,sjh) VALUES (25,'12345678','812300');
+SQL
+compare_masters > "$work/summary"
+! grep -q '主档 ID 示例' "$work/summary" || exit 1
+compare_masters --examples 2 > "$work/examples"
+for label in '仅前次存在' '仅本次存在' '仅格式变化' '编号变化' '主档 ID 示例'; do
+  grep -q "${label}.*1$" "$work/examples"
+done
+if grep -Eq '19400586|11000211|722211|private' "$work/examples"; then exit 1; fi
 # A successful query through a policy-filtered view of the table must never count as a complete run.
 sql fixture -c 'GRANT UPDATE (archive_id) ON app.mr_patient TO audit_fixture'
 sql audit_fixture --csv -f "$dir/01-readiness.sql" > "$work/writable"
@@ -94,6 +122,9 @@ grep -q 'mr_patient,STOP' "$work/writable"
 sql fixture -c 'REVOKE UPDATE (archive_id) ON app.mr_patient FROM audit_fixture; ALTER TABLE app.mr_patient ENABLE ROW LEVEL SECURITY'
 sql audit_fixture --csv -f "$dir/01-readiness.sql" > "$work/partial"
 grep -q 'mr_patient,STOP' "$work/partial"
+if compare_masters > "$work/rejected" 2>/dev/null; then exit 1; fi
+test ! -s "$work/rejected"
+echo 'PASS master comparison, separate copies, format vs code changes and access denial'
 if sql audit_fixture --csv -f "$dir/02-summary.sql" > "$work/filtered" 2>/dev/null; then exit 1; fi
 test ! -s "$work/filtered"
 sql fixture -c 'ALTER TABLE app.mr_patient DISABLE ROW LEVEL SECURITY; REVOKE SELECT ON app.mr_patient FROM audit_fixture'

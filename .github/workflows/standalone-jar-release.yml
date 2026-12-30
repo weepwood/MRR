@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           # package already runs the test phase. Keep JaCoCo and check the actual reports.
-          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash ./mvnw -B -ntp -Drevision="${PRODUCT_VERSION}" -Dlocal.config.exclude=true -DforkCount=2 -Dsurefire.runOrder=alphabetical clean package
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash ./mvnw -B -ntp --ignore-transitive-repositories -Drevision="${PRODUCT_VERSION}" -Dlocal.config.exclude=true -DforkCount=2 -Dsurefire.runOrder=alphabetical clean package
           python ../scripts/check_unit_execution.py --reports target/surefire-reports
 
       - name: Locate backend JAR

@@ -50,7 +50,7 @@ class NativeManagerContracts(unittest.TestCase):
 
     def test_binary_transfer_keeps_integrity_gates(self):
         text = (WORKFLOWS / "windows-release-package.yml").read_text(encoding="utf-8")
-        archive = text.index("zip -qr -n MRR-Manager.exe:.jar:.woff2")
+        archive = text.index("zip -qr -n MRR-Manager.exe:.jar:.woff2:.png:.br:.gz -1 ")
         self.assertLess(text.index("sha256sum -c SHA256SUMS"), archive)
         self.assertLess(archive, text.index("'^TestReleaseArchive$'"))
         for step in text.split("uses: actions/upload-artifact@")[1:]:

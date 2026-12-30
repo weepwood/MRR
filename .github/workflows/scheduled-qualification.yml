@@ -48,6 +48,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
+      postgres-fourth:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-third:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-first:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5431:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:16-alpine
         env:
@@ -71,9 +101,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml clean verify -Dlocal.config.exclude=true
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp --ignore-transitive-repositories -f backend-repo/pom.xml clean verify -Dlocal.config.exclude=true -Pci-isolated-it -Dmrr.ci.portPrefix=543 -Dmrr.ci.forks=4
           python3 scripts/check_unit_execution.py --reports backend-repo/target/surefire-reports
-          python3 scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports
+          python3 scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports --isolated-forks --fork-count 4
           python3 scripts/jacoco_coverage.py \
             --line-floor backend-unit --xml backend-repo/target/site/jacoco/jacoco.xml \
             --baseline quality/coverage-baseline.json \

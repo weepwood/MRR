@@ -157,6 +157,26 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U imgapi -d imgapi"
           --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-fourth:
+        image: ${{ needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-third:
+        image: ${{ needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: ${{ needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || '' }}
         env:
@@ -182,12 +202,12 @@ jobs:
         env:
           GOAL: ${{ needs.scope.outputs.recovery == 'true' && 'package' || 'test' }}
         run: |
-          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true -DforkCount=2 -Dsurefire.runOrder=alphabetical
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp --ignore-transitive-repositories -f backend-repo/pom.xml "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true -DforkCount=2 -Dsurefire.runOrder=alphabetical
       - name: Unit and actual PostgreSQL tests
         if: needs.scope.outputs.postgres == 'true'
         run: |
-          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true -Pci-isolated-it -Dmrr.ci.portPrefix=543
-          python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports --isolated-forks
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp --ignore-transitive-repositories -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true -Pci-isolated-it -Dmrr.ci.portPrefix=543 -Dmrr.ci.forks=4
+          python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports --isolated-forks --fork-count 4
       - name: Check all unit test reports
         run: python scripts/check_unit_execution.py --reports backend-repo/target/surefire-reports
       - name: Share the same backend JAR

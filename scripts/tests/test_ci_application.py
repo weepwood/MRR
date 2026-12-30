@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +70,35 @@ source "$1"
                 self.assertIn('injected ' + fail, log.splitlines())
             return log
 
+    def test_runtime_downloads_overlap_and_any_failure_blocks_extraction(self):
+        workflow = (ROOT / '.github/workflows/windows-release-package.yml').read_text(encoding='utf-8')
+        step = workflow.split('- name: Download pinned Windows runtime', 1)[1].split('- name:', 1)[0]
+        block = textwrap.dedent(step.split('run: |', 1)[1])
+        # A sequential download would never reach the three-way barrier.
+        script = """NGINX_VERSION=demo WINSW_VERSION=demo
+curl() {
+    local file="${!#}"
+    touch "$file.started"
+    for ((i=0; i<150; i++)); do
+        if [[ -e $DOWNLOAD_DIR/nginx.zip.started && -e $DOWNLOAD_DIR/WinSW-x64.exe.started && -e $DOWNLOAD_DIR/LICENSE.txt.started ]]; then
+            touch "$file.done"
+            if [[ ${file##*/} == "$FAIL_FILE" ]]; then return 22; fi
+            return 0
+        fi
+        sleep 0.02
+    done
+    return 99
+}
+""" + block
+        files = ('nginx.zip', 'WinSW-x64.exe', 'LICENSE.txt')
+        for fail in ('', *files):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as tmp:
+                result = subprocess.run(['bash', '-c', script], cwd=tmp, timeout=10, capture_output=True,
+                                        env={**os.environ, 'FAIL_FILE': fail}, text=True)
+                self.assertEqual(result.returncode, 22 if fail else 0, result.stderr)
+                directory = Path(tmp, 'build/windows-runtime-download')
+                self.assertEqual({p.name for p in directory.glob('*.done')}, {f + '.done' for f in files})
+
     def test_release_joins_both_pinned_downloads_and_rejects_either_failure(self):
         workflow = (ROOT / 'scripts/ci_verify_application.sh').read_text(encoding='utf-8')
         start = workflow.index('go run build.go --prepare-webview2')
@@ -90,6 +120,8 @@ go() {
     def test_full_coverage_and_single_typecheck(self):
         log = self.simulate('true', 'true')
         self.assertIn('-Pci-isolated-it', log)
+        self.assertIn('-Dmrr.ci.forks=4', log)
+        self.assertIn('--isolated-forks --fork-count 4', log)
         self.assertNotIn('jacoco.skip', log)
         self.assertEqual(log.count('jacoco_coverage.py'), 2)
         self.assertIn('vitest_coverage.py', log)
@@ -132,6 +164,16 @@ class UnitExecutionTest(unittest.TestCase):
                          'scripts/ci_verify_application.sh']:
             self.assertIn('scripts/check_unit_execution.py --reports', (ROOT / filename).read_text())
 
+    def test_maven_builds_use_configured_repositories_and_keep_dependency_resolution(self):
+        for name in ('.github/workflows/quality-gate.yml', '.github/workflows/scheduled-qualification.yml',
+                     '.github/workflows/standalone-jar-release.yml', 'scripts/ci_verify_application.sh'):
+            with self.subTest(name=name):
+                commands = [line.split() for line in (ROOT / name).read_text().splitlines() if 'mvnw -B' in line]
+                self.assertTrue(commands)
+                for command in commands:
+                    self.assertIn('--ignore-transitive-repositories', command)
+                    self.assertTrue({'-o', '--offline'}.isdisjoint(command))
+
     def test_standalone_packages_once_and_keeps_coverage(self):
         source = (ROOT / '.github/workflows/standalone-jar-release.yml').read_text()
         commands = [line for line in source.splitlines() if 'bash ./mvnw' in line]
@@ -165,11 +207,11 @@ class UnitExecutionTest(unittest.TestCase):
 
 
 class ForkEvidenceTest(unittest.TestCase):
-    def test_pr_forks_are_conditional_and_require_both_reports(self):
+    def test_pr_forks_are_conditional_and_require_all_reports(self):
         workflow = (ROOT / '.github/workflows/quality-gate.yml').read_text(encoding='utf-8')
         service = "needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || ''"
-        self.assertEqual(workflow.count(service), 2)
-        for port in ('5431', '5432'):
+        self.assertEqual(workflow.count(service), 4)
+        for port in ('5431', '5432', '5433', '5434'):
             self.assertIn(f"ports: ['{port}:5432']", workflow)
         self.assertIn('-Pci-isolated-it -Dmrr.ci.portPrefix=543', workflow)
         self.assertIn('--reports backend-repo/target/failsafe-reports --isolated-forks', workflow)
@@ -181,8 +223,33 @@ class ForkEvidenceTest(unittest.TestCase):
             for port in ('5431', '5432', '5433'):
                 (root / f'TEST-{port}.xml').write_text(
                     f'<testsuite name="Probe{port}PostgresqlIT" tests="1"><properties>'
-                    f'<property name="mrr.ci.port" value="{port}"/></properties></testsuite>')
+                    f'<property name="mrr.ci.port" value="{port}"/></properties>'
+                    f'<testcase name="probe" classname="Probe{port}PostgresqlIT"/></testsuite>')
                 self.assertEqual(validate(root, isolated_forks=True) == [], port == '5432')
+
+    def test_four_database_jobs_provision_every_declared_port_and_verify_all_reports(self):
+        for name in ('quality-gate', 'scheduled-qualification', 'windows-release-package'):
+            text = (ROOT / f'.github/workflows/{name}.yml').read_text()
+            for n in range(1, 5):
+                self.assertIn(f"ports: ['543{n}:5432']", text)
+            if name == 'windows-release-package':
+                self.assertIn('bash scripts/ci_verify_application.sh', text)
+                text = (ROOT / 'scripts/ci_verify_application.sh').read_text()
+            self.assertIn('-Dmrr.ci.portPrefix=543 -Dmrr.ci.forks=4', text)
+            self.assertIn('--isolated-forks --fork-count 4', text)
+
+    def test_four_fork_evidence_rejects_missing_unexpected_or_duplicate_port_sets(self):
+        from scripts.check_test_execution import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for port in ('5431', '5432', '5433', '5434', '5435'):
+                (root / f'TEST-{port}.xml').write_text(
+                    f'<testsuite name="T{port}PostgresqlIT" tests="1"><properties>'
+                    f'<property name="mrr.ci.port" value="{port}"/></properties>'
+                    f'<testcase name="probe" classname="T{port}PostgresqlIT"/></testsuite>')
+                self.assertEqual(validate(root, isolated_forks=True, fork_count=4) == [], port == '5434')
+                self.assertEqual(validate(root, local_fork_ports=(5431, 5432, 5433, 5434)) == [], port == '5434')
+                self.assertTrue(validate(root, local_fork_ports=(5431, 5432, 5432, 5433)))
 
     def test_typecheck_is_owned_by_each_build_exactly_once(self):
         import json

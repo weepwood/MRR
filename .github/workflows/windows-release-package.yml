@@ -66,6 +66,26 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U imgapi -d imgapi"
           --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-fourth:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-third:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:16-alpine
         env:
@@ -248,9 +268,17 @@ jobs:
           set -euo pipefail
           DOWNLOAD_DIR=build/windows-runtime-download
           mkdir -p "${DOWNLOAD_DIR}"
-          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "https://nginx.org/download/nginx-${NGINX_VERSION}.zip" --output "${DOWNLOAD_DIR}/nginx.zip"
-          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "https://github.com/winsw/winsw/releases/download/v${WINSW_VERSION}/WinSW-x64.exe" --output "${DOWNLOAD_DIR}/WinSW-x64.exe"
-          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "https://raw.githubusercontent.com/winsw/winsw/v${WINSW_VERSION}/LICENSE.txt" --output "${DOWNLOAD_DIR}/LICENSE.txt"
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "https://nginx.org/download/nginx-${NGINX_VERSION}.zip" --output "${DOWNLOAD_DIR}/nginx.zip" &
+          nginx_pid=$!
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "https://github.com/winsw/winsw/releases/download/v${WINSW_VERSION}/WinSW-x64.exe" --output "${DOWNLOAD_DIR}/WinSW-x64.exe" &
+          winsw_pid=$!
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "https://raw.githubusercontent.com/winsw/winsw/v${WINSW_VERSION}/LICENSE.txt" --output "${DOWNLOAD_DIR}/LICENSE.txt" &
+          license_pid=$!
+          status=0
+          for pid in "$nginx_pid" "$winsw_pid" "$license_pid"; do
+            wait "$pid" || status=$?
+          done
+          exit "$status"
       - name: Verify pinned runtime on every cache hit or download and extract
         if: inputs.full
         shell: bash
@@ -293,7 +321,7 @@ jobs:
           python scripts/embed_frontend_in_jar.py verify --jar "${PACKAGE_DIR}/backend/mrr-backend.jar"
           python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "${PACKAGE_DIR}/manifest.json"
           (cd "${PACKAGE_DIR}" && find backend frontend docs deploy runtime MRR-Manager.exe MRR-Manager-README.md MRR-Manager-LICENSES.txt VERSION release-baseline.json manifest.json release-notes.md -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-          (cd "${PACKAGE_DIR}" && sha256sum -c SHA256SUMS >/dev/null && zip -qr -n MRR-Manager.exe:.jar:.woff2 "../release-assets/MRR-v${PRODUCT_VERSION}.zip" .)
+          (cd "${PACKAGE_DIR}" && sha256sum -c SHA256SUMS >/dev/null && zip -qr -n MRR-Manager.exe:.jar:.woff2:.png:.br:.gz -1 "../release-assets/MRR-v${PRODUCT_VERSION}.zip" .)
       - name: Reopen the ZIP with the Wails manager and compare its executable
         if: inputs.full
         shell: bash

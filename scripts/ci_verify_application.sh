@@ -40,13 +40,13 @@ verify_manager() {
 
 verify_backend() {
   cd backend-repo
-  local verify_args=(-Pci-isolated-it -Dmrr.ci.portPrefix=543)
+  local verify_args=(-Pci-isolated-it -Dmrr.ci.portPrefix=543 -Dmrr.ci.forks=4)
   if [ "${FULL}" != true ]; then
     verify_args+=(-Djacoco.skip=true)
   fi
-  MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash ./mvnw -B -ntp -Drevision="${PRODUCT_VERSION}" clean verify -Dlocal.config.exclude=true "${verify_args[@]}"
+  MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash ./mvnw -B -ntp --ignore-transitive-repositories -Drevision="${PRODUCT_VERSION}" clean verify -Dlocal.config.exclude=true "${verify_args[@]}"
   python ../scripts/check_unit_execution.py --reports target/surefire-reports
-  python ../scripts/check_test_execution.py --reports target/failsafe-reports --isolated-forks
+  python ../scripts/check_test_execution.py --reports target/failsafe-reports --isolated-forks --fork-count 4
   if [ "${FULL}" = true ]; then
     python ../scripts/jacoco_coverage.py --line-floor backend-unit --xml target/site/jacoco/jacoco.xml --baseline ../quality/coverage-baseline.json --fail-on-regression --github-summary "${GITHUB_STEP_SUMMARY}"
     python ../scripts/jacoco_coverage.py --line-floor backend-combined --xml target/site/jacoco-combined/jacoco.xml --baseline ../quality/coverage-baseline.json --fail-on-regression

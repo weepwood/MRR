@@ -409,13 +409,15 @@ def version_check(pg: Path, java: Path, env: dict[str, str]) -> None:
 
 def maven_command(scope: str) -> list[str]:
     # No arbitrary Maven arguments, profiles, skip flags or URL overrides.
-    return [str(BACKEND / "mvnw"), "-B", "-ntp", "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", "verify"]
+    # Resolve with the project's configured repositories, not feeds injected by dependency POMs.
+    return [str(BACKEND / "mvnw"), "-B", "-ntp", "--ignore-transitive-repositories",
+            "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", "verify"]
 
 
 def expected_integrations(scope: str) -> set[str]:
     if scope == "all":
-        source = BACKEND / "src/test/java/com/zjcxph/imgapi/integration"
-        return {path.stem for path in source.rglob("*PostgresqlIT.java")}
+        source = BACKEND / "src/test/java"
+        return {path.stem for path in source.rglob("*IT.java")}
     return set(SCOPES[scope][1].removeprefix("-Dit.test=").split(","))
 
 
@@ -425,20 +427,22 @@ def local_port() -> int:
         return probe.getsockname()[1]
 
 
-def fork_ports() -> tuple[int, int]:
-    """Map Failsafe fork numbers 1 and 2 to a free pair on IPv4 loopback."""
+def fork_ports(count: int = 2) -> tuple[int, ...]:
+    """Reserve every candidate port together while checking a loopback prefix."""
+    if count not in (2, 3, 4):
+        raise ValueError("Expected two to four isolated forks")
     for _ in range(32):
         prefix = local_port() // 10
-        pair = (prefix * 10 + 1, prefix * 10 + 2)
+        ports = tuple(prefix * 10 + n for n in range(1, count + 1))
         try:
-            with socket.socket() as first, socket.socket() as second:
-                first.bind(("127.0.0.1", pair[0]))
-                second.bind(("127.0.0.1", pair[1]))
-                return pair
+            with ExitStack() as bindings:
+                for port in ports:
+                    bindings.enter_context(socket.socket()).bind(("127.0.0.1", port))
+                return ports
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
-    raise RuntimeError("No free PostgreSQL port pair for isolated forks")
+    raise RuntimeError("No free PostgreSQL port group for isolated forks")
 
 
 def _remove_stopped_data(data: Path) -> None:
@@ -455,10 +459,12 @@ def _remove_stopped_data(data: Path) -> None:
         data.rmdir()
 
 
-def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False) -> int:
+def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False, forks: int = 2) -> int:
     if parallel and scope != "all":
         raise ValueError("--parallel requires --scope all")
-    ports = fork_ports() if parallel else None
+    if forks not in (2, 3, 4) or (not parallel and forks != 2):
+        raise ValueError("Extra forks require --parallel and two to four isolated services")
+    ports = fork_ports(forks) if parallel else None
     # A short, private path also avoids macOS UNIX socket path length limits.
     parent = postgres_temp_parent()
     if shutil.disk_usage(parent).free < MIN_FREE_BYTES:
@@ -527,18 +533,23 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
         return f"jdbc:postgresql://127.0.0.1:{port}/imgapi"
 
     second = lab / "data2"
-    sibling = lab / "fork2"
+    siblings = []
     try:
         mvn = maven_command(scope)
         test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, "", ports[0] if ports else None),
                         MRR_TEST_POSTGRES_DATA=str(data.resolve()),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
         if ports:
-            # A separate third cluster remains dedicated to the cross-cluster identity test.
-            start_instance(sibling, "fork2-", ports[1])
+            # Keep data2 dedicated to the independent cross-cluster identity test.
+            for number, port in enumerate(ports[1:], 2):
+                sibling = lab / f"fork{number}"
+                siblings.append(sibling)
+                start_instance(sibling, f"fork{number}-", port)
+            if forks != 2:
+                mvn[-2:-2] = [f"-Dmrr.ci.forks={forks}"]
             mvn[-2:-2] = ["-Pci-isolated-it", f"-Dmrr.ci.portPrefix={ports[0] // 10}"]
             test_env["MAVEN_OPTS"] = (test_env.get("MAVEN_OPTS", "") + " -XX:TieredStopAtLevel=1").strip()
-            # No single data directory represents both forks. Never authorize a restart here.
+            # No single data directory represents all forks. Never authorize a restart here.
             del test_env["MRR_TEST_POSTGRES_DATA"]
         if scope == "database-check-load":
             test_env["MRR_CHECK_LOAD_LAB"] = "synthetic"
@@ -602,7 +613,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
         # Retain failed labs for diagnosis; delete only our new data directory on success.
         if result == 0:
             _remove_stopped_data(data)
-            if sibling.exists():
+            for sibling in siblings:
                 _remove_stopped_data(sibling)
             if second.exists():
                 _remove_stopped_data(second)
@@ -615,7 +626,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", choices=SCOPES, default="all")
-    parser.add_argument("--parallel", action="store_true", help="Use two independent forks for --scope all")
+    parser.add_argument("--parallel", action="store_true", help="Use independent forks for --scope all")
+    parser.add_argument("--forks", type=int, default=2, choices=(2, 3, 4), help="Number of isolated test clusters")
     parser.add_argument("--pg-bin", type=Path)
     parser.add_argument("--java-home", type=Path)
     parser.add_argument("--check", action="store_true", help="Check prerequisites only; no database startup")
@@ -632,7 +644,7 @@ def main() -> int:
             print("PASS native tool prerequisites; no database started or contacted")
             print("Maven scope:", args.scope)
             return 0
-        return run_lab(pg, env, args.scope, parallel=args.parallel)
+        return run_lab(pg, env, args.scope, parallel=args.parallel, forks=args.forks)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

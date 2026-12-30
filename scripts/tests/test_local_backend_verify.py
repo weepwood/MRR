@@ -59,6 +59,7 @@ class NativeBackendVerifyTest(unittest.TestCase):
             with self.subTest(scope=scope):
                 command = runner.maven_command(scope)
                 self.assertIn("-Dlocal.config.exclude=true", command)
+                self.assertIn("--ignore-transitive-repositories", command)
                 self.assertEqual(command[-2:], ["clean", "verify"])
 
     def test_scope_only_uses_explicit_tests_and_clean_verify(self):
@@ -72,7 +73,7 @@ class NativeBackendVerifyTest(unittest.TestCase):
                       runner.expected_integrations("all"))
         self.assertNotIn("-DskipTests", command)
 
-    def simulate_lab(self, *, scope="patient-link", maven_exit=0, matching_cluster=True, report_problems=(), parallel=False):
+    def simulate_lab(self, *, scope="patient-link", maven_exit=0, matching_cluster=True, report_problems=(), parallel=False, forks=2):
         # All subprocess calls in this test are synthetic; no PostgreSQL process
         # is launched and no external server is accessed.
         temporary = tempfile.TemporaryDirectory()
@@ -93,9 +94,11 @@ class NativeBackendVerifyTest(unittest.TestCase):
                 self.assertEqual(password_file.stat().st_mode & 0o777, 0o600)
             elif name == "psql":
                 second = "41235" in args
-                directory = "data2" if second else "fork2" if "41232" in args else "data"
+                directory = "data2" if second else next(
+                    (f"fork{n}" for n in range(2, forks + 1) if f"4123{n}" in args), "data")
                 wrong = not matching_cluster or (matching_cluster == "first-only" and second)
                 wrong |= matching_cluster == "wrong-fork" and directory == "fork2"
+                wrong |= matching_cluster == "last-fork" and directory == f"fork{forks}"
                 stdout = str(lab / ("unexpected" if wrong else directory))
             elif name == "mvnw":
                 code = maven_exit
@@ -107,17 +110,17 @@ class NativeBackendVerifyTest(unittest.TestCase):
         with patch.object(runner.tempfile, "mkdtemp", return_value=str(lab)), \
              patch.object(runner.shutil, "disk_usage") as disk, \
              patch.object(runner, "local_port", side_effect=[41235] if parallel else [41234, 41235]), \
-             patch.object(runner, "fork_ports", return_value=(41231, 41232)), \
+             patch.object(runner, "fork_ports", return_value=tuple(range(41231, 41231 + forks))), \
              patch.object(runner.subprocess, "run", side_effect=fake_run), \
              patch("scripts.check_unit_execution.validate_units", return_value=[]), \
              patch("scripts.check_test_execution.validate", return_value=list(report_problems)):
             disk.return_value.free = 10 * runner.MIN_FREE_BYTES
             if matching_cluster is True:
                 result = runner.run_lab(Path("/pg"), {"PATH": "/bin", "MAVEN_OPTS": "-Dmaven.repo.local=/cache"},
-                                        scope, parallel=parallel)
+                                        scope, parallel=parallel, forks=forks)
             else:
                 with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
-                    runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope, parallel=parallel)
+                    runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope, parallel=parallel, forks=forks)
                 result = 1
         self.assertFalse((lab / "init-password").exists())
         self.assertTrue(any(Path(args[0]).name == "pg_ctl" and "stop" in args
@@ -165,9 +168,30 @@ class NativeBackendVerifyTest(unittest.TestCase):
             for port in ("41231", "41232", "5432"):
                 (root / f"TEST-{port}.xml").write_text(
                     f'<testsuite name="T{port}PostgresqlIT" tests="1"><properties>'
-                    f'<property name="mrr.ci.port" value="{port}"/></properties></testsuite>')
+                    f'<property name="mrr.ci.port" value="{port}"/></properties>'
+                    f'<testcase name="probe" classname="T{port}PostgresqlIT"/></testsuite>')
                 problems = validate(root, local_fork_ports=(41231, 41232))
                 self.assertEqual(problems == [], port == "41232")
+
+    def test_expanded_forks_validate_every_cluster_and_reserve_an_independent_checkpoint_instance(self):
+        for forks in (3, 4):
+            with self.subTest(forks=forks):
+                result, lab, seen = self.simulate_lab(scope="all", parallel=True, forks=forks)
+                self.assertEqual(result, 0)
+                args, kwargs = next(item for item in seen if Path(item[0][0]).name == "mvnw")
+                self.assertIn(f"-Dmrr.ci.forks={forks}", args)
+                self.assertTrue(kwargs["env"]["MRR_TEST_POSTGRES_SECOND_URL"].endswith(":41235/imgapi"))
+                self.assertEqual(sum("stop" in a for a, _ in seen), forks + 1)
+                self.assertFalse(any(p.is_dir() and p.name != "socket" for p in lab.iterdir()))
+                _, _, seen = self.simulate_lab(scope="all", parallel=True, forks=forks, matching_cluster="last-fork")
+                self.assertFalse(any(Path(a[0]).name == "mvnw" for a, _ in seen))
+                self.assertEqual(sum("stop" in a for a, _ in seen), forks)
+
+    def test_extra_forks_are_bounded_and_require_explicit_parallel_mode(self):
+        for parallel, forks in [(False, 4), (True, 1), (True, 5)]:
+            with self.assertRaises(ValueError):
+                runner.run_lab(Path("/pg"), {}, "all", parallel=parallel, forks=forks)
+        self.assertTrue({"DataQualitySamplePostgresqlIT", "LogMapperIT"} <= runner.expected_integrations("all"))
 
     def test_wrong_second_instance_stops_both_before_maven(self):
         _, _, seen = self.simulate_lab(scope="all", matching_cluster="first-only")
@@ -208,7 +232,8 @@ class NativeBackendVerifyTest(unittest.TestCase):
             def write(tests=1, failures=0, skipped=0, errors=0):
                 report.write_text(
                     f'<testsuite name="example.ArchiveIdentityShadowExperiment" tests="{tests}" '
-                    f'failures="{failures}" skipped="{skipped}" errors="{errors}"/>',
+                    f'failures="{failures}" skipped="{skipped}" errors="{errors}">'
+                    '<testcase name="probe" classname="example.ArchiveIdentityShadowExperiment"/></testsuite>',
                     encoding="utf-8")
             self.assertTrue(validate(reports, expected))
             write()

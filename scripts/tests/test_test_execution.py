@@ -19,11 +19,35 @@ class TestExecutionTest(unittest.TestCase):
     def test_rejects_skipped_or_failed_postgresql_tests(self):
         for attribute in ('skipped="1"', 'failures="1"', 'errors="1"'):
             self.assertTrue(self.check(
-                f'<testsuite name="app.TestPostgresqlIT" tests="1" {attribute}/>'))
+                f'<testsuite name="app.TestPostgresqlIT" tests="1" {attribute}>'
+                '<testcase name="a" classname="app.TestPostgresqlIT"/></testsuite>'))
 
     def test_accepts_executed_tests(self):
         self.assertEqual([], self.check(
-            '<testsuite name="app.TestPostgresqlIT" tests="2" failures="0" errors="0" skipped="0"/>'))
+            '<testsuite name="app.TestPostgresqlIT" tests="2" failures="0" errors="0" skipped="0">'
+            '<testcase name="a" classname="app.TestPostgresqlIT"/>'
+            '<testcase name="b" classname="app.TestPostgresqlIT"/></testsuite>'))
+
+    def test_rejects_inconsistent_case_evidence_even_with_success_counters(self):
+        case = '<testcase name="same" classname="app.TestPostgresqlIT"/>'
+        for tests, body in ((2, case), (2, case + case), (1, '<testcase/>'),
+                            (1, case.replace('app.Test', 'app.Other')),
+                            (1, case.replace('/>', '><skipped/></testcase>'))):
+            with self.subTest(body=body):
+                self.assertTrue(self.check(
+                    f'<testsuite name="app.TestPostgresqlIT" tests="{tests}">{body}</testsuite>'))
+
+    def test_missing_sources_and_duplicate_nonstandard_suite_are_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            report = '<testsuite name="app.LogMapperIT" tests="1"><testcase classname="app.LogMapperIT" name="probe"/></testsuite>'
+            (root / "TEST-a.xml").write_text(report)
+            self.assertEqual([], validate(root, {"LogMapperIT"}))
+            self.assertIn("No PostgreSQL test sources found", validate(root, set()))
+            (root / "TEST-b.xml").write_text(report)
+            findings = validate(root, {"LogMapperIT"})
+            self.assertIn("LogMapperIT: duplicate report", findings)
+            self.assertIn("LogMapperIT: duplicate test execution", findings)
 
     def test_rejects_empty_suite(self):
         self.assertTrue(self.check('<testsuite name="app.TestPostgresqlIT" tests="0"/>'))

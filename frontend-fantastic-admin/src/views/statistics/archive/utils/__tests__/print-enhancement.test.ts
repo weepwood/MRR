@@ -1,10 +1,56 @@
 import { describe, expect, it } from 'vitest'
 import { createPrintPlan, defaultPrintSettings } from '../print-document'
-import { defaultEnhancement, enhancementActive, enhancePixels, toneMapping, validateEnhancement } from '../print-enhancement'
+import { defaultEnhancement, enhancementActive, enhancePixels, localMean, toneMapping, validateEnhancement } from '../print-enhancement'
 import { supportsDirectPdf } from '../print-output'
 
 const pixels = (values: number[]) => Uint8ClampedArray.from(values.flatMap(n => [n, n, n, 255]))
 describe('print scan enhancement', () => {
+  it.each(['gray', 'binary', 'color'] as const)('preserves byte semantics of global %s adjustments', (mode) => {
+    const source = Uint8ClampedArray.from({ length: 1024 }, (_, i) => (i * 17 + Math.floor(i / 4)) % 256)
+    source.set([120, 149, 125, 0, 120, 150, 125, 17])
+    for (const preserveColor of [false, true]) {
+      const s = { ...defaultEnhancement(), mode, gamma: 1.4, contrast: -8, brightness: 7, threshold: 121, preserveColor }
+      const actual = source.slice()
+      const expected = source.slice()
+      for (let p = 0; p < source.length; p += 4) {
+        const rgb = source.slice(p, p + 3)
+        if (mode === 'color' && preserveColor && Math.max(...rgb) - Math.min(...rgb) >= 30) { continue }
+        const mapped = rgb.map(value => toneMapping(value, s))
+        const [r, g, b] = mapped
+        const gray = Uint8Array.of(0.2126 * r + 0.7152 * g + 0.0722 * b)[0]
+        expected.set(mode === 'color' ? mapped : mapped.fill(mode === 'gray' ? gray : gray < s.threshold ? 0 : 255), p)
+      }
+      enhancePixels(actual, 256, 1, s)
+      expect(actual).toEqual(expected)
+    }
+  })
+
+  it.each([[1, 1, 127], [9, 19, 3], [1027, 9, 3], [19, 2, 7]])('matches clipped neighborhoods at %i × %i, radius %i', (width, height, radius) => {
+    const pixels = Uint8Array.from({ length: width * height }, (_, i) => (i * 71) % 256)
+    for (const squared of [false, true]) {
+      const expected = new Float32Array(pixels.length)
+      for (let i = 0; i < pixels.length; i++) {
+        const x = i % width
+        const y = Math.floor(i / width)
+        const left = Math.max(0, x - radius)
+        const right = Math.min(width - 1, x + radius)
+        const top = Math.max(0, y - radius)
+        const bottom = Math.min(height - 1, y + radius)
+        let sum = 0
+        for (let row = top; row <= bottom; row++) {
+          let rowSum = 0
+          for (let col = left; col <= right; col++) {
+            const v = pixels[row * width + col]
+            rowSum += squared ? v * v : v
+          }
+          sum += Math.fround(rowSum / (right - left + 1))
+        }
+        expected[i] = sum / (bottom - top + 1)
+      }
+      expect(localMean(pixels, width, height, radius, squared)).toEqual(expected)
+    }
+  })
+
   it('keeps default pixels intact and rejects invalid parameters', () => {
     const original = Uint8ClampedArray.from([30, 90, 200, 255])
     const data = original.slice()

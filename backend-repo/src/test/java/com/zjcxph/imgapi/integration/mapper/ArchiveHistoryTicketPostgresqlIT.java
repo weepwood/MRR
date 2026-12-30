@@ -11,6 +11,8 @@ import com.zjcxph.imgapi.service.ArchiveHistoryService;
 import com.zjcxph.imgapi.service.ExternalArchiveAccessService;
 import com.zjcxph.imgapi.service.ScanService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mybatis.spring.boot.test.autoconfigure.MybatisTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -49,7 +51,38 @@ class ArchiveHistoryTicketPostgresqlIT extends PostgresqlIntegrationTestSupport 
                 id, bah, sjh, document, "synthetic-history");
     }
 
-    @Test void singleSignedShelfFindsOnlySameDocumentAndRevokesAfterCorrection() throws Exception {
+    @Test
+    void disputedAnchorDoesNotDiscloseWhetherOtherAdmissionsExceedTheLimit() {
+        String card = "00000120000102001X";
+        stay("10271111", "722911", card);
+        stay("10271112", "723912", card);
+        stay("10271113", "724913", card);
+        var service = new ArchiveHistoryService(history);
+        assertThat(service.history("722911", 3)).hasSize(3);
+        assertThatThrownBy(() -> service.history("722911", 2))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.getCode()).isEqualTo(409);
+                    assertThat(e.getReasonCode()).isEqualTo("ARCHIVE_HISTORY_LIMIT");
+                });
+        jdbc.update("INSERT INTO app.mr_patient(bah,sjh) VALUES ('00722911',NULL)");
+        assertThat(service.history("722911", 1)).isEmpty();
+        assertThat(service.history("723912", 2)).extracting(ArchiveHistoryMapper.Stay::sjh)
+                .containsExactly("723912", "724913");
+    }
+
+    @Test
+    void missingAndSharedPlaceholderDocumentsDoNotJoinAdmissions() {
+        stay("10271111", "722911", null);
+        stay("10271112", "723912", "000000000000000000");
+        stay("10271113", "724913", "000000000000000000");
+        for (String shelf : List.of("722911", "723912", "724913")) {
+            assertThat(new ArchiveHistoryService(history).history(shelf, 1)).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"correction", "revocation", "logout", "expiry", "before-redemption", "expired-ticket"})
+    void singleSignedShelfFindsOnlySameDocumentAndRejectsStaleAccess(String change) throws Exception {
         String card = "00000120000102001X";
         stay("10109001", "78109001", card);
         stay("10109002", "78109002", card);
@@ -83,13 +116,34 @@ class ArchiveHistoryTicketPostgresqlIT extends PostgresqlIntegrationTestSupport 
         try {
             var ticket = service.createTicket(client.getClientId(),timestamp,nonce,signature,"POST",path,body,
                     "127.0.0.1",json.readValue(body, ExternalArchiveTicketRequest.class));
+            if ("before-redemption".equals(change) || "expired-ticket".equals(change)) {
+                if ("before-redemption".equals(change)) {
+                    jdbc.update("UPDATE app.mr_patient SET idcard=NULL WHERE sjh='78109002'");
+                } else {
+                    jdbc.update("UPDATE app.mr_external_archive_ticket SET expires_at=now() WHERE client_id=?", client.getClientId());
+                }
+                assertThatThrownBy(() -> service.consumeTicket(ticket.token(),"127.0.0.1"))
+                        .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",
+                        Integer.class, client.getClientId())).isZero();
+                return;
+            }
             var session = service.consumeTicket(ticket.token(),"127.0.0.1");
+            assertThatThrownBy(() -> service.consumeTicket(ticket.token(),"127.0.0.1"))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
             var grant = service.requireSession(session.token());
             assertThat(grant.cases()).extracting(item -> item.getSjh()).containsExactly("78109001","78109002");
             assertThat(grant.allows("10109001","78109003")).isFalse();
             assertThat(jdbc.queryForObject("SELECT grant_json::text FROM app.mr_external_archive_session WHERE client_id=?",
                     String.class,client.getClientId())).doesNotContain(card,"synthetic-history");
-            jdbc.update("UPDATE app.mr_patient SET idcard=NULL WHERE sjh='78109002'");
+            switch (change) {
+                case "correction" -> jdbc.update("UPDATE app.mr_patient SET idcard=NULL WHERE sjh='78109002'");
+                case "revocation" -> client.setHistoryEnabled(false);
+                case "logout" -> service.revokeSession(session.token());
+                case "expiry" -> jdbc.update("UPDATE app.mr_external_archive_session SET expires_at=now() WHERE client_id=?",
+                        client.getClientId());
+                default -> throw new AssertionError(change);
+            }
             assertThatThrownBy(() -> service.requireSession(session.token())).isInstanceOfSatisfying(
                     BusinessException.class, e -> assertThat(e.getCode()).isEqualTo(401));
         } finally {

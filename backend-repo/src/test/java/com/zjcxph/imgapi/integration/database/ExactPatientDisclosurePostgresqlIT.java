@@ -231,7 +231,11 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
                 .isEqualTo(expected);
     }
 
-    @Test void historyKeepsAnchorThenOrdersFullDatesClocksAndUnknownTimesByCalendar() {
+    // Roll back all six extra stays, even on failure. Other tests commit fixtures
+    // for cross-connection checks and only remove MASTER and OTHER in cleanup().
+    @Test
+    @Transactional
+    void historyKeepsAnchorThenOrdersFullDatesClocksAndUnknownTimesByCalendar() {
         anotherStay(CARD, BAH, "7400292");
         jdbc.update("UPDATE app.mr_patient SET ruyuan=DATE '2023-01-01' WHERE archive_id=?", MASTER);
         jdbc.update("UPDATE app.mr_patient SET ruyuan=DATE '2024-01-01', admissiontime='22:11' WHERE archive_id=?", OTHER);

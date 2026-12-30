@@ -30,6 +30,12 @@ Pages 演示工作流在 PR 上按改动范围选择：仅明确列入展示层�
 恢复命令：`gh workflow run deploy-pages-demo.yml --ref main`。手动恢复只解析最新已公开的稳定 Release，不接受任意开发分支或未发行 SHA。线上身份见 `https://weepwood.github.io/MRR/build-info.json`（version、source_sha、mode=mock）；失败时查看部署 job，不把仅 build 成功解释为更新。V1.2.3 的旧发布工作流在此修复之前已按固定 SHA 启动，不会自动取得新调用逻辑，待该版本正式发布且修复合入后用上述手动入口补部署。
 
 
+### 隔离并行与离线包复用（2026-12-30）
+
+需要 PostgreSQL 的 PR 验证与正式候选构建均启用两个独立服务，映射端口 5431、5432。测试报告必须来自两者，缺失类、失败或跳过都会阻断。macOS、Linux 本机可执行 `../mrr python3 scripts/local_backend_verify.py --scope all --parallel` 在临时回环端口复现，去掉 `--parallel` 可用原串行路径。
+
+PG16 缓存只保存固定版本的离线子包，准备和嵌入阶段均核对长度与摘要。损坏时中止并废弃错误缓存，避免跳过校验。浏览器预热仍覆盖全部原路由。完整测量、限制、测试证据与回退顺序见[应用、测试与发布性能复核](performance-cycle-20261230.md)。
+
 ### Maven 缓存与 CI 故障诊断（2026-12-07）
 
 - 实际证据：Pages 修复 PR #926 的 Quality Gate 47832947807 在解析 Spring Boot Maven Plugin 4.2.0 时收到 HTTP 429，随后候选和聚合门禁连锁失败；Pages PR 冒烟和 governance 成功。main run 47829708271 中，`security / audit` 13:22:36 UTC 先保存共享 Maven 依赖缓存（约 15.7 MB），`integration / build` 13:30:22 UTC 无法占用同一不可变键；较早成功的完整缓存约 145.9 MB。缓存大小是辅助证据，不能独立证明完整性。

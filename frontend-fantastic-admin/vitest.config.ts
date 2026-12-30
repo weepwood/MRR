@@ -18,6 +18,14 @@ export default defineConfig({
     },
   },
   test: {
+    // Reuse workers, not a shared page: each file gets a separate VM and jsdom window.
+    // Bound long watch sessions and retain the --pool=forks diagnostic override.
+    pool: 'vmThreads',
+    // The app entry uses production-only virtual modules. Transform tests on demand.
+    deps: { optimizer: { client: { enabled: false } } },
+    isolate: true,
+    vmMemoryLimit: '512MB',
+    maxWorkers: 4,
     environment: 'jsdom',
     globals: true,
     restoreMocks: true,

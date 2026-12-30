@@ -129,11 +129,30 @@ async function warmRoute(page: Page, route: string) {
 setup('预热 mock 开发服务器与全部用例路由', async ({ browser, page }) => {
   setup.setTimeout(600_000)
 
-  for (const route of AUTHENTICATED_ROUTES) {
-    await warmRoute(page, route)
+  const [first, ...routes] = AUTHENTICATED_ROUTES
+  const signedIn = await page.context().storageState()
+  // Compile the shared entry once. Then keep at most three navigations in flight.
+  // Independent contexts prevent concurrent tabs from changing each other's session.
+  await warmRoute(page, first)
+  const concurrency = 3
+  const lanes = Array.from({ length: concurrency }, async (_, lane) => {
+    const context = await browser.newContext({ storageState: signedIn })
+    try {
+      const worker = await context.newPage()
+      for (let i = lane; i < routes.length; i += concurrency) {
+        await warmRoute(worker, routes[i])
+      }
+    }
+    finally {
+      await context.close()
+    }
+  })
+  const results = await Promise.allSettled(lanes)
+  for (const result of results) {
+    if (result.status === 'rejected') { throw result.reason }
   }
 
-  const anonymousContext = await browser.newContext()
+  const anonymousContext = await browser.newContext({ storageState: { cookies: [], origins: [] } })
   try {
     const anonymousPage = await anonymousContext.newPage()
     for (const route of ANONYMOUS_ROUTES) {

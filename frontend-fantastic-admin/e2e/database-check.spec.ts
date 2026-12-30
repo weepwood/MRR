@@ -1,0 +1,26 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from '@playwright/test'
+
+test('病案工作台直接检查、复核和下载脱敏汇总，窄屏不横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/archive-workbench')
+  const panel = page.getByRole('region', { name: '数据库检查', exact: true })
+  await expect(panel).toBeVisible()
+  await panel.getByRole('button', { name: '一键检查' }).click()
+  await expect(panel).toContainText('检查完成')
+  await page.screenshot({ path: test.info().outputPath('workbench-1366.png') })
+  await panel.getByRole('button', { name: /查看结果/ }).click()
+  await expect(panel).toContainText('历史行待验证')
+  await page.screenshot({ path: test.info().outputPath('workbench-result.png') })
+  const download = page.waitForEvent('download')
+  await panel.getByRole('button', { name: '导出脱敏汇总' }).click()
+  const text = await readFile(await (await download).path(), 'utf8')
+  expect(text).toContain('不足5')
+  expect(text).toContain('已隐藏')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(panel.getByRole('button', { name: '导出脱敏汇总' })).toBeInViewport()
+  await expect.poll(() => panel.evaluate(el => el.clientWidth)).toBeGreaterThan(300)
+  await expect.poll(() => panel.locator('table').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('workbench-mobile.png') })
+})

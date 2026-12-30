@@ -34,6 +34,7 @@ import ArchiveManifestCard from './ArchiveManifestCard.vue'
 import ArchiveReconciliationWorkbench from './components/ArchiveReconciliationWorkbench.vue'
 import ArchiveScanInspector from './components/ArchiveScanInspector.vue'
 import CensusWorkbench from './components/CensusWorkbench.vue'
+import DatabaseCheckPanel from './components/DatabaseCheckPanel.vue'
 import { qualityRuleCount, qualityRuleScope, qualityRunCount, qualityRunNote } from './components/quality-observation-semantics'
 import QualityCaseReview from './components/QualityCaseReview.vue'
 import RelationCoverageCard from './components/RelationCoverageCard.vue'
@@ -638,6 +639,7 @@ onMounted(() => {
         <MrrWorkspaceSwitch workspace="relations" :current="archiveOnly ? '/archive-workbench' : '/data-relations'" />
       </template>
     </MrrPageHeader>
+    <DatabaseCheckPanel v-if="canRunChecks" />
 
     <AppEmpty v-if="archiveOnly && !canReadQualitySamples" description="病案核对需要病案读取权限">
       <template #detail>

@@ -7,6 +7,7 @@ existing data directory. This is a developer-run entry point, not a service.
 from __future__ import annotations
 
 import argparse
+import errno
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -36,6 +37,11 @@ SCOPES = {
         "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest",
         "-Dit.test=DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
         "DataQualityRepairOrderPostgresqlIT,QualityCaseReviewPostgresqlIT,DataRelationOverviewPostgresqlIT",
+    ),
+    "database-check-load": (
+        "-Dtest=DatabaseCheckServiceTest",
+        "-Dit.test=DatabaseCheckCapacityExperiment",
+        "-Djacoco.skip=true",
     ),
     "query-throughput": (
         "-Dtest=PatientServiceTest",
@@ -419,6 +425,20 @@ def local_port() -> int:
         return probe.getsockname()[1]
 
 
+def _remove_stopped_data(data: Path) -> None:
+    try:
+        shutil.rmtree(data)
+    except OSError as failure:
+        # Finder can recreate .DS_Store between the final unlink and rmdir.
+        # Retry only this final directory removal, never recurse into unexpected leftovers.
+        metadata = data / ".DS_Store"
+        if (failure.errno != errno.ENOTEMPTY or data.is_symlink() or
+                list(data.iterdir()) != [metadata] or metadata.is_symlink() or not metadata.is_file()):
+            raise
+        metadata.unlink()
+        data.rmdir()
+
+
 def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     # A short, private path also avoids macOS UNIX socket path length limits.
     parent = postgres_temp_parent()
@@ -461,6 +481,11 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
 
         command([pg / "initdb", "-D", data, "-U", "imgapi", "--auth=scram-sha-256",
                  "--pwfile", pwfile, "--no-locale", "-E", "UTF8"], log=prefix + "init.log")
+        if scope == "database-check-load":
+            # Duration records for this invocation's synthetic statements only.
+            with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
+                config.write("\nlog_line_prefix = 'T12|%d|'\nlog_min_duration_statement = 100\n"
+                             "log_parameter_max_length = 0\nlog_timezone = 'UTC'\n")
         if scope == "w4-bypass":
             # Private synthetic log only. Do not log rejected SQL statements or bind values.
             with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
@@ -487,6 +512,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
                         MRR_TEST_POSTGRES_DATA=str(data.resolve()),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if scope == "database-check-load":
+            test_env["MRR_CHECK_LOAD_LAB"] = "synthetic"
         if scope == "query-throughput":
             test_env["MRR_QUERY_THROUGHPUT_LAB"] = "synthetic"
         if scope == "native-backup":
@@ -539,9 +566,9 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         servers.close()
         # Retain failed labs for diagnosis; delete only our new data directory on success.
         if result == 0:
-            shutil.rmtree(data)
+            _remove_stopped_data(data)
             if second.exists():
-                shutil.rmtree(second)
+                _remove_stopped_data(second)
             print("PASS Maven verify; isolated cluster stopped; logs retained", flush=True)
         else:
             print(f"FAIL or interrupted; private synthetic lab retained: {lab}", flush=True)

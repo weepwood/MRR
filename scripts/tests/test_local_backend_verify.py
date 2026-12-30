@@ -1,3 +1,4 @@
+import errno
 import os
 from pathlib import Path
 import subprocess
@@ -9,6 +10,21 @@ from scripts import local_backend_verify as runner
 
 
 class NativeBackendVerifyTest(unittest.TestCase):
+    def test_cleanup_only_retries_finder_metadata_after_shutdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "data"
+            directory.mkdir()
+            other = directory / "unrecognized"
+            other.touch()
+            (directory / ".DS_Store").touch()
+            with patch.object(runner.shutil, "rmtree", side_effect=OSError(errno.ENOTEMPTY, "nonempty")):
+                with self.assertRaises(OSError):
+                    runner._remove_stopped_data(directory)
+                self.assertTrue(other.exists())
+                other.unlink()
+                runner._remove_stopped_data(directory)
+            self.assertFalse(directory.exists())
+
     def test_environment_does_not_inherit_business_connections(self):
         with patch.dict(os.environ, {
             "PATH": "/usr/bin", "HOME": "/synthetic",

@@ -207,9 +207,46 @@ class UnitExecutionTest(unittest.TestCase):
 
 
 class ForkEvidenceTest(unittest.TestCase):
+    def test_shard_ownership_and_failure_propagation(self):
+        workflow = (ROOT / '.github/workflows/quality-gate.yml').read_text()
+        backend = workflow.split('\n  backend:\n', 1)[1].split('\n  integration:\n', 1)[0]
+        self.assertIn('fail-fast: false', backend)
+        self.assertIn("""fromJSON(needs.scope.outputs.postgres == 'true' && '["unit","postgres"]' || '["unit"]')""", backend)
+        unit, database = backend.split('- name: Unit tests and optional recovery package')[1].split('- name: Actual PostgreSQL shard')
+        database, artifacts = database.split('- name: Share the same backend JAR')
+        self.assertIn("if: matrix.shard == 'unit'", unit)
+        self.assertIn("needs.scope.outputs.postgres == 'true' || needs.scope.outputs.recovery == 'true'", unit)
+        self.assertIn('clean "$GOAL"', unit)
+        self.assertIn('check_unit_execution.py', unit)
+        self.assertIn("if: matrix.shard == 'postgres'", database)
+        self.assertIn('clean test-compile failsafe:integration-test failsafe:verify', database)
+        self.assertIn('check_test_execution.py', database)
+        for step in (unit, database):
+            self.assertIn('set -euo pipefail', step)
+            for forbidden in ('skipTests', 'skipITs', 'continue-on-error', '|| true'):
+                self.assertNotIn(forbidden, step)
+        self.assertIn("if: matrix.shard == 'unit' && needs.scope.outputs.recovery == 'true'", artifacts)
+        self.assertIn('backend-failure-${{ matrix.shard }}-', artifacts)
+        self.assertIn('needs: [scope, backend, integration]', workflow)
+        self.assertIn('frontend, backend, integration', workflow.split('  pr-gate:', 1)[1])
+
+    def test_type_metadata_is_narrow_and_cannot_replace_invocation(self):
+        workflow = (ROOT / '.github/workflows/quality-gate.yml').read_text()
+        cache = workflow.split('- name: Reuse exact type analysis', 1)[1].split('- name:', 1)[0]
+        self.assertNotIn('restore-keys', cache)
+        self.assertEqual(cache.count('.tsbuildinfo'), 2)
+        for source in ('src/**', 'vite/**', 'tsconfig*.json', 'pnpm*.yaml', '.node-version', 'package.json'):
+            self.assertIn('frontend-fantastic-admin/' + source, cache)
+        self.assertIn('pnpm lint:tsc', workflow)
+        self.assertIn('pnpm test:run', workflow)
+        self.assertNotIn('fsModuleCache', workflow)
+        weekly = (ROOT / '.github/workflows/scheduled-qualification.yml').read_text()
+        self.assertIn('node --test scripts/type-cache.test.mjs', weekly)
+        self.assertNotIn('tsbuildinfo', (ROOT / '.github/workflows/windows-release-package.yml').read_text())
+
     def test_pr_forks_are_conditional_and_require_all_reports(self):
         workflow = (ROOT / '.github/workflows/quality-gate.yml').read_text(encoding='utf-8')
-        service = "needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || ''"
+        service = "matrix.shard == 'postgres' && 'postgres:16-alpine' || ''"
         self.assertEqual(workflow.count(service), 4)
         for port in ('5431', '5432', '5433', '5434'):
             self.assertIn(f"ports: ['{port}:5432']", workflow)

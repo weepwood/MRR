@@ -43,6 +43,8 @@ jobs:
             --baseline ../quality/frontend-coverage-baseline.json \
             --fail-on-regression \
             --github-summary "${GITHUB_STEP_SUMMARY}"
+      - name: Verify incremental type checks with invalid and repaired inputs
+        run: node --test scripts/type-cache.test.mjs
 
   backend-coverage:
     runs-on: ubuntu-latest

@@ -32,15 +32,15 @@ Pages 演示工作流在 PR 上按改动范围选择：仅明确列入展示层�
 
 ### 隔离并行与离线包复用（2026-12-30）
 
-需要 PostgreSQL 的 PR 验证与正式候选构建均启用两个独立服务，映射端口 5431、5432。测试报告必须来自两者，缺失类、失败或跳过都会阻断。macOS、Linux 本机可执行 `../mrr python3 scripts/local_backend_verify.py --scope all --parallel` 在临时回环端口复现，去掉 `--parallel` 可用原串行路径。
+需要 PostgreSQL 的 PR 验证、完整候选和每周验证均启用四个独立服务，映射端口 5431 至 5434。集成测试报告必须覆盖全部分配端口，核对所有 `*IT.java`、用例计数与身份，缺失、重复、失败或跳过都会阻断。macOS、Linux 本机可执行 `../mrr python3 scripts/local_backend_verify.py --scope all --parallel --forks 4` 在临时回环端口复现。`--parallel` 默认双库，`--forks` 支持 2、3、4。不带这两个参数可用原串行路径。
 
 PG16 缓存只保存固定版本的离线子包，准备和嵌入阶段均核对长度与摘要。损坏时中止并废弃错误缓存，避免跳过校验。浏览器预热仍覆盖全部原路由。完整测量、限制、测试证据与回退顺序见[应用、测试与发布性能复核](performance-cycle-20261230.md)。
 
 ### 全量测试与候选组装（2026-12-30 复测）
 
-后端 PR 单测及完整双库验证使用两个复用的 Surefire 进程。嵌套测试由外层类发现，`scripts/check_unit_execution.py` 核对源码中的测试类、实际报告、重复用例与跳过情况。真实 PostgreSQL 仍按原规则检查两个端口及应执行类。只在 Maven 启动进程追加快速编译参数，单测保留分层编译，集成测试的 JVM 参数保持原样。
+仅单测的 PR 使用两个复用的 Surefire 进程。启用独立数据库的作业通过 `mrr.ci.forks` 为 Surefire 和 Failsafe 各自的执行阶段指定相同的并发度。嵌套测试由外层类发现，`scripts/check_unit_execution.py` 核对源码中的测试类、实际报告、重复用例与跳过情况。真实 PostgreSQL 按分配的端口集合及应执行类全量检查。Maven 启动进程追加快速编译参数，单测保留分层编译，集成测试的 JVM 参数保持原样。构建与本地验证使用 `--ignore-transitive-repositories`，仅从显式配置的仓库解析依赖。新增依赖若需专用仓库，必须先检查项目的仓库配置。
 
-完整候选在发布身份及部署源校验后并行执行后端、前端和管理器。仅完整构建需要管理器，限制其 `GOMAXPROCS=2`，两项固定依赖准备完成后才做静态检查、竞态测试和生成可执行文件。所有分支都要收集退出状态，任一出错即阻断后续嵌入与组装。手动独立 JAR 诊断一次运行 `clean package`，保留单测及 JaCoCo。详见[复测记录](performance-coverage-20261230.md)与[覆盖率约定](test-coverage-contract.md)。
+完整候选在发布身份及部署源校验后并行执行后端、前端和管理器。仅完整构建需要管理器，限制其 `GOMAXPROCS=2`，两项固定依赖准备完成后才做静态检查、竞态测试和生成可执行文件。所有分支都要收集退出状态，任一出错即阻断后续嵌入与组装。手动独立 JAR 诊断一次运行 `clean package`，保留单测及 JaCoCo。缓存未命中时并发下载 Nginx、WinSW 和许可文件，收齐退出状态并严格校验固定摘要后才解压。候选 ZIP 对已压缩的文件直接存储，其余条目使用 Deflate 1。详见[复测记录](performance-coverage-20261230.md)、[第三轮性能复测](verification-round-three-20261230.md)与[覆盖率约定](test-coverage-contract.md)。
 
 ### Maven 缓存与 CI 故障诊断（2026-12-07）
 

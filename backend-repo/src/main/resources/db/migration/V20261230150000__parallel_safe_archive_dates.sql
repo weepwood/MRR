@@ -3,7 +3,9 @@
 CREATE OR REPLACE FUNCTION app.try_parse_date(p_value text)
 RETURNS date
 LANGUAGE plpgsql
-IMMUTABLE STRICT PARALLEL SAFE
+-- Avoid overpricing a validated date. A lower estimate can still favor the
+-- expression index over a whole-table parse for broad date aggregations.
+IMMUTABLE STRICT PARALLEL SAFE COST 50
 AS $$
 DECLARE
     value text := btrim(p_value);

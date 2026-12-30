@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Test only. A new Unix socket and database are mandatory. No external database parameter.
+set -euo pipefail
+umask 077
+root="$(cd "$(dirname "$0")/../../.." && pwd)"
+: "${PGBIN:?Set PGBIN to the PostgreSQL 16 bin directory}"
+export PATH="$PGBIN:$PATH"
+[[ "$(postgres --version)" == *" 16."* ]]
+work="$(mktemp -d "${TMPDIR:-/tmp}/mrr-gov.XXXXXXXX")"
+cleanup() {
+  if [[ -f "$work/data/postmaster.pid" ]]; then
+    pg_ctl -D "$work/data" -m fast -w stop >/dev/null || return
+  fi
+  [[ "$work" = */mrr-gov.???????? ]] && rm -rf "$work"
+}
+trap cleanup EXIT
+initdb -D "$work/data" -U fixture --no-locale --encoding=UTF8 --auth-host=reject --auth-local=trust >"$work/init.log"
+pg_ctl -D "$work/data" -l "$work/postgres.log" -o "-h '' -k $work -p 55418" -w start >/dev/null
+sql() {
+  env -i PATH="$PATH" HOME="$work" PGOPTIONS="-c search_path=app,public" \
+    psql -Xwq -h "$work" -p 55418 -U "$1" -d postgres -v ON_ERROR_STOP=1 "${@:2}"
+}
+dir="$root/mrr-db/diagnostics/governance"
+sql fixture -c 'CREATE SCHEMA app'
+for file in "$root"/backend-repo/src/main/resources/db/migration/V*.sql; do
+  if [[ -f "$file.conf" ]] || grep -qi 'create.*index concurrently' "$file"; then
+    sql fixture -f "$file" >/dev/null
+  else
+    sql fixture -1 -f "$file" >/dev/null
+  fi
+done
+sql fixture <<'SQL'
+CREATE ROLE audit_fixture LOGIN;
+GRANT USAGE ON SCHEMA app TO audit_fixture;
+GRANT SELECT ON ALL TABLES IN SCHEMA app TO audit_fixture;
+ALTER ROLE audit_fixture SET default_transaction_read_only=on;
+SQL
+# Exercise the documented psql export path against this disposable socket only.
+cat > "$work/service.conf" <<CONFIG
+[mrr_review_copy]
+host=$work
+port=55418
+user=audit_fixture
+dbname=postgres
+CONFIG
+for name in 01-readiness 02-summary; do
+  env -i PATH="$PATH" HOME="$work" PGSERVICEFILE="$work/service.conf" \
+    psql -X -q -w -v ON_ERROR_STOP=1 --csv -d "service=mrr_review_copy" -f "$dir/$name.sql" -o "$work/$name.csv"
+done
+mv "$work/01-readiness.csv" "$work/check.csv"
+if grep -q STOP "$work/check.csv"; then cat "$work/check.csv"; exit 1; fi
+grep -q 'fk.mr_scan,REVIEW_HISTORY' "$work/check.csv"
+grep -q 'patient_unique_archive_id,OK' "$work/check.csv"
+grep -q 'trigger.trg_mr_statistics_sync_archive,OK' "$work/check.csv"
+mv "$work/02-summary.csv" "$work/empty.csv"
+# Only this private synthetic cluster has impossible historical states injected.
+sql fixture <<'SQL'
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO app.mr_archive (id,bah,sjh) VALUES
+ (1,'11000211','722211'), (2,'11000211','722212'), (3,'732211',null),
+ (4,'12000213','722213'), (5,'13000213','00722213'), (6,'0','0');
+INSERT INTO app.mr_patient (id,bah,sjh,archive_id,idcard) VALUES
+ (1,'11000211','00722211',1,'private-A'),(2,'11000211','722212',null,'private-A'),
+ (3,'00722211',null,null,'private-B'),(4,'11000211','722211',null,null),
+ (5,'732211',null,2,'private-X'),(6,'12000213','722213',null,'private-Y');
+INSERT INTO app.mr_statistics (id,bah,sjh,archive_id) VALUES
+ (1,'11000211','722211',1),(2,'11000211','722212',2),(3,'11000211','722212',666),
+ (4,'11000211',null,null),(5,'899991',null,null);
+INSERT INTO app.mr_archive_box_record (bah,sjh,box_no,archive_id) VALUES
+ ('11000211','722211','private-z',2),('11000211','722212','private-y',null);
+INSERT INTO app.mr_scan (id,bah,sjh,archive_id,uploadflag,filename) VALUES
+ (1,'11000211','722211',1,1,'private.jpg'),(2,'11000211','722211',1,1,'private.jpg'),
+ (3,'11000211','722212',2,0,'private.jpg'),(4,'11000211','722212',null,1,'private.jpg'),
+ (5,'11000211','722212',1,1,'private.jpg'),(6,null,'722211',null,1,'private.jpg');
+COMMIT;
+SQL
+for file in "$dir"/*.sql; do
+  sql audit_fixture --csv -f "$file" > "$work/$(basename "$file").csv"
+done
+sql fixture <<'SQL'
+BEGIN;
+SET LOCAL session_replication_role=replica;
+INSERT INTO app.mr_scan (id,bah,sjh,archive_id,uploadflag,filename)
+VALUES (7,'11000211','722212',1,1,'private.jpg');
+COMMIT;
+SQL
+sql audit_fixture --csv -f "$dir/05-priority.sql" > "$work/combined.csv"
+sed 's/0::bigint AS after_group, 100 AS page_size/1::bigint AS after_group, 1 AS page_size/' "$dir/05-priority.sql" | sql audit_fixture --csv > "$work/next.csv"
+# A successful query through a policy-filtered view of the table must never count as a complete run.
+sql fixture -c 'GRANT UPDATE (archive_id) ON app.mr_patient TO audit_fixture'
+sql audit_fixture --csv -f "$dir/01-readiness.sql" > "$work/writable"
+grep -q 'mr_patient,STOP' "$work/writable"
+sql fixture -c 'REVOKE UPDATE (archive_id) ON app.mr_patient FROM audit_fixture; ALTER TABLE app.mr_patient ENABLE ROW LEVEL SECURITY'
+sql audit_fixture --csv -f "$dir/01-readiness.sql" > "$work/partial"
+grep -q 'mr_patient,STOP' "$work/partial"
+if sql audit_fixture --csv -f "$dir/02-summary.sql" > "$work/filtered" 2>/dev/null; then exit 1; fi
+test ! -s "$work/filtered"
+sql fixture -c 'ALTER TABLE app.mr_patient DISABLE ROW LEVEL SECURITY; REVOKE SELECT ON app.mr_patient FROM audit_fixture'
+sql audit_fixture --csv -f "$dir/01-readiness.sql" > "$work/permissions"
+grep -q 'mr_patient,STOP' "$work/permissions"
+if sql audit_fixture --csv -f "$dir/02-summary.sql" >"$work/refused" 2>/dev/null; then exit 1; fi
+test ! -s "$work/refused"
+python3 - "$work" <<'PY'
+import csv,sys
+from pathlib import Path
+d=Path(sys.argv[1])
+def rows(filename):
+    text=(d/filename).read_text()
+    assert 'private' not in text
+    return list(csv.DictReader(text.splitlines()))
+empty=rows('empty.csv')
+assert len(empty)==10 and all(r['row_count']=='0' for r in empty)
+data=rows('02-summary.sql.csv')
+assert not any('722211' in str(r) or '11000211' in str(r) for r in data)
+def count(source,link,finding=None,scope=None):
+    return sum(int(r['row_count']) for r in data if r['source']==source and r['link_state']==link
+               and (finding is None or finding==r['finding']) and (scope is None or scope==r['scope']))
+for src,total in {'主档':6,'住院':6,'统计':5,'扫描':6,'装箱':2}.items():
+    assert count(src,'TOTAL')==total
+    assert sum(int(r['row_count']) for r in data if r['source']==src and r['link_state'] not in ('CROSS_CHECK','TOTAL'))==total
+assert count('扫描','LINKED_MATCH',scope='有效')==2
+assert count('扫描','LINKED_MATCH',scope='失效')==1
+assert count('扫描','UNLINKED','SHELF_ONLY_CANDIDATE')==1
+assert count('住院','UNLINKED','AMBIGUOUS')==1
+assert count('住院','UNLINKED','UNIQUE_MATCH')==2
+assert count('统计','ORPHAN')==1
+assert count('统计','CROSS_CHECK','NO_ACTIVE_SCAN')==1
+assert count('装箱','LINKED_WRONG_TARGET')==1
+assert count('证件','CROSS_CHECK','PATIENT_SHELF_ID_CONFLICT')==1
+review=rows('03-review-page.sql.csv')
+assert len(review)==25
+assert all('722211' not in str(r) and '11000211' not in str(r) for r in review)
+assert [r['patient_source_id'] for r in rows('04-conflict-groups.sql.csv')]==['1','3','4']
+queue=rows('05-priority.sql.csv')
+assert queue and all(r['link_state'] in ('MASTER_REVIEW','ORPHAN','LINKED_WRONG_TARGET','LINKED_CODE_CONFLICT') for r in queue)
+assert all('722211' not in str(r) and '11000211' not in str(r) for r in queue)
+for src in ('主档','住院','统计','扫描','装箱'):
+    for link in ('MASTER_REVIEW','ORPHAN','LINKED_WRONG_TARGET','LINKED_CODE_CONFLICT'):
+        assert sum(int(r['affected_rows']) for r in queue if r['source']==src and r['link_state']==link)==count(src,link)
+combined=rows('combined.csv')
+assert combined[0]['source']=='扫描' and combined[0]['example_source_id']=='5'
+assert combined[0]['affected_rows']=='2' and int(combined[0]['total_groups'])==len(combined)
+assert rows('next.csv')==combined[1:2]
+print('PASS isolated PostgreSQL 16, five reports, privacy, partial permissions, empty tables and 25 source rows')
+PY
+
+python3 "$dir/compare.py" "$work/empty.csv" "$work/02-summary.sql.csv" >"$work/diff"
+grep -q '住院未关联.*+4' "$work/diff"
+if python3 "$dir/compare.py" "$work/empty.csv" "$work/03-review-page.sql.csv" >/dev/null 2>&1; then exit 1; fi
+sed '/,TOTAL,/d' "$work/02-summary.sql.csv" > "$work/truncated.csv"
+if python3 "$dir/compare.py" "$work/empty.csv" "$work/truncated.csv" >/dev/null 2>&1; then exit 1; fi
+echo 'PASS comparison and rejection of incomplete or detailed files'

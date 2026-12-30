@@ -84,7 +84,8 @@ class CsvExportConnectionPostgresqlIT extends PostgresqlIntegrationTestSupport {
                                      select state, xact_start is not null
                                      from pg_stat_activity
                                      where pid=? and pid<>pg_backend_pid() and datname=current_database()
-                                       and query like 'select candidate.%' and query like '%from mr_patient%'
+                                       and query like 'select % as volume_rows,% as last_exported%'
+                                       and query like '%from mr_patient%'
                                      """)) {
                             statement.setInt(1, held.unwrap(org.postgresql.PGConnection.class).getBackendPID());
                             try (var rows = statement.executeQuery()) {

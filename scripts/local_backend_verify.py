@@ -28,6 +28,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "archive-governance": (
+        "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest",
+        "-Dit.test=DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
+        "DataQualityRepairOrderPostgresqlIT,QualityCaseReviewPostgresqlIT,DataRelationOverviewPostgresqlIT",
+    ),
     "query-throughput": (
         "-Dtest=PatientServiceTest",
         "-Dit.test=QueryThroughputExperiment",
@@ -39,7 +44,7 @@ SCOPES = {
     ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
-        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
+        "-Dit.test=CoreDataExchangePostgresqlIT,CsvExportConnectionPostgresqlIT,DataExchangeValidationPostgresqlIT,"
         "ScanImportProtectionPostgresqlIT,ScanImportCacheInvalidationPostgresqlIT",
     ),
     "migration-history": (

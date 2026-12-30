@@ -425,6 +425,22 @@ def local_port() -> int:
         return probe.getsockname()[1]
 
 
+def fork_ports() -> tuple[int, int]:
+    """Map Failsafe fork numbers 1 and 2 to a free pair on IPv4 loopback."""
+    for _ in range(32):
+        prefix = local_port() // 10
+        pair = (prefix * 10 + 1, prefix * 10 + 2)
+        try:
+            with socket.socket() as first, socket.socket() as second:
+                first.bind(("127.0.0.1", pair[0]))
+                second.bind(("127.0.0.1", pair[1]))
+                return pair
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+    raise RuntimeError("No free PostgreSQL port pair for isolated forks")
+
+
 def _remove_stopped_data(data: Path) -> None:
     try:
         shutil.rmtree(data)
@@ -439,7 +455,10 @@ def _remove_stopped_data(data: Path) -> None:
         data.rmdir()
 
 
-def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
+def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False) -> int:
+    if parallel and scope != "all":
+        raise ValueError("--parallel requires --scope all")
+    ports = fork_ports() if parallel else None
     # A short, private path also avoids macOS UNIX socket path length limits.
     parent = postgres_temp_parent()
     if shutil.disk_usage(parent).free < MIN_FREE_BYTES:
@@ -466,7 +485,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
             raise RuntimeError(f"{Path(args[0]).name} failed ({completed.returncode}); see private lab logs")
         return completed.stdout.strip()
 
-    def start_instance(data, prefix):
+    def start_instance(data, prefix, port=None):
         started = False
 
         def stop():
@@ -492,7 +511,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                 config.write("\nlog_line_prefix = 'MRR_BYPASS|%p|%u|%c|%e| '\n"
                              "log_min_error_statement = panic\nlog_error_verbosity = terse\n"
                              "log_statement = 'none'\nlog_min_messages = error\n")
-        port = local_port()
+        port = port or local_port()
         servers.callback(stop)
         command([pg / "pg_ctl", "-D", data, "-l", lab / (prefix + "postgres.log"), "-w", "-t", "30",
                  "-o", f"-h 127.0.0.1 -p {port} -k {shlex.quote(str(sock))}", "start"],
@@ -508,10 +527,18 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         return f"jdbc:postgresql://127.0.0.1:{port}/imgapi"
 
     second = lab / "data2"
+    sibling = lab / "fork2"
     try:
-        test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
+        mvn = maven_command(scope)
+        test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, "", ports[0] if ports else None),
                         MRR_TEST_POSTGRES_DATA=str(data.resolve()),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if ports:
+            # A separate third cluster remains dedicated to the cross-cluster identity test.
+            start_instance(sibling, "fork2-", ports[1])
+            mvn[-2:-2] = ["-Pci-isolated-it", f"-Dmrr.ci.portPrefix={ports[0] // 10}"]
+            # No single data directory represents both forks. Never authorize a restart here.
+            del test_env["MRR_TEST_POSTGRES_DATA"]
         if scope == "database-check-load":
             test_env["MRR_CHECK_LOAD_LAB"] = "synthetic"
         if scope == "query-throughput":
@@ -530,7 +557,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                             MRR_W5_RESTART_PG_CTL=str((pg / "pg_ctl").resolve()))
         print(f"Running Maven scope {scope}; logs: {lab / 'maven.log'}", flush=True)
         with (lab / "maven.log").open("w", encoding="utf-8") as log:
-            result = subprocess.run(maven_command(scope), cwd=BACKEND, env=test_env,
+            result = subprocess.run(mvn, cwd=BACKEND, env=test_env,
                                     stdout=log, stderr=subprocess.STDOUT).returncode
         if result == 0 and scope == "route04-soak":
             # Same private cluster, actual server restart plus fresh Maven/JVM/pool.
@@ -557,7 +584,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                 from .check_test_execution import validate
             else:
                 from check_test_execution import validate
-            problems = validate(BACKEND / "target/failsafe-reports", expected_integrations(scope))
+            problems = validate(BACKEND / "target/failsafe-reports", expected_integrations(scope),
+                                local_fork_ports=ports)
             if problems:
                 result = 1
                 print("\n".join(problems), file=sys.stderr)
@@ -567,6 +595,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         # Retain failed labs for diagnosis; delete only our new data directory on success.
         if result == 0:
             _remove_stopped_data(data)
+            if sibling.exists():
+                _remove_stopped_data(sibling)
             if second.exists():
                 _remove_stopped_data(second)
             print("PASS Maven verify; isolated cluster stopped; logs retained", flush=True)
@@ -578,6 +608,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", choices=SCOPES, default="all")
+    parser.add_argument("--parallel", action="store_true", help="Use two independent forks for --scope all")
     parser.add_argument("--pg-bin", type=Path)
     parser.add_argument("--java-home", type=Path)
     parser.add_argument("--check", action="store_true", help="Check prerequisites only; no database startup")
@@ -594,7 +625,7 @@ def main() -> int:
             print("PASS native tool prerequisites; no database started or contacted")
             print("Maven scope:", args.scope)
             return 0
-        return run_lab(pg, env, args.scope)
+        return run_lab(pg, env, args.scope, parallel=args.parallel)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

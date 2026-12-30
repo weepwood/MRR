@@ -4,7 +4,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=False) -> list[str]:
+def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=False,
+             local_fork_ports: tuple[int, int] | None = None) -> list[str]:
     problems: list[str] = []
     seen: set[str] = set()
     ports = set()
@@ -17,7 +18,7 @@ def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=
                 continue
             seen.add(name)
             timings.append((float(suite.get("time", "0")), name))
-            if isolated_forks:
+            if isolated_forks or local_fork_ports is not None:
                 prop = suite.find("./properties/property[@name='mrr.ci.port']")
                 ports.add(prop.get("value") if prop is not None else None)
             if int(suite.get("tests", "0")) <= 0:
@@ -29,6 +30,10 @@ def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=
             problems.append(f"{path.name}: invalid test report")
     if isolated_forks and ports != {"5431", "5432"}:
         problems.append("Expected reports from both isolated PostgreSQL services")
+    if local_fork_ports is not None:
+        expected_ports = {str(port) for port in local_fork_ports}
+        if len(expected_ports) != 2 or ports != expected_ports:
+            problems.append("Expected reports from both private local PostgreSQL services")
     if __name__ == "__main__":
         for seconds, name in sorted(timings, reverse=True)[:8]:
             print(f"PostgreSQL {seconds:.1f}s {name}")

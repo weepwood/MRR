@@ -72,7 +72,7 @@ class NativeBackendVerifyTest(unittest.TestCase):
                       runner.expected_integrations("all"))
         self.assertNotIn("-DskipTests", command)
 
-    def simulate_lab(self, *, scope="patient-link", maven_exit=0, matching_cluster=True, report_problems=()):
+    def simulate_lab(self, *, scope="patient-link", maven_exit=0, matching_cluster=True, report_problems=(), parallel=False):
         # All subprocess calls in this test are synthetic; no PostgreSQL process
         # is launched and no external server is accessed.
         temporary = tempfile.TemporaryDirectory()
@@ -93,26 +93,29 @@ class NativeBackendVerifyTest(unittest.TestCase):
                 self.assertEqual(password_file.stat().st_mode & 0o777, 0o600)
             elif name == "psql":
                 second = "41235" in args
-                directory = "data2" if second else "data"
+                directory = "data2" if second else "fork2" if "41232" in args else "data"
                 wrong = not matching_cluster or (matching_cluster == "first-only" and second)
+                wrong |= matching_cluster == "wrong-fork" and directory == "fork2"
                 stdout = str(lab / ("unexpected" if wrong else directory))
             elif name == "mvnw":
                 code = maven_exit
                 self.assertEqual(kwargs["env"]["MRR_TEST_POSTGRES_URL"],
-                                 "jdbc:postgresql://127.0.0.1:41234/imgapi")
+                                 "jdbc:postgresql://127.0.0.1:41231/imgapi" if parallel
+                                 else "jdbc:postgresql://127.0.0.1:41234/imgapi")
             return subprocess.CompletedProcess(args, code, stdout, "")
 
         with patch.object(runner.tempfile, "mkdtemp", return_value=str(lab)), \
              patch.object(runner.shutil, "disk_usage") as disk, \
-             patch.object(runner, "local_port", side_effect=[41234, 41235]), \
+             patch.object(runner, "local_port", side_effect=[41235] if parallel else [41234, 41235]), \
+             patch.object(runner, "fork_ports", return_value=(41231, 41232)), \
              patch.object(runner.subprocess, "run", side_effect=fake_run), \
              patch("scripts.check_test_execution.validate", return_value=list(report_problems)):
             disk.return_value.free = 10 * runner.MIN_FREE_BYTES
             if matching_cluster is True:
-                result = runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope)
+                result = runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope, parallel=parallel)
             else:
                 with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
-                    runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope)
+                    runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope, parallel=parallel)
                 result = 1
         self.assertFalse((lab / "init-password").exists())
         self.assertTrue(any(Path(args[0]).name == "pg_ctl" and "stop" in args
@@ -133,6 +136,35 @@ class NativeBackendVerifyTest(unittest.TestCase):
         self.assertEqual(env["MRR_TEST_POSTGRES_SECOND_URL"], "jdbc:postgresql://127.0.0.1:41235/imgapi")
         self.assertEqual(sum("stop" in args for args, _ in seen), 2)
         self.assertFalse((lab / "data2").exists())
+
+    def test_forks_use_private_pair_and_separate_checkpoint_cluster(self):
+        result, lab, seen = self.simulate_lab(scope="all", parallel=True)
+        self.assertEqual(result, 0)
+        args, kwargs = next(item for item in seen if Path(item[0][0]).name == "mvnw")
+        self.assertEqual(args[-4:], ["-Pci-isolated-it", "-Dmrr.ci.portPrefix=4123", "clean", "verify"])
+        self.assertEqual(kwargs["env"]["MRR_TEST_POSTGRES_SECOND_URL"], "jdbc:postgresql://127.0.0.1:41235/imgapi")
+        self.assertNotIn("MRR_TEST_POSTGRES_DATA", kwargs["env"])
+        self.assertEqual(sum("stop" in args for args, _ in seen), 3)
+        for name in ("data", "data2", "fork2"):
+            self.assertFalse((lab / name).exists())
+
+    def test_wrong_fork_stops_both_before_maven_and_parallel_rejects_experiments(self):
+        _, _, seen = self.simulate_lab(scope="all", parallel=True, matching_cluster="wrong-fork")
+        self.assertFalse(any(Path(args[0]).name == "mvnw" for args, _ in seen))
+        self.assertEqual(sum("stop" in args for args, _ in seen), 2)
+        with self.assertRaisesRegex(ValueError, "scope all"):
+            runner.run_lab(Path("/pg"), {}, "query-throughput", parallel=True)
+
+    def test_parallel_reports_must_cover_exactly_both_assigned_ports(self):
+        from scripts.check_test_execution import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for port in ("41231", "41232", "5432"):
+                (root / f"TEST-{port}.xml").write_text(
+                    f'<testsuite name="T{port}PostgresqlIT" tests="1"><properties>'
+                    f'<property name="mrr.ci.port" value="{port}"/></properties></testsuite>')
+                problems = validate(root, local_fork_ports=(41231, 41232))
+                self.assertEqual(problems == [], port == "41232")
 
     def test_wrong_second_instance_stops_both_before_maven(self):
         _, _, seen = self.simulate_lab(scope="all", matching_cluster="first-only")

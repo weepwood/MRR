@@ -254,7 +254,7 @@
                 </resources>
             </build>
         </profile>
-        <!-- CI supplies two independent, disposable PostgreSQL services. -->
+        <!-- CI and the local parallel runner supply two independent, disposable PostgreSQL services. -->
         <profile>
             <id>ci-isolated-it</id>
             <properties>
@@ -282,7 +282,7 @@
                                 <mrr.ci.port>${mrr.ci.portPrefix}${surefire.forkNumber}</mrr.ci.port>
                             </systemPropertyVariables>
                             <environmentVariables>
-                                <MRR_TEST_POSTGRES_URL>jdbc:postgresql://localhost:${mrr.ci.portPrefix}${surefire.forkNumber}/imgapi</MRR_TEST_POSTGRES_URL>
+                                <MRR_TEST_POSTGRES_URL>jdbc:postgresql://127.0.0.1:${mrr.ci.portPrefix}${surefire.forkNumber}/imgapi</MRR_TEST_POSTGRES_URL>
                             </environmentVariables>
                         </configuration>
                     </plugin>

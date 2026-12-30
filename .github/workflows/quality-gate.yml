@@ -181,12 +181,15 @@ jobs:
         if: needs.scope.outputs.postgres != 'true'
         env:
           GOAL: ${{ needs.scope.outputs.recovery == 'true' && 'package' || 'test' }}
-        run: bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true
+        run: |
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true -DforkCount=2 -Dsurefire.runOrder=alphabetical
       - name: Unit and actual PostgreSQL tests
         if: needs.scope.outputs.postgres == 'true'
         run: |
-          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true -Pci-isolated-it -Dmrr.ci.portPrefix=543
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true -Pci-isolated-it -Dmrr.ci.portPrefix=543
           python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports --isolated-forks
+      - name: Check all unit test reports
+        run: python scripts/check_unit_execution.py --reports backend-repo/target/surefire-reports
       - name: Share the same backend JAR
         if: needs.scope.outputs.recovery == 'true'
         uses: actions/upload-artifact@v7

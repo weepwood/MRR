@@ -175,6 +175,7 @@ def main() -> None:
     parser.add_argument("--github-summary", type=Path)
     parser.add_argument("--max-regression", type=float, default=0.50)
     parser.add_argument("--fail-on-regression", action="store_true")
+    parser.add_argument("--line-floor", choices=("frontend",))
     args = parser.parse_args()
 
     if args.max_regression < 0:
@@ -195,6 +196,17 @@ def main() -> None:
         args.github_summary.parent.mkdir(parents=True, exist_ok=True)
         with args.github_summary.open("a", encoding="utf-8") as handle:
             handle.write(markdown)
+
+    if args.line_floor:
+        if __package__:
+            from .coverage_floor import require_line_floor
+        else:
+            from coverage_floor import require_line_floor
+        lines = metrics["lines"]
+        try:
+            require_line_floor(args.line_floor, lines.covered, lines.total)
+        except ValueError as error:
+            parser.error(str(error))
 
     if args.fail_on_regression and report["regressionDetected"]:
         raise SystemExit(1)

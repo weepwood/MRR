@@ -9,9 +9,19 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 
 
+def expanded_workflow(name):
+    text = (WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8")
+    if name == "windows-release-package":
+        command = "run: bash scripts/ci_verify_application.sh"
+        if text.count(command) != 1:
+            raise AssertionError("expected one release build driver")
+        text = text.replace(command, (ROOT / "scripts/ci_verify_application.sh").read_text(encoding="utf-8"))
+    return text
+
+
 class NativeManagerContracts(unittest.TestCase):
     def test_packaged_and_checked_before_publishing(self):
-        workflow = (WORKFLOWS / "windows-release-package.yml").read_text(encoding="utf-8")
+        workflow = expanded_workflow("windows-release-package")
         build = workflow.index("go run build.go ../../build/windows-manager/MRR-Manager.exe")
         self.assertIn('MRR_MANAGER_RELEASE="${PRODUCT_VERSION}@${SOURCE_SHA}"', workflow)
         copy = workflow.index("cp build/windows-manager/MRR-Manager.exe")
@@ -29,7 +39,7 @@ class NativeManagerContracts(unittest.TestCase):
     def test_cached_pg16_is_exact_and_preparation_is_never_skipped(self):
         for name in ("quality-gate", "windows-release-package"):
             with self.subTest(workflow=name):
-                text = (WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8")
+                text = expanded_workflow(name)
                 start = text.index("path: deploy/windows-manager/build/pg16.zip")
                 prepare = text.index("go run build.go --prepare-postgres")
                 self.assertLess(start, prepare)
@@ -56,14 +66,14 @@ class NativeManagerContracts(unittest.TestCase):
         self.assertIn("web/windows", (directory / "desktop_windows.go").read_text(encoding="utf-8"))
         self.assertNotIn("d.connect(", (directory / "desktop_darwin.go").read_text(encoding="utf-8"))
         for name in ("quality-gate", "windows-release-package"):
-            text = (WORKFLOWS / (name + ".yml")).read_text(encoding="utf-8")
+            text = expanded_workflow(name)
             start = text.index("deploy/windows-manager/go.sum")
             self.assertLess(text.index("npm ci --ignore-scripts", start), text.index("npm run build", start))
             self.assertLess(text.index("npm run build", start), text.index("go run build.go", start))
 
     def test_webview2_is_pinned_before_each_build(self):
         for name in ("quality-gate", "windows-release-package"):
-            text = (WORKFLOWS / (name + ".yml")).read_text(encoding="utf-8")
+            text = expanded_workflow(name)
             self.assertIn("hashFiles('deploy/windows-manager/internal/webview2/pin.go')", text)
             fetch = text.index("go run build.go --prepare-webview2")
             self.assertLess(fetch, text.index("go run build.go", fetch + 1))

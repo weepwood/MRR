@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           pnpm test:coverage
           python3 ../scripts/vitest_coverage.py \
-            --summary coverage/coverage-summary.json \
+            --line-floor frontend --summary coverage/coverage-summary.json \
             --baseline ../quality/frontend-coverage-baseline.json \
             --fail-on-regression \
             --github-summary "${GITHUB_STEP_SUMMARY}"
@@ -71,15 +71,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml clean verify -Dlocal.config.exclude=true
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml clean verify -Dlocal.config.exclude=true
+          python3 scripts/check_unit_execution.py --reports backend-repo/target/surefire-reports
           python3 scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports
           python3 scripts/jacoco_coverage.py \
-            --xml backend-repo/target/site/jacoco/jacoco.xml \
+            --line-floor backend-unit --xml backend-repo/target/site/jacoco/jacoco.xml \
             --baseline quality/coverage-baseline.json \
             --fail-on-regression \
             --github-summary "${GITHUB_STEP_SUMMARY}"
           python3 scripts/jacoco_coverage.py \
-            --xml backend-repo/target/site/jacoco-combined/jacoco.xml \
+            --line-floor backend-combined --xml backend-repo/target/site/jacoco-combined/jacoco.xml \
             --baseline quality/coverage-baseline.json \
             --fail-on-regression
 

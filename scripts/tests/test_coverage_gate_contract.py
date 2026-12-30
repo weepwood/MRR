@@ -1,11 +1,19 @@
-from pathlib import Path
+import json
 import os
-import re
 import shutil
+from pathlib import Path
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+
+from scripts.ci_build_scope import needs_release_build
+from scripts.coverage_floor import LINE_FLOORS, require_line_floor
+from scripts.jacoco_coverage import COUNTER_ORDER
+from scripts.vitest_coverage import METRIC_ORDER
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,3 +65,62 @@ class CoverageGateContractTest(unittest.TestCase):
         self.assertIn("candidate_complete: ${{ inputs.retain_candidate }}", validation)
         self.assertIn("retain_candidate: ${{ inputs.retain_candidate }}", validation)
         self.assertIn('test "${BUILD}" = success && test "${RECOVERY}" = success', validation)
+
+
+class LineFloorTest(unittest.TestCase):
+    def test_exact_ratios_and_invalid_counts(self):
+        for scope, (covered, total) in LINE_FLOORS.items():
+            with self.subTest(scope=scope):
+                require_line_floor(scope, covered * 2, total * 2)
+                require_line_floor(scope, covered + 1, total)
+                for values in [(covered - 1, total), (0, 0), (-1, 20), (21, 20)]:
+                    with self.assertRaises(ValueError):
+                        require_line_floor(scope, *values)
+
+    def test_cli_rejects_one_lost_line_even_if_percentage_is_inflated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / 'report'
+            for scope, (minimum, total) in LINE_FLOORS.items():
+                for delta in [0, -1]:
+                    with self.subTest(scope=scope, delta=delta):
+                        covered = minimum + delta
+                        if scope == 'frontend':
+                            cli = ['vitest_coverage.py', '--summary']
+                            report.write_text(json.dumps({'total': {
+                                key: dict(total=total, covered=covered, pct=100) for key in METRIC_ORDER
+                            }}))
+                        else:
+                            cli = ['jacoco_coverage.py', '--xml']
+                            root = ET.Element('report')
+                            for key in COUNTER_ORDER:
+                                ET.SubElement(root, 'counter', type=key, covered=str(covered), missed=str(total - covered))
+                            ET.ElementTree(root).write(report)
+                        result = subprocess.run([sys.executable, *cli, str(report), '--line-floor', scope],
+                                                cwd=ROOT / 'scripts', capture_output=True, text=True, timeout=10)
+                        self.assertEqual(result.returncode, 0 if delta == 0 else 2, result.stderr)
+                        if delta:
+                            self.assertIn('below', result.stderr)
+
+    def test_full_build_and_weekly_check_all_three_reports(self):
+        for path in ['scripts/ci_verify_application.sh', '.github/workflows/scheduled-qualification.yml']:
+            text = (ROOT / path).read_text(encoding='utf-8')
+            for scope in LINE_FLOORS:
+                self.assertEqual(text.count('--line-floor ' + scope), 1)
+        for script in ('coverage_floor', 'jacoco_coverage', 'vitest_coverage', 'tests/test_coverage_gate_contract'):
+            self.assertTrue(needs_release_build([f'scripts/{script}.py']))
+
+    def test_jacoco_agent_includes_every_production_package(self):
+        java = ROOT / 'backend-repo' / 'src/main/java'
+        pom = ET.parse(ROOT / 'backend-repo/pom.xml')
+        ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
+        goals = [execution for execution in pom.findall('.//m:execution', ns)
+                 if execution.findtext('m:goals/m:goal', namespaces=ns) == 'prepare-agent']
+        self.assertEqual(len(goals), 1)
+        include = goals[0].findtext('m:configuration/m:includes/m:include', namespaces=ns)
+        self.assertEqual(include, 'com.zjcxph.imgapi.*')
+        sources = list(java.rglob('*.java'))
+        self.assertTrue(sources)
+        for source in sources:
+            package = re.search(r'^\s*package\s+([\w.]+)\s*;', source.read_text(encoding='utf-8'), re.M)
+            self.assertIsNotNone(package, source)
+            self.assertTrue((package.group(1) + '.').startswith(include[:-1]), source)

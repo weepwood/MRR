@@ -141,36 +141,6 @@ jobs:
         with:
           path: deploy/windows-manager/build/pg16.zip
           key: mrr-pg16-x64-v1-${{ hashFiles('deploy/windows-manager/internal/pgdist/pin.go', 'deploy/windows-manager/build.go') }}
-      - name: Build and test the Wails Windows manager
-        if: inputs.full
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p build/windows-manager
-          export MRR_MANAGER_TEMPLATES="$PWD/deploy/windows/templates"
-          export MRR_MANAGER_TEST_MANIFEST="$PWD/build/windows-manager/test-manifest.json"
-          python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "$MRR_MANAGER_TEST_MANIFEST"
-          cd deploy/windows-manager
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run build
-          go mod download
-          go mod verify
-          # Independent pinned downloads. Join both before vet, tests or packaging.
-          go run build.go --prepare-webview2 &
-          webview_pid=$!
-          go run build.go --prepare-postgres &
-          postgres_pid=$!
-          webview_status=0
-          postgres_status=0
-          wait "$webview_pid" || webview_status=$?
-          wait "$postgres_pid" || postgres_status=$?
-          test "$webview_status" -eq 0
-          test "$postgres_status" -eq 0
-          go vet ./...
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags desktop,production,wv2runtime.error ./...
-          go test -count=1 -race ./...
-          MRR_MANAGER_RELEASE="${PRODUCT_VERSION}@${SOURCE_SHA}" go run build.go ../../build/windows-manager/MRR-Manager.exe
-          python licenses.py ../../build/windows-manager/MRR-Manager-LICENSES.txt
       - name: Validate deployment sources
         if: inputs.full
         shell: pwsh
@@ -186,7 +156,7 @@ jobs:
             try { [xml](Get-Content $_.FullName -Raw) | Out-Null } catch { $failed = $true }
           }
           if ($failed) { exit 1 }
-      - name: Verify backend and selected frontend in parallel
+      - name: Verify application and full-release manager in parallel
         env:
           FRONTEND: ${{ inputs.full || inputs.live_checks || inputs.frontend_checks }}
         run: bash scripts/ci_verify_application.sh

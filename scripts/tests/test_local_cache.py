@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,9 +17,30 @@ class LocalCacheTest(unittest.TestCase):
             self.assertEqual(cache_environment(), {})
             self.assertEqual(postgres_temp_parent(), Path("/tmp"))
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Bash fixtures")
+    def test_neighbouring_checkout_does_not_inherit_workspace(self):
+        helper = Path("mrr-db/diagnostics/tests/local-tmp.sh")
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            (home / ".mrr-local").touch()
+            (home / "Source").mkdir()
+            other = home / "other checkout"
+            dest = other / helper
+            dest.parent.mkdir(parents=True)
+            shutil.copyfile(Path(__file__).resolve().parents[2] / helper, dest)
+            env = {"PATH": os.environ["PATH"], "TMPDIR": "/tmp"}
+            with patch("scripts.local_cache.__file__", str(other / "scripts/local_cache.py")), \
+                    patch.dict(os.environ, env, clear=True):
+                self.assertEqual(cache_environment(), {})
+            result = subprocess.check_output(
+                ["bash", "-ec", 'source "$1"; printf "%s" "$TMPDIR"', "--", str(dest)],
+                text=True, env=env,
+            )
+            self.assertEqual(result, env["TMPDIR"])
+
     @unittest.skipUnless(os.name == "posix", "Local POSIX path overrides")
     def test_only_reconstructed_options_reach_children(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=postgres_temp_parent()) as folder:
             root = Path(folder).resolve()
             (root / "tmp").mkdir()
             with patch.dict(os.environ, {
@@ -36,7 +59,7 @@ class LocalCacheTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "Local POSIX path overrides")
     def test_local_workspace_without_shell_and_legacy_environment(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=postgres_temp_parent()) as folder:
             home = Path(folder).resolve()
             source = home / "Source"
             (home / "Cache/tmp").mkdir(parents=True)

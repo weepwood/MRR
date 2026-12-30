@@ -8,7 +8,7 @@ case "$("$pgbin/postgres" --version)" in
   *) echo "PostgreSQL 16 required" >&2; exit 1;;
 esac
 source "$(dirname "$0")/local-tmp.sh"
-work="$(mktemp -d "$TMPDIR/mrr-census.XXXXXXXX")"
+work="$(mktemp -d "$mrr_socket_parent/mrr-census.XXXXXXXX")"
 cleanup() {
   "$pgbin/pg_ctl" -D "$work/data" -m immediate stop >/dev/null 2>&1 || true
   rm -rf "$work"

@@ -15,11 +15,13 @@ def _workspace_cache() -> Path | None:
 
 
 def _root() -> Path | None:
+    if os.name != "posix":
+        return None
     workspace = _workspace_cache()
     raw = os.environ.get("MRR_CACHE_ROOT")
     if workspace and (not raw or raw == str(workspace.parent) + "-Cache"):
         raw = str(workspace)
-    if not raw or os.name != "posix":
+    if not raw:
         return None
     # Maven options and pg_ctl command strings must contain a single literal path.
     if not re.fullmatch(r"/[A-Za-z0-9_./-]+", raw) or ".." in Path(raw).parts:
@@ -53,12 +55,6 @@ def cache_environment() -> dict[str, str]:
     tmp = str(root / "tmp")
     env = {
         "MRR_CACHE_ROOT": str(root), "TMPDIR": tmp, "TMP": tmp, "TEMP": tmp,
-        "MRR_WORK": str(root / "work"), "PIP_CACHE_DIR": str(root / "pip"),
-        "UV_CACHE_DIR": str(root / "uv"), "npm_config_devdir": str(root / "node-gyp"),
-        "PNPM_HOME": str(root / "pnpm/home"), "TEST_TELEMETRY_DIR": str(root / "go/telemetry"),
-        "GOCACHE": str(root / "go/build"), "GOMODCACHE": str(root / "go/mods"),
-        "GOTMPDIR": tmp, "GOPATH": str(root / "go/path"),
-        "CLANG_MODULE_CACHE_PATH": str(root / "clang"),
         "JDK_JAVA_OPTIONS": f"-Djava.io.tmpdir={tmp}",
         "MAVEN_USER_HOME": str(root / "maven"),
         "MAVEN_OPTS": f"-Dmaven.repo.local={root}/maven/repository",
@@ -69,6 +65,15 @@ def cache_environment() -> dict[str, str]:
         "npm_config_cache": str(root / "npm"),
         "PLAYWRIGHT_BROWSERS_PATH": str(root / "playwright"),
     }
+    if root == _workspace_cache():
+        env.update({
+            "MRR_WORK": str(root / "work"), "PIP_CACHE_DIR": str(root / "pip"),
+            "UV_CACHE_DIR": str(root / "uv"), "npm_config_devdir": str(root / "node-gyp"),
+            "PNPM_HOME": str(root / "pnpm/home"), "TEST_TELEMETRY_DIR": str(root / "go/telemetry"),
+            "GOCACHE": str(root / "go/build"), "GOMODCACHE": str(root / "go/mods"),
+            "GOTMPDIR": tmp, "GOPATH": str(root / "go/path"),
+            "CLANG_MODULE_CACHE_PATH": str(root / "clang"),
+        })
     # pnpm 10 (pinned by the frontend) and the pnpm 11 launcher use different prefixes.
     for prefix in ("npm_config_", "pnpm_config_"):
         for name in ("store", "cache", "state"):

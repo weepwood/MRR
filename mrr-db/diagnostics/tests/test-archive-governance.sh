@@ -7,7 +7,7 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 export PATH="$PGBIN:$PATH"
 [[ "$(postgres --version)" == *" 16."* ]]
 source "$(dirname "$0")/local-tmp.sh"
-work="$(mktemp -d "$TMPDIR/mrr-gov.XXXXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/mrr-gov.XXXXXXXX")"
 cleanup() {
   if [[ -f "$work/data/postmaster.pid" ]]; then
     pg_ctl -D "$work/data" -m fast -w stop >/dev/null || return

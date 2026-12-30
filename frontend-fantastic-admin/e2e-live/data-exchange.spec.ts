@@ -360,12 +360,43 @@ test('统计重放在预检、正式回执及审计回查中区分匹配和变�
   await expect(metric('实际匹配')).toHaveText('1')
   await expect(metric('实际变化')).toHaveText('0')
 
-  const requestId = reply.headers()['x-request-id']
-  expect(requestId).toBeTruthy()
   const session = await request.post(`${api}/auth/login`, { data: { username: 'e2e_auditor', password: process.env.MRR_LIVE_PASSWORD! } })
-  const headers = { Authorization: `Bearer ${(await session.json()).data.token}` }
-  await expect.poll(async () => {
-    const audit = await request.get(`${api}/logs/audit/operations`, { headers, params: { username: 'e2e_editor', action: 'STATISTICS_IMPORT' } })
-    return (await audit.json()).data.rows.find((row: { requestId: string }) => row.requestId === requestId)?.note
-  }, { timeout: 20_000 }).toBe('正式导入 新增 0 匹配 1 变化 0 重复 0')
+  const auditor = { Authorization: `Bearer ${(await session.json()).data.token}` }
+  const expectAudit = async (requestId: string | undefined, note: string) => {
+    expect(requestId).toBeTruthy()
+    await expect.poll(async () => {
+      const audit = await request.get(`${api}/logs/audit/operations`, { headers: auditor, params: { username: 'e2e_editor', action: 'STATISTICS_IMPORT' } })
+      return (await audit.json()).data.rows.find((row: { requestId: string }) => row.requestId === requestId)?.note
+    }, { timeout: 20_000 }).toBe(note)
+  }
+  await expectAudit(reply.headers()['x-request-id'], '正式导入 新增 0 匹配 1 变化 0 重复 0')
+
+  await test.step('旧统计 CSV 原样回导两次，登记原文和主档日期均不变', async () => {
+    const editorHeaders = { Authorization: `Bearer ${editor}` }
+    const download = async (path: 'statistics' | 'archives') => {
+      const response = await request.get(`${api}/data-exchange/${path}/export/csv`, { headers: editorHeaders, params: path === 'statistics' ? { type: 'legacy-replay' } : { bah: '741292' } })
+      expect(response.ok()).toBeTruthy()
+      return response.body()
+    }
+    const exported = await download('statistics')
+    const snapshot = await download('archives')
+    expect(exported.toString()).toContain('2024.2.29')
+    expect(snapshot.toString()).toContain('741292')
+    const replayFile = { name: 'roundtrip.csv', mimeType: 'text/csv', buffer: exported }
+    for (const dryRun of [true, false, false]) {
+      const replay = await request.post(url, { headers: editorHeaders, params: { dryRun }, multipart: { file: replayFile } })
+      expect((await replay.json()).data).toMatchObject({
+        dryRun,
+        canImport: true,
+        insertedRows: 0,
+        matchedRows: 1,
+        changedRows: 0,
+        duplicateRows: 1,
+      })
+      expect((await download('statistics')).equals(exported)).toBe(true)
+      expect((await download('archives')).equals(snapshot)).toBe(true)
+      if (dryRun) { continue }
+      await expectAudit(replay.headers()['x-request-id'], '正式导入 新增 0 匹配 1 变化 0 重复 1')
+    }
+  })
 })

@@ -270,6 +270,9 @@ def run(jar: Path, embedded: bool = False, native_pg_bin: Path | None = None) ->
                 sql = f"""CREATE EXTENSION IF NOT EXISTS pgcrypto;
 INSERT INTO app.mr_scan (bah,brxh,filename,folder,uploadflag,pages,source_type,source_ref)
 VALUES ('7654300','7654300','synthetic.jpg','synthetic',1,1,'LOCAL','synthetic.jpg');
+INSERT INTO app.mr_statistics (bah,sjh,date,dischargedate,type,pages)
+VALUES ('741292','741292','2024.2.29','2024/2/28','legacy-replay',7),
+       ('741293',NULL,'2024.2.29','2024-2-28','legacy-replay',8);
 INSERT INTO app.mr_auth_role (code,name,permissions)
 VALUES ('E2E_ZIP','Synthetic download','record:read,record:download'),
        ('E2E_AUDIT','Synthetic audit','log:read'),

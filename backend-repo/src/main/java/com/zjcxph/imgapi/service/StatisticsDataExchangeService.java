@@ -136,7 +136,7 @@ public class StatisticsDataExchangeService {
         }
         // Existing import triggers/upserts can change master identity even when
         // no scan row was directly written. Never evict before commit.
-        if (!dryRun && !uniqueRows.isEmpty()) {
+        if (!dryRun && (outcome.changedRows() > 0 || outcome.insertedRows() > 0)) {
             ScanQueryCacheInvalidation.afterCommit(cacheManager);
         }
         return report.acceptedStatistics(totalRows, uniqueRows.size(), outcome.insertedRows(), outcome.matchedRows(),
@@ -201,31 +201,46 @@ public class StatisticsDataExchangeService {
                 pages, sjh, patientName, inpatientDepartment, patientId, dischargeDate));
     }
 
+    // Only compare source calendar days. The legacy trigger has a narrower date grammar,
+    // so passing it a reformatted unchanged value can write a previously empty master date.
+    private static final String ARCHIVE_DAY = storedDay("t.date");
+    private static final String DISCHARGE_DAY = storedDay("t.dischargedate");
+
+    private static String storedDay(String column) {
+        // Match parseCalendarDate's optional time and offset before removing the suffix.
+        // Never cast a legacy timestamp or shift it through the server's time zone.
+        String clock = "(?:[01]?[0-9]|2[0-3]):[0-5]?[0-9](?::[0-5]?[0-9](?:[.][0-9]{1,9})?)?";
+        String offset = "(?:Z|[+-](?:(?:0[0-9]|1[0-7]):[0-5][0-9](?::[0-5][0-9])?|18:00(?::00)?))?";
+        return """
+                app.try_parse_date(replace(case when length(btrim(%1$s)) <= 10 then %1$s
+                    else substring(btrim(%1$s) collate "C" from '^([0-9]{4}[-./][0-9]{1,2}[-./][0-9]{1,2})[T ]%2$s%3$s$')
+                    end, '.', '-'))
+                """.formatted(column, clock, offset);
+    }
+
     // The legacy trigger republishes all non-null fields, even on a one-column edit.
     // Lock registrations before masters in stable order. Preview only writes the temp table.
     private int checkStatisticsProjection(boolean dryRun, DataExchangeImportSupport.ErrorCollector errors) {
         int flagged = jdbcTemplate.update("""
                 with matched as materialized (
                     select s.source_row,
-                           row(t.bah,t.cid,t.openerno,t.date,t.type,t.pages,
-                               t.patientname,t.inpatientdepartment,t.patientid,t.dischargedate)
+                           row(t.bah,t.cid,t.openerno,d.archived,coalesce(nullif(btrim(t.type),''),'未扫描'),
+                               t.pages,t.patientname,t.inpatientdepartment,t.patientid,d.discharged)
                            is not distinct from
-                           row(s.bah,s.cid,s.openerno,to_char(s.archive_date,'YYYY-MM-DD'),s.archive_type,
-                               s.pages,s.patientname,s.inpatientdepartment,s.patientid,to_char(s.dischargedate,'YYYY-MM-DD'))
-                           as replay,
-                           ((s.archive_date is null and nullif(btrim(t.date), '') is not null
-                                and app.try_parse_date(t.date) is null)
-                            or (s.dischargedate is null and nullif(btrim(t.dischargedate), '') is not null
-                                and app.try_parse_date(t.dischargedate) is null)) as invalid_date
+                           row(s.bah,s.cid,s.openerno,s.archive_date,s.archive_type,
+                               s.pages,s.patientname,s.inpatientdepartment,s.patientid,s.dischargedate) as replay,
+                           ((nullif(btrim(t.date), '') is not null and d.archived is null)
+                            or (nullif(btrim(t.dischargedate), '') is not null and d.discharged is null)) as invalid_date
                     from pg_temp.mrr_statistics_import_stage s
                     join app.mr_statistics t on t.sjh=s.sjh
+                    cross join lateral (select %s as archived, %s as discharged) d
                     %s
                 )
                 update pg_temp.mrr_statistics_import_stage s set unchanged=m.replay, invalid_date=m.invalid_date
                 from matched m where (m.replay or m.invalid_date) and m.source_row=s.source_row
-                """.formatted(dryRun ? "" : "order by t.id for update of t"));
+                """.formatted(ARCHIVE_DAY, DISCHARGE_DAY, dryRun ? "" : "order by t.id for update of t"));
 
-        // 有号登记不能把无法解析的历史日期直接清空，无号登记也不能把它当作空值重放。
+        // 无法识别的旧日期既不是空白，也不能借一次普通更新直接覆盖。
         jdbcTemplate.query("""
                 select source_row from pg_temp.mrr_statistics_import_stage
                 where invalid_date order by source_row
@@ -270,27 +285,30 @@ public class StatisticsDataExchangeService {
         return jdbcTemplate.update("""
                 with candidates as (
                     select s.source_row,
-                           bool_or((s.archive_date is null and nullif(btrim(t.date), '') is not null)
-                                or (s.dischargedate is null and nullif(btrim(t.dischargedate), '') is not null))
-                               as invalid_date
+                           bool_or(bad.archived or bad.discharged) as invalid_date
                     from pg_temp.mrr_statistics_import_stage s
                     join app.mr_statistics t on t.bah = s.bah and t.sjh is null
+                    cross join lateral (select %s as archived, %s as discharged) d
+                    cross join lateral (
+                        select d.archived is null and nullif(btrim(t.date), '') is not null as archived,
+                               d.discharged is null and nullif(btrim(t.dischargedate), '') is not null as discharged
+                    ) bad
                     where s.sjh is null
                       and t.cid is not distinct from s.cid
                       and t.openerno is not distinct from s.openerno
-                      and app.try_parse_date(t.date) is not distinct from s.archive_date
+                      and (bad.archived or d.archived is not distinct from s.archive_date)
                       and coalesce(nullif(btrim(t.type), ''), '未扫描') = s.archive_type
                       and t.pages is not distinct from s.pages
                       and t.patientname is not distinct from s.patientname
                       and t.inpatientdepartment is not distinct from s.inpatientdepartment
                       and t.patientid is not distinct from s.patientid
-                      and app.try_parse_date(t.dischargedate) is not distinct from s.dischargedate
+                      and (bad.discharged or d.discharged is not distinct from s.dischargedate)
                     group by s.source_row
                 )
                 update pg_temp.mrr_statistics_import_stage s
                 set existing_anchor=true, invalid_date=c.invalid_date
                 from candidates c where c.source_row=s.source_row
-                """);
+                """.formatted(ARCHIVE_DAY, DISCHARGE_DAY));
     }
 
     private void checkPendingAnchors(DataExchangeImportSupport.ErrorCollector errors) {
@@ -377,19 +395,21 @@ public class StatisticsDataExchangeService {
         if (changedRows < 0 || insertedRows < 0) {
             throw new com.zjcxph.imgapi.exception.BusinessException(409, "统计登记已变化，请重新校验");
         }
-        if (!dryRun) {
+        if (!dryRun && (changedRows > 0 || insertedRows > 0)) {
             int changed = jdbcTemplate.update("""
                     update mr_statistics t
                     set bah = s.bah,
                         cid = s.cid,
                         openerno = s.openerno,
-                        date = case when s.archive_date is null then null else to_char(s.archive_date, 'YYYY-MM-DD') end,
+                        date = case when %s is not distinct from s.archive_date then t.date
+                                    else to_char(s.archive_date, 'YYYY-MM-DD') end,
                         type = s.archive_type,
                         pages = s.pages,
                         patientname = s.patientname,
                         inpatientdepartment = s.inpatientdepartment,
                         patientid = s.patientid,
-                        dischargedate = case when s.dischargedate is null then null else to_char(s.dischargedate, 'YYYY-MM-DD') end
+                        dischargedate = case when %s is not distinct from s.dischargedate then t.dischargedate
+                                             else to_char(s.dischargedate, 'YYYY-MM-DD') end
                     from pg_temp.mrr_statistics_import_stage s
                     where s.sjh is not null and not s.unchanged
                       and t.sjh = s.sjh
@@ -398,7 +418,7 @@ public class StatisticsDataExchangeService {
                           select 1 from app.mr_archive a where a.id=t.archive_id
                             and a.sjh=s.sjh and a.bah is not distinct from s.bah
                       ))
-                    """);
+                    """.formatted(ARCHIVE_DAY, DISCHARGE_DAY));
             ArchiveImportClaimCheck.requireExpectedWrites(changedRows, changed);
 
             int inserted = jdbcTemplate.update("""

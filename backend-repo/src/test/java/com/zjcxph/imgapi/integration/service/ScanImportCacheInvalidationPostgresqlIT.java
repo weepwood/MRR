@@ -301,6 +301,10 @@ class ScanImportCacheInvalidationPostgresqlIT extends PostgresqlIntegrationTestS
         assertThat(statisticsImport.importStatistics(file, false).insertedRows()).isEqualTo(1);
         assertThat(lookupCache().get("1:1")).isNull();
         assertThat(jdbcTemplate.queryForObject("select count(*) from app.mr_statistics", Long.class)).isEqualTo(1);
+        assertThat(scanService.getImageLookupByBAH("1", "1").resultCount()).isEqualTo(1);
+        assertThat(lookupCache().get("1:1")).isNotNull();
+        assertThat(statisticsImport.importStatistics(file, false).changedRows()).isZero();
+        assertThat(lookupCache().get("1:1")).isNotNull();
     }
 
     @Test

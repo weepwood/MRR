@@ -49,7 +49,8 @@ SCOPES = {
     "registration-dates": (
         "-Dtest=StatisticsDataExchangeServiceTest,DatabaseCheckServiceTest,PatientServiceTest",
         "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
-        "PatientAnalyticsServicePostgresqlIT,DatabaseCheckPostgresqlIT,MedicalImportAuthorizationPostgresqlIT",
+        "PatientAnalyticsServicePostgresqlIT,DatabaseCheckPostgresqlIT,MedicalImportAuthorizationPostgresqlIT,"
+        "ScanImportCacheInvalidationPostgresqlIT",
     ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",

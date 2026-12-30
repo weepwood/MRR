@@ -229,6 +229,25 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void noShelfAnchorRejectsBrokenTimeInsteadOfGuessingAnIdentityConflict() throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,date,dischargedate,type,pages)
+                values ('871202','2024/2/29 09:60','2024.2.28','未扫描',1)
+                """);
+        var before = registrationSnapshot();
+        var file = csv("anchor.csv", """
+                bah,cid,openerno,date,type,pages,sjh,patientname,inpatientdepartment,patientid,dischargedate
+                871202,,,2024-02-29,未扫描,1,,,,,2024-02-28
+                """);
+        for (boolean preview : new boolean[]{true, false}) {
+            var result = statisticsDataExchangeService.importStatistics(file, preview);
+            assertThat(result.canImport()).isFalse();
+            assertThat(result.errors()).extracting("field").containsExactly("date/dischargedate");
+            assertThat(registrationSnapshot()).isEqualTo(before);
+        }
+    }
+
+    @Test
     void realDateCorrectionPreservesTheOtherDayAndRejectsDamagedSource() throws Exception {
         jdbcTemplate.update("""
                 insert into app.mr_statistics(bah,sjh,date,dischargedate,type,pages)

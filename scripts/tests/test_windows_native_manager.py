@@ -26,6 +26,28 @@ class NativeManagerContracts(unittest.TestCase):
         self.assertEqual(expected_names("1.2.3"), {"MRR-v1.2.3.zip", "MRR-v1.2.3-standalone.jar",
                                                    "MRR-v1.2.3-standalone.jar.sha256"})
 
+    def test_cached_pg16_is_exact_and_preparation_is_never_skipped(self):
+        for name in ("quality-gate", "windows-release-package"):
+            with self.subTest(workflow=name):
+                text = (WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8")
+                start = text.index("path: deploy/windows-manager/build/pg16.zip")
+                prepare = text.index("go run build.go --prepare-postgres")
+                self.assertLess(start, prepare)
+                self.assertIn("internal/pgdist/pin.go", text[start:prepare])
+                self.assertIn("windows-manager/build.go", text[start:prepare])
+                self.assertNotIn("restore-keys:", text[start:prepare])
+                self.assertNotIn("cache-hit", text[start:prepare])
+
+    def test_binary_transfer_keeps_integrity_gates(self):
+        text = (WORKFLOWS / "windows-release-package.yml").read_text(encoding="utf-8")
+        archive = text.index("zip -qr -n MRR-Manager.exe:.jar:.woff2")
+        self.assertLess(text.index("sha256sum -c SHA256SUMS"), archive)
+        self.assertLess(archive, text.index("'^TestReleaseArchive$'"))
+        for step in text.split("uses: actions/upload-artifact@")[1:]:
+            block = step.split("\n      - ", 1)[0]
+            binary = "env.BACKEND_JAR" in block or "build/release-assets" in block
+            self.assertEqual("compression-level: 0" in block, binary)
+
     def test_wails_is_the_only_manager_window(self):
         directory = ROOT / "deploy/windows-manager"
         for legacy in ("ui_windows.go", "form_windows.go", "win32_windows.go", "preview/go.mod"):

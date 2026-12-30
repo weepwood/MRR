@@ -147,6 +147,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
+      postgres-first:
+        image: ${{ needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5431:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: ${{ needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || '' }}
         env:
@@ -175,14 +185,15 @@ jobs:
       - name: Unit and actual PostgreSQL tests
         if: needs.scope.outputs.postgres == 'true'
         run: |
-          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true
-          python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports
+          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true -Pci-isolated-it -Dmrr.ci.portPrefix=543
+          python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports --isolated-forks
       - name: Share the same backend JAR
         if: needs.scope.outputs.recovery == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: backend-${{ github.run_id }}-${{ github.sha }}
           path: backend-repo/target/*.jar
+          compression-level: 0
           retention-days: 1
           if-no-files-found: error
       - name: Failed test diagnostics
@@ -232,6 +243,11 @@ jobs:
         with:
           path: deploy/windows-manager/build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
           key: webview2-x64-${{ hashFiles('deploy/windows-manager/internal/webview2/pin.go') }}
+      - name: Cache pinned PostgreSQL 16 offline payload
+        uses: actions/cache@v6
+        with:
+          path: deploy/windows-manager/build/pg16.zip
+          key: mrr-pg16-x64-v1-${{ hashFiles('deploy/windows-manager/internal/pgdist/pin.go', 'deploy/windows-manager/build.go') }}
       - name: Build the Windows manager frontend from the lockfile
         working-directory: deploy/windows-manager
         shell: bash

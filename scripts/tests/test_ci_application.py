@@ -41,6 +41,24 @@ if [[ "$1" == install ]]; then touch "$RUNNER_TEMP/install"; fi
             self.assertEqual(log.count('maven '), 1)
             return log
 
+    def test_release_joins_both_pinned_downloads_and_rejects_either_failure(self):
+        workflow = (ROOT / '.github/workflows/windows-release-package.yml').read_text(encoding='utf-8')
+        start = workflow.index('go run build.go --prepare-webview2')
+        block = workflow[start:workflow.index('go vet ./...', start)]
+        script = """set -euo pipefail
+go() {
+    echo "$3"
+    test "$3" != "$FAIL"
+}
+""" + block
+        downloads = ['--prepare-webview2', '--prepare-postgres']
+        for failed in ['', *downloads]:
+            with self.subTest(failed=failed):
+                result = subprocess.run(['bash', '-c', script], capture_output=True,
+                                        env={**os.environ, 'FAIL': failed}, text=True, timeout=5)
+                self.assertCountEqual(result.stdout.splitlines(), downloads)
+                self.assertEqual(result.returncode == 0, not failed, result.stderr)
+
     def test_full_coverage_and_single_typecheck(self):
         log = self.simulate('true', 'true')
         self.assertIn('-Pci-isolated-it', log)
@@ -66,6 +84,15 @@ if [[ "$1" == install ]]; then touch "$RUNNER_TEMP/install"; fi
 
 
 class ForkEvidenceTest(unittest.TestCase):
+    def test_pr_forks_are_conditional_and_require_both_reports(self):
+        workflow = (ROOT / '.github/workflows/quality-gate.yml').read_text(encoding='utf-8')
+        service = "needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || ''"
+        self.assertEqual(workflow.count(service), 2)
+        for port in ('5431', '5432'):
+            self.assertIn(f"ports: ['{port}:5432']", workflow)
+        self.assertIn('-Pci-isolated-it -Dmrr.ci.portPrefix=543', workflow)
+        self.assertIn('--reports backend-repo/target/failsafe-reports --isolated-forks', workflow)
+
     def test_missing_or_unexpected_database_fails(self):
         from scripts.check_test_execution import validate
         with tempfile.TemporaryDirectory() as tmp:

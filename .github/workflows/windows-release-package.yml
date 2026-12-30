@@ -135,6 +135,12 @@ jobs:
         with:
           path: deploy/windows-manager/build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
           key: webview2-x64-${{ hashFiles('deploy/windows-manager/internal/webview2/pin.go') }}
+      - name: Cache pinned PostgreSQL 16 offline payload
+        if: inputs.full
+        uses: actions/cache@v6
+        with:
+          path: deploy/windows-manager/build/pg16.zip
+          key: mrr-pg16-x64-v1-${{ hashFiles('deploy/windows-manager/internal/pgdist/pin.go', 'deploy/windows-manager/build.go') }}
       - name: Build and test the Wails Windows manager
         if: inputs.full
         shell: bash
@@ -149,8 +155,17 @@ jobs:
           npm run build
           go mod download
           go mod verify
-          go run build.go --prepare-webview2
-          go run build.go --prepare-postgres
+          # Independent pinned downloads. Join both before vet, tests or packaging.
+          go run build.go --prepare-webview2 &
+          webview_pid=$!
+          go run build.go --prepare-postgres &
+          postgres_pid=$!
+          webview_status=0
+          postgres_status=0
+          wait "$webview_pid" || webview_status=$?
+          wait "$postgres_pid" || postgres_status=$?
+          test "$webview_status" -eq 0
+          test "$postgres_status" -eq 0
           go vet ./...
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet -tags desktop,production,wv2runtime.error ./...
           go test -count=1 -race ./...
@@ -193,6 +208,7 @@ jobs:
         with:
           name: backend-${{ github.run_id }}-${{ github.sha }}
           path: ${{ env.BACKEND_JAR }}
+          compression-level: 0
           retention-days: 1
           if-no-files-found: error
       - name: Coverage evidence for optional manual reports
@@ -307,7 +323,7 @@ jobs:
           python scripts/embed_frontend_in_jar.py verify --jar "${PACKAGE_DIR}/backend/mrr-backend.jar"
           python scripts/release_baseline.py manifest --git-commit "${SOURCE_SHA}" --build-time "${MRR_BUILD_TIME}" --output "${PACKAGE_DIR}/manifest.json"
           (cd "${PACKAGE_DIR}" && find backend frontend docs deploy runtime MRR-Manager.exe MRR-Manager-README.md MRR-Manager-LICENSES.txt VERSION release-baseline.json manifest.json release-notes.md -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-          (cd "${PACKAGE_DIR}" && sha256sum -c SHA256SUMS >/dev/null && zip -qr "../release-assets/MRR-v${PRODUCT_VERSION}.zip" .)
+          (cd "${PACKAGE_DIR}" && sha256sum -c SHA256SUMS >/dev/null && zip -qr -n MRR-Manager.exe:.jar:.woff2 "../release-assets/MRR-v${PRODUCT_VERSION}.zip" .)
       - name: Reopen the ZIP with the Wails manager and compare its executable
         if: inputs.full
         shell: bash
@@ -333,6 +349,7 @@ jobs:
           name: ${{ steps.candidate.outputs.artifact }}
           path: build/release-assets
           retention-days: 1
+          compression-level: 0
           if-no-files-found: error
       - name: Share only the candidate JAR and identity for Windows dry-run validation
         if: inputs.full && !inputs.retain_candidate
@@ -343,4 +360,5 @@ jobs:
             build/release-assets/*.jar
             build/release-assets/release-candidate.json
           retention-days: 1
+          compression-level: 0
           if-no-files-found: error

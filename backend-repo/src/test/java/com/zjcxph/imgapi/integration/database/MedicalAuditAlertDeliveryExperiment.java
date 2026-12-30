@@ -67,7 +67,7 @@ class MedicalAuditAlertDeliveryExperiment extends PostgresqlIntegrationTestSuppo
 
     @BeforeEach void setup() throws Exception {
         assertThat(Boolean.getBoolean("mrr.test.g04.delivery.synthetic")).isTrue();
-        assertThat(jdbc.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(jdbc.queryForObject("SHOW data_directory",String.class)).matches(SyntheticPostgresLab::matches, "isolated runner data directory");
         assertThat(jdbc.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
         assertThat(count("medical_audit_event")).isZero();
         assertThat(count("medical_audit_gap")).isZero();

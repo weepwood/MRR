@@ -47,7 +47,7 @@ public final class AlertLeaseWorker {
     static long heap(){return ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();}
     public static void main(String[] args) throws Exception {
         if(args.length!=2||!System.getenv().getOrDefault("MRR_TEST_POSTGRES_URL","").matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/imgapi")
-            ||!System.getenv().getOrDefault("MRR_TEST_G04_LAB","").matches("/(?:private/)?tmp/mrr-it-[^/]+/data"))
+            ||!SyntheticPostgresLab.matches(System.getenv().getOrDefault("MRR_TEST_G04_LAB","")))
             throw new IllegalStateException("Synthetic loopback lab required");
         int port=Integer.parseInt(args[0]);String mode=args[1];
         if(port<1024||port>65535||!java.util.Set.of("drain","probe","crash").contains(mode))throw new IllegalArgumentException();

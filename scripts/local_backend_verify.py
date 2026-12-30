@@ -485,6 +485,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     second = lab / "data2"
     try:
         test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
+                        MRR_TEST_POSTGRES_DATA=str(data.resolve()),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
         if scope == "query-throughput":
             test_env["MRR_QUERY_THROUGHPUT_LAB"] = "synthetic"

@@ -51,7 +51,7 @@ class MedicalAuditGapExperiment extends PostgresqlIntegrationTestSupport {
 
     @BeforeEach void setup(){
         assertThat(Boolean.getBoolean("mrr.test.r3.gap.synthetic")).isTrue();
-        assertThat(jdbc.queryForObject("SELECT current_setting('data_directory')",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(jdbc.queryForObject("SELECT current_setting('data_directory')",String.class)).matches(SyntheticPostgresLab::matches, "isolated runner data directory");
         actor=jdbc.queryForObject("INSERT INTO app.mr_auth_user(username,password_hash,role_code,status,must_change_password) VALUES (?,'!synthetic-disabled!','ADMIN','active',false) RETURNING id",Long.class,trace);
         metrics=new SimpleMeterRegistry();
         monitor=new MedicalAuditGapMonitor(jdbc,access,manager,metrics);

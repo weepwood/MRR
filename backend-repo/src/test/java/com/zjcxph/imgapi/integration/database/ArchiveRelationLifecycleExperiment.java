@@ -57,7 +57,7 @@ class ArchiveRelationLifecycleExperiment extends PostgresqlIntegrationTestSuppor
     TransactionTemplate tx;
     @BeforeEach void setup(){
         assertThat(Boolean.getBoolean("mrr.test.relation.lifecycle.synthetic")).isTrue();
-        assertThat(db.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(db.queryForObject("SHOW data_directory",String.class)).matches(SyntheticPostgresLab::matches, "isolated runner data directory");
         assertThat(db.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
         for(String t:TABLES)assertThat(count(t)).isZero();
         // Earlier fixtures leave dead tuples and stale statistics even when these tables

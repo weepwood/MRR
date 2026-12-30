@@ -81,7 +81,7 @@ public final class ArchiveDrainWorker {
     static Connection connect(String url)throws Exception{
         Connection c=DriverManager.getConnection(url,System.getenv("MRR_TEST_POSTGRES_USERNAME"),System.getenv("MRR_TEST_POSTGRES_PASSWORD"));
         try(var s=c.createStatement();var r=s.executeQuery("SHOW data_directory")){
-            if(!r.next()||!r.getString(1).matches("/(?:private/)?tmp/mrr-it-[^/]+/data")
+            if(!r.next()||!SyntheticPostgresLab.matches(r.getString(1))
                 ||!Path.of(r.getString(1)).toRealPath().equals(Path.of(System.getenv("MRR_DRAIN_LAB")).toRealPath()))
                 throw new IllegalStateException("Wrong lab");
         }catch(Exception e){c.close();throw e;}

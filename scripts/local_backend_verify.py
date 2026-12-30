@@ -383,7 +383,7 @@ def version_check(pg: Path, java: Path, env: dict[str, str]) -> None:
 
 def maven_command(scope: str) -> list[str]:
     # No arbitrary Maven arguments, profiles, skip flags or URL overrides.
-    return [str(BACKEND / "mvnw"), "-B", "-ntp", *SCOPES[scope], "clean", "verify"]
+    return [str(BACKEND / "mvnw"), "-B", "-ntp", "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", "verify"]
 
 
 def expected_integrations(scope: str) -> set[str]:

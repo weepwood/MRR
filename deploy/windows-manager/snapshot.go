@@ -188,16 +188,48 @@ func health(port string) string {
 	}
 	return "未核实"
 }
+
+// Spring Boot exposes git.commit.id as a string in simple mode and an
+// object in full mode. Never fall back to a short ID if the object conflicts.
+type runtimeCommit string
+
+func (c *runtimeCommit) UnmarshalJSON(raw []byte) error {
+	var id string
+	if err := json.Unmarshal(raw, &id); err != nil {
+		var detail struct {
+			Full   string
+			Abbrev *string
+		}
+		if json.Unmarshal(raw, &detail) != nil || len(detail.Full) != 40 ||
+			(detail.Abbrev != nil && (!revision.MatchString(*detail.Abbrev) ||
+				!strings.HasPrefix(strings.ToLower(detail.Full), strings.ToLower(*detail.Abbrev)))) {
+			return errors.New("构建提交信息不一致")
+		}
+		id = detail.Full
+	}
+	if !revision.MatchString(id) {
+		return errors.New("构建提交信息不完整")
+	}
+	*c = runtimeCommit(id)
+	return nil
+}
+
+type runtimeInfo struct {
+	Build         struct{ Version string }
+	Git           struct{ Commit struct{ ID runtimeCommit } }
+	DatabaseCheck struct {
+		Phase     string
+		SampledAt int64
+	}
+}
+
 func identity(port string, m manifest) string {
 	code, b := probe(port, "/actuator/info")
-	var data struct {
-		Build struct{ Version string }
-		Git   struct{ Commit struct{ ID string } }
-	}
+	var data runtimeInfo
 	if code != 200 || json.Unmarshal(b, &data) != nil || data.Build.Version == "" || data.Git.Commit.ID == "" || m.Version == "" {
 		return "未核实"
 	}
-	if m.matches(data.Build.Version, data.Git.Commit.ID) {
+	if m.matches(data.Build.Version, string(data.Git.Commit.ID)) {
 		return "一致"
 	}
 	return "不一致"

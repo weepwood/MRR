@@ -3,7 +3,7 @@ import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
 
 const startedAt = hoursAgo(48)
-const maintenance: MaintenanceStatus = { enabled: false, reason: '', updatedAt: startedAt, updatedBy: 'demo-admin' }
+const maintenance: MaintenanceStatus = { databaseCheck: 'IDLE', enabled: false, reason: '', updatedAt: startedAt, updatedBy: 'demo-admin' }
 const audits: OperationAuditEntry[] = [
   { id: 1, request_id: 'demo-ops-001', username: 'demo-admin', request_uri: '/api/v1/operations/readiness', method: 'GET', response_status: '200', execute_time: 18, access_time: hoursAgo(1) },
 ]

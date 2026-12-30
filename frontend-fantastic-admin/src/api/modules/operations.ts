@@ -110,6 +110,7 @@ export interface PermissionMatrix {
 }
 
 export interface MaintenanceStatus {
+  databaseCheck?: string
   enabled: boolean
   reason: string
   updatedAt: string

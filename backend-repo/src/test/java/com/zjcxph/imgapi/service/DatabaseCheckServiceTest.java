@@ -18,8 +18,9 @@ class DatabaseCheckServiceTest {
     private final DatabaseCheckQuery query = mock(DatabaseCheckQuery.class);
     private final AtomicReference<Runnable> job = new AtomicReference<>();
     private final MaintenanceModeService maintenance = mock(MaintenanceModeService.class);
+    private final com.zjcxph.imgapi.security.BackendRestartGate restart = new com.zjcxph.imgapi.security.BackendRestartGate();
     private final DatabaseCheckService checks = new DatabaseCheckService(query,job::set,
-            mock(DeploymentReadinessService.class),maintenance,180,true);
+            mock(DeploymentReadinessService.class),maintenance,restart,180,true);
 
     private List<Observation> data() {
         var rows = new ArrayList<Observation>();
@@ -133,6 +134,31 @@ class DatabaseCheckServiceTest {
             assertThatThrownBy(() -> checks.export(current.id())).isInstanceOf(BusinessException.class);
             assertThatThrownBy(() -> checks.export(oldId)).isInstanceOf(BusinessException.class);
         }
+    }
+
+    @Test void queueCancellationAndShutdownCannotClaimIdlePrematurely() {
+        assertThat(checks.drainState()).isEqualTo("IDLE");
+        var first = checks.start();
+        assertThat(checks.drainState()).isEqualTo("PREFLIGHT");
+        var info = new org.springframework.boot.actuate.info.Info.Builder();
+        new com.zjcxph.imgapi.config.DatabaseCheckInfo(checks).contribute(info);
+        assertThat(info.build().getDetails()).containsOnlyKeys("databaseCheck");
+        assertThat(info.build().getDetails().toString()).contains("PREFLIGHT", "sampledAt").doesNotContain(first.id());
+        checks.cancel(first.id());
+        assertThat(checks.drainState()).isEqualTo("CANCELLING");
+        job.get().run();
+        assertThat(checks.drainState()).isEqualTo("IDLE");
+        assertThat(restart.begin()).isTrue();
+        assertThatThrownBy(checks::start).isInstanceOf(BusinessException.class);
+        restart.abort();
+        var second = checks.start();
+        checks.shutdown();
+        job.get().run();
+        assertThat(checks.drainState()).isEqualTo("UNKNOWN");
+        assertThat(checks.latest().status()).isEqualTo("CANCELLED");
+        assertThatThrownBy(checks::start).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> checks.export(second.id())).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(query);
     }
 
     @Test void maintenanceAndPermissionBoundary() {

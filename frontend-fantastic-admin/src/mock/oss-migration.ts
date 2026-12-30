@@ -192,7 +192,7 @@ export default defineFakeRoute([
         mockBootId++
         mockPendingRestart = false
       }
-      return ok({ available: true, bootId: String(mockBootId), restarting: mockRestartAt > 0 })
+      return ok({ available: true, databaseCheck: 'IDLE', bootId: String(mockBootId), restarting: mockRestartAt > 0 })
     },
   },
   {

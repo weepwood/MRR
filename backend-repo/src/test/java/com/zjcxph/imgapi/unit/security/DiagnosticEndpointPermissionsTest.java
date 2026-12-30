@@ -31,7 +31,7 @@ class DiagnosticEndpointPermissionsTest {
         var center = mock(OperationsCenterService.class);
         var controller = new OperationsDiagnosticsController(diagnostics, center,
                 mock(ImageSourceDiagnosticsService.class), mock(IntegrityDiagnosticsService.class),
-                mock(MaintenanceModeService.class), new ImageDeliveryProperties());
+                mock(MaintenanceModeService.class), new ImageDeliveryProperties(), mock(com.zjcxph.imgapi.service.DatabaseCheckService.class));
         var registration = new com.zjcxph.imgapi.config.FilterConfig().externalArchivePrivacyFilter();
         var mvc = MockMvcBuilders.standaloneSetup(controller)
                 .addInterceptors(new AuthorizationInterceptor())
@@ -202,7 +202,7 @@ class DiagnosticEndpointPermissionsTest {
         var service = mock(OperationsCenterService.class);
         var controller = new OperationsDiagnosticsController(mock(OperationsDiagnosticsService.class),
                 service, mock(ImageSourceDiagnosticsService.class), mock(IntegrityDiagnosticsService.class),
-                mock(MaintenanceModeService.class), new ImageDeliveryProperties());
+                mock(MaintenanceModeService.class), new ImageDeliveryProperties(), mock(com.zjcxph.imgapi.service.DatabaseCheckService.class));
         var overview = new HandlerMethod(controller, OperationsDiagnosticsController.class.getMethod("overview"));
         var diagnostic = new HandlerMethod(controller, OperationsDiagnosticsController.class.getMethod("runDiagnostics"));
         var authorization = new AuthorizationInterceptor();
@@ -235,7 +235,7 @@ class DiagnosticEndpointPermissionsTest {
         var properties = new ImageDeliveryProperties();
         var controller = new OperationsDiagnosticsController(mock(OperationsDiagnosticsService.class),
                 service, mock(ImageSourceDiagnosticsService.class), mock(IntegrityDiagnosticsService.class),
-                mock(MaintenanceModeService.class), properties);
+                mock(MaintenanceModeService.class), properties, mock(com.zjcxph.imgapi.service.DatabaseCheckService.class));
         assertThat(controller.overview().getData()).containsEntry("imageDeliveryMode", "direct");
         properties.setMode(ImageDeliveryProperties.Mode.GATEWAY);
         assertThat(controller.overview().getData()).containsEntry("imageDeliveryMode", "gateway")
@@ -247,7 +247,7 @@ class DiagnosticEndpointPermissionsTest {
         var service = mock(ImageSourceDiagnosticsService.class);
         var controller = new OperationsDiagnosticsController(mock(OperationsDiagnosticsService.class),
                 mock(OperationsCenterService.class), service, mock(IntegrityDiagnosticsService.class),
-                mock(MaintenanceModeService.class), new ImageDeliveryProperties());
+                mock(MaintenanceModeService.class), new ImageDeliveryProperties(), mock(com.zjcxph.imgapi.service.DatabaseCheckService.class));
         var mvc = MockMvcBuilders.standaloneSetup(controller)
                 .addInterceptors(new AuthorizationInterceptor()).build();
         String path = "/api/v1/operations/image-content/verify";

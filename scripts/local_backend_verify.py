@@ -29,7 +29,7 @@ BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
     "database-check": (
-        "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
+        "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest,BackendRestartServiceTest,BackendRestartGateTest,ReadOnlyDegradationInterceptorTest,DiagnosticEndpointPermissionsTest",
         "-Dit.test=DatabaseCheckPostgresqlIT",
     ),
     "archive-governance": (

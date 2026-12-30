@@ -31,7 +31,7 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
     private DatabaseCheckService service() throws Exception {
         var query = new DatabaseCheckQuery(jdbc, transactions, new CensusExecutionGate(jdbc,0));
         return new DatabaseCheckService(query, Runnable::run, mock(DeploymentReadinessService.class),
-                mock(MaintenanceModeService.class), 90, true);
+                mock(MaintenanceModeService.class), new com.zjcxph.imgapi.security.BackendRestartGate(), 90, true);
     }
 
     @Test void readsAllSourcesWithoutWritingOrExposingRawCodes() throws Exception {
@@ -66,7 +66,7 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
         var query = new DatabaseCheckQuery(jdbc, transactions, new CensusExecutionGate(jdbc,0));
         org.springframework.test.util.ReflectionTestUtils.setField(query, "summary", sql);
         return new DatabaseCheckService(query, executor, mock(DeploymentReadinessService.class),
-                mock(MaintenanceModeService.class), seconds, true);
+                mock(MaintenanceModeService.class), new com.zjcxph.imgapi.security.BackendRestartGate(), seconds, true);
     }
 
     private void rejected(DatabaseCheckService service, String message) {
@@ -140,6 +140,50 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThatThrownBy(() -> checks.export(id)).isInstanceOf(BusinessException.class);
         }
         assertThat(service().start().status()).isEqualTo("SUCCESS");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"preflight", "summary", "timeout", "shutdown"})
+    void maintenanceTracksTheRealStatementUntilRollback(String phase) throws Exception {
+        var maintenance = mock(MaintenanceModeService.class);
+        var query = new DatabaseCheckQuery(jdbc, transactions, new CensusExecutionGate(jdbc,0));
+        boolean preflight = phase.equals("preflight");
+        boolean timeout = phase.equals("timeout");
+        org.springframework.test.util.ReflectionTestUtils.setField(query, preflight ? "preflight" : "summary",
+                "select * from pg_sleep(12) /* t10_drain_fixture */");
+        String active = """
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                    AND pid<>pg_backend_pid() AND state='active' AND query LIKE '%t10_drain_fixture%')
+                """;
+        try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var checks = new DatabaseCheckService(query, workers, mock(DeploymentReadinessService.class), maintenance,
+                    new com.zjcxph.imgapi.security.BackendRestartGate(), timeout ? 2 : 30, true);
+            var id = checks.start().id();
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() ->
+                    Boolean.TRUE.equals(jdbc.queryForObject(active, Boolean.class)));
+            org.mockito.Mockito.when(maintenance.isEnabled()).thenReturn(true);
+            assertThat(checks.drainState()).isEqualTo(preflight ? "PREFLIGHT" : "RUNNING");
+            assertThatThrownBy(checks::start).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> checks.export(id)).isInstanceOf(BusinessException.class);
+            if (phase.equals("shutdown")) {
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(checks, "shutdown");
+            } else if (!timeout) {
+                assertThat(checks.cancel(id).status()).isIn("CANCELLING", "CANCELLED");
+            }
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() ->
+                    checks.latest().completedAt() != null);
+            assertThat(checks.latest().status()).isEqualTo(timeout ? "FAILED" : "CANCELLED");
+            if (timeout) assertThat(checks.latest().message()).contains("超时");
+            assertThat(checks.latest().findings()).isEmpty();
+            assertThat(jdbc.queryForObject(active, Boolean.class)).isFalse();
+            assertThat(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory'
+                    AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                    AND classid=1297240657 AND objid=1 AND objsubid=2 AND granted)
+                """,Boolean.class)).isFalse();
+            assertThat(checks.drainState()).isEqualTo(phase.equals("shutdown") ? "UNKNOWN" : "IDLE");
+            assertThatThrownBy(() -> checks.export(id)).isInstanceOf(BusinessException.class);
+        }
     }
 
     @Test void smallDocumentChecksAlsoSuppressTheRelatedPatientTotal() throws Exception {

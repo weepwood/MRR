@@ -191,7 +191,7 @@ test('维护模式确认保留非空校验，按 Esc 退出确认不发送写请
     enables++
     expect(route.request().postDataJSON()).toEqual({ reason: '演练维护' })
     enabled = true
-    await route.fulfill({ json: { code: 200, data: { enabled, reason: '演练维护' } } })
+    await route.fulfill({ json: { code: 200, data: { enabled, reason: '演练维护', databaseCheck: 'CANCELLING' } } })
   })
   await page.route('**/api/v1/operations/maintenance/disable', async (route) => {
     disables++
@@ -212,6 +212,7 @@ test('维护模式确认保留非空校验，按 Esc 退出确认不发送写请
   await reason.fill(' 演练维护 ')
   await reason.press('Enter')
   await expect(page.getByText('主动维护模式已启用')).toBeVisible()
+  await expect(page.getByText('一键检查正在取消，查询尚未退出，请勿停机。')).toBeVisible()
   expect(enables).toBe(1)
 
   const exit = page.getByRole('button', { name: '退出主动维护', exact: true })
@@ -226,6 +227,7 @@ test('维护模式确认保留非空校验，按 Esc 退出确认不发送写请
   await exit.click()
   await disableDialog.getByRole('button', { name: '确认退出' }).click()
   await expect(page.getByText('主动维护模式未启用')).toBeVisible()
+  await expect(page.getByText('一键检查状态未知，尚未确认排空，请勿停机。')).toBeVisible()
   expect(disables).toBe(1)
 })
 

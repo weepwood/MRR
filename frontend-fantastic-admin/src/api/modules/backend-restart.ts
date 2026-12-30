@@ -1,6 +1,7 @@
 import { getRequest, postRequest } from '../index'
 
 export interface BackendRestartStatus {
+  databaseCheck?: string
   available: boolean
   bootId: string
   restarting: boolean

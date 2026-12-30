@@ -41,6 +41,20 @@ class ReadOnlyDegradationInterceptorTest {
     }
 
     @Test
+    void plannedMaintenanceAllowsStoppingAnAdmittedReadButNeverStartingOne() throws Exception {
+        when(maintenanceModeService.isEnabled()).thenReturn(true);
+        when(readinessService.getSnapshot()).thenReturn(Map.of());
+        String base = "/api/v1/system/data-quality/database-check";
+        assertTrue(interceptor.preHandle(new MockHttpServletRequest("POST", base + "/synthetic/cancel"),
+                new MockHttpServletResponse(), new Object()));
+        for (String path : java.util.List.of(base, base + "/synthetic/start", base + "/synthetic/extra/cancel")) {
+            var response = new MockHttpServletResponse();
+            assertFalse(interceptor.preHandle(new MockHttpServletRequest("POST", path), response, new Object()));
+            assertEquals(503, response.getStatus());
+        }
+    }
+
+    @Test
     void queryDiagnosticsRemainsAvailableDuringDependencyFailureAndMaintenance() throws Exception {
         when(readinessService.isReadOnly()).thenReturn(true);
         when(maintenanceModeService.isEnabled()).thenReturn(true);

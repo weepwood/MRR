@@ -231,6 +231,28 @@ class NginxArchiveImageSourceTest {
         }
     }
 
+    @Test
+    void sizeUsesCachedMetadataAndRejectsInvalidUrlsBeforeHttp() throws Exception {
+        var config = imageProperties();
+        config.setUrl("https://example.invalid");
+        config.setServerUrlBa02("https://bad url");
+        var source = new NginxArchiveImageSource(imageUrlService, config, new ArchiveImageSourceProperties(), client);
+        var file = image();
+        file.setFileSize(0L);
+        assertThat(source.size(file)).isZero();
+        assertThat(source.supports(null)).isFalse();
+        file.setSourceType("UNKNOWN");
+        assertThat(source.supports(file)).isFalse();
+        file.setSourceType("AUTO");
+        file.setFileSize(null);
+        when(imageUrlService.buildImageUrl(file)).thenReturn("", "file:///tmp", "https://outside.invalid/path");
+        for (int i = 0; i < 3; i++) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.size(file)).isInstanceOf(java.io.IOException.class);
+        }
+        assertThat(source.runtimeSnapshot().toString()).doesNotContain("0013.jpg");
+        org.mockito.Mockito.verifyNoInteractions(client);
+    }
+
     private ImageProperties imageProperties() {
         ImageProperties properties = new ImageProperties();
         properties.setUrl("http://127.0.0.1:8005/ba-img");

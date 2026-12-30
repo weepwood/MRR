@@ -83,7 +83,7 @@ def smoke(trivy=None, reports=None):
         'MRR_GIT_COMMIT': revision, 'MRR_APP_PORT': str(app_port),
         'MRR_WEB_PORT': str(web_port), 'MRR_POSTGRES_PORT': str(db_port)}
     # Explicitly ignore local .env files; only synthetic per-run values enter this project.
-    empty = tempfile.NamedTemporaryFile(prefix='mrr-smoke-', suffix='.env', delete=False)
+    empty = tempfile.NamedTemporaryFile(prefix='mrr-smoke-', suffix='.env', delete=False, dir=env.get('TMPDIR'))
     empty.close()
     command = ['docker', 'compose', '--project-name', project, '--env-file', empty.name,
                '-f', str(ROOT / 'docker-compose.yml')]

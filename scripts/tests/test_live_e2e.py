@@ -128,6 +128,7 @@ class LiveE2eTest(unittest.TestCase):
         self.assertEqual(kill.call_args_list[0].args, (12345, signal.SIGTERM))
         self.assertEqual(kill.call_args_list[1].args, (12345, 9))
 
+    @patch("scripts.local_cache._workspace_cache", lambda: None)
     def test_production_environment_cannot_reach_test_backend(self):
         with patch.dict("os.environ", {"PATH": "tools", "SPRING_DATASOURCE_URL": "production",
                                        "SPRING_CONFIG_IMPORT": "production", "JWT_SECRET_KEY": "production",

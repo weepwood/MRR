@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,13 +13,34 @@ from scripts.run_live_e2e import isolated_environment
 
 class LocalCacheTest(unittest.TestCase):
     def test_unconfigured_keeps_defaults(self):
-        with patch.dict(os.environ, {}, clear=True):
+        with patch("scripts.local_cache._workspace_cache", return_value=None), patch.dict(os.environ, {}, clear=True):
             self.assertEqual(cache_environment(), {})
             self.assertEqual(postgres_temp_parent(), Path("/tmp"))
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Bash fixtures")
+    def test_neighbouring_checkout_does_not_inherit_workspace(self):
+        helper = Path("mrr-db/diagnostics/tests/local-tmp.sh")
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            (home / ".mrr-local").touch()
+            (home / "Source").mkdir()
+            other = home / "other checkout"
+            dest = other / helper
+            dest.parent.mkdir(parents=True)
+            shutil.copyfile(Path(__file__).resolve().parents[2] / helper, dest)
+            env = {"PATH": os.environ["PATH"], "TMPDIR": "/tmp"}
+            with patch("scripts.local_cache.__file__", str(other / "scripts/local_cache.py")), \
+                    patch.dict(os.environ, env, clear=True):
+                self.assertEqual(cache_environment(), {})
+            result = subprocess.check_output(
+                ["bash", "-ec", 'source "$1"; printf "%s" "$TMPDIR"', "--", str(dest)],
+                text=True, env=env,
+            )
+            self.assertEqual(result, env["TMPDIR"])
+
     @unittest.skipUnless(os.name == "posix", "Local POSIX path overrides")
     def test_only_reconstructed_options_reach_children(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=postgres_temp_parent()) as folder:
             root = Path(folder).resolve()
             (root / "tmp").mkdir()
             with patch.dict(os.environ, {
@@ -33,6 +56,31 @@ class LocalCacheTest(unittest.TestCase):
                     self.assertEqual(env["npm_config_store_dir"], str(root / "pnpm/store"))
                     self.assertEqual(env["pnpm_config_store_dir"], str(root / "pnpm/store"))
                     self.assertEqual(env["PLAYWRIGHT_BROWSERS_PATH"], str(root / "playwright"))
+
+    @unittest.skipUnless(os.name == "posix", "Local POSIX path overrides")
+    def test_local_workspace_without_shell_and_legacy_environment(self):
+        with tempfile.TemporaryDirectory(dir=postgres_temp_parent()) as folder:
+            home = Path(folder).resolve()
+            source = home / "Source"
+            (home / "Cache/tmp").mkdir(parents=True)
+            (home / ".mrr-local").touch()
+            with patch("scripts.local_cache.__file__", str(source / "scripts/local_cache.py")):
+                for env in ({}, {"MRR_CACHE_ROOT": str(home) + "-Cache"}):
+                    with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                        self.assertEqual(cache_environment()["TMPDIR"], str(home / "Cache/tmp"))
+                        os.environ.update(SPRING_DATASOURCE_URL="production", JWT_SECRET_KEY="production",
+                                          SPRING_CONFIG_IMPORT="production", OSS_ACCESS_KEY_ID="production")
+                        self.assertEqual(isolated_environment()["GOMODCACHE"], str(home / "Cache/go/mods"))
+                        self.assertNotIn("production", isolated_environment().values())
+                        self.assertEqual(cache_environment()["MRR_WORK"], str(home / "Cache/work"))
+                with patch.dict(os.environ, {}, clear=True):
+                    (home / "Cache/tmp").rmdir()
+                    with self.assertRaises(ValueError):
+                        cache_environment()
+                    (home / "Cache").rmdir()
+                    (home / "Cache").symlink_to(home)
+                    with self.assertRaises(ValueError):
+                        cache_environment()
 
     @unittest.skipUnless(os.name == "posix", "Local POSIX path overrides")
     def test_short_socket_parent_and_length_guard(self):

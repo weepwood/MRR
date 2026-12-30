@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import process from 'node:process'
 import { chromium } from 'playwright'
+import { labOutput } from './output.mjs'
 
 const base = process.env.LAB_BASE_URL || 'http://127.0.0.1:19382'
 const b = await chromium.launch()
@@ -52,6 +53,6 @@ try {
   }
 }
 finally { await b.close() }
-const output = process.env.LAB_OUTPUT || '/tmp/mrr-design-vocabulary-r5/motion-performance.json'
+const output = labOutput('mrr-design-vocabulary-r5/motion-performance.json')
 await mkdir(dirname(output), { recursive: true })
 await writeFile(output, JSON.stringify(results, null, 2))

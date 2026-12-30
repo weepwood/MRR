@@ -3,8 +3,9 @@
 set -euo pipefail
 bin="${PGBIN:?Set PGBIN to the PostgreSQL 16 bin directory}"
 "$bin/postgres" --version | grep -q ' 16\.'
+source "$(dirname "$0")/local-tmp.sh"
 work="$(mktemp -d "${TMPDIR:-/tmp}/mrr-scale.XXXXXXXX")"
-sock="$(mktemp -d /tmp/mrr-sock.XXXXXXXX)"
+sock="$(mktemp -d "$mrr_socket_parent/mrr-sock.XXXXXXXX")"
 cleanup() {
   if [[ -f "$work/data/postmaster.pid" ]]; then
     "$bin/pg_ctl" -D "$work/data" -m fast -w stop || return 1

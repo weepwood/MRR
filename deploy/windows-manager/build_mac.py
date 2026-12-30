@@ -16,7 +16,9 @@ def run(*args, env=None):
 def build(out):
     out.mkdir(parents=True, exist_ok=True)
     run("npm", "run", "build:mac")
-    with tempfile.TemporaryDirectory() as temp:
+    source = HERE.parent.parent
+    local = source.name == "Source" and (source.parent / ".mrr-local").is_file()
+    with tempfile.TemporaryDirectory(dir=out if local else None) as temp:
         root = Path(temp)
         app = root / "MRR-Manager.app"
         folder = app / "Contents"

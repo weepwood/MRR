@@ -24,7 +24,7 @@ app:
   aes:
     secret-key: test-32-byte-secret-key-for-test
   image:
-    base-path: /tmp/test-images
+    base-path: ${java.io.tmpdir}/test-images
   oss:
     endpoint: http://localhost:9000
     bucket: test-bucket

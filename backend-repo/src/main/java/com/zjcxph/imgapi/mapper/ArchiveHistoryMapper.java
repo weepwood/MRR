@@ -42,7 +42,8 @@ public interface ArchiveHistoryMapper {
               AND k.shelf_key = app.numeric_code_key(a.sjh)
               AND NOT EXISTS (SELECT 1 FROM app.mr_patient other
                               WHERE app.numeric_code_key(other.sjh) = k.shelf_key AND other.id <> p.id)
-            ORDER BY (a.id = o.id) DESC, p.admissiontime DESC NULLS LAST, p.ruyuan DESC NULLS LAST, p.id DESC
+            ORDER BY (a.id = o.id) DESC,
+            """ + SearchMapper.ADMISSION_ORDER + """
             LIMIT #{limit}
             """)
     @Options(timeout = 4, useCache = false, flushCache = Options.FlushCachePolicy.TRUE)

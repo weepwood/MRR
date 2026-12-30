@@ -6,9 +6,9 @@
 
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
-| P0 | [病案主档与数据治理](docs/engineering/archive-governance-20261230.md) · [写入方与反例](docs/engineering/statistics-replay-and-legacy-dates-20261230.md) | T01、T03 已在隔离库复现旧写入冲突及报告差异（73589c74）。先清点现场旧实例、写角色和停用责任人，冻结正式归属切换。信息科在院内恢复副本核实约束、错挂与同架证件冲突。遇版本不符、漏行或争议住院停止相关处理。未连接院内库，待 #142、#350 复核。 |
+| P0 | [病案主档与数据治理](docs/engineering/archive-governance-20261230.md) · [写入方与反例](docs/engineering/statistics-replay-and-legacy-dates-20261230.md) | 旧写入冲突和报告差异已复现，汇总与定位已在隔离库复验。先清点现场旧实例、写角色和停用责任人，冻结正式归属切换。信息科在院内恢复副本核实约束、错挂与同架证件冲突。遇版本不符、漏行或争议住院停止相关处理。未连接院内库，待 #142、#350 复核。 |
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [工作台一键检查与脱敏导出](docs/engineering/workbench-database-check.md) | T06 先对照原始总量和分项，拦截漏计、双计和等量错配并阻止下载。T07 核对 02、05 到 03 的风险提示及 04 分组。在院内恢复副本验证运行时限、权限、审计、脱敏阈值和 Windows 停机。出现权限变化、异常负载或计数不符时停止，保留原质量检查。 |
+| P1 | [工作台一键检查与脱敏导出](docs/engineering/workbench-database-check.md) · [第三周验收](docs/engineering/governance-integrity-and-priority-20261230.md) | T06、T07 本地完成（b32c83c4、c8c25d5c），A07–A10 通过，未发布。已核对来源分项、异常批次拒绝、院内风险定位与小样本联动。在院内恢复副本验证运行时限、权限、审计、脱敏阈值和 Windows 停机。出现权限变化、异常负载或计数不符时停止，保留原质量检查。 |
 | P1 | [后端查询与批处理](docs/engineering/query-throughput-20261230.md) | 院方在脱敏副本复测查询、写入及索引迁移。遇同名异构、空间不足、锁等待或审计差异时停止。新增检索索引按需审批。 |
 | P1 | [跨模块一致性与依赖修复](docs/engineering/mrr-local-consistency-20261230.md) | 院方确认跨日口径、长上架号与历史授权，复核实物取档和离线恢复。出现跨患者或错次住院时停用对应调阅。合并后复查依赖告警。 |
 | P1 | [上架号定位与同身份证历史调阅](docs/backend/archive-history-by-shelf.md) | 本地验证。现场核查住院关联覆盖率、占位证件、完整历史授权、只读工具栏和 HIS 容器退出联动。HIS 客户端历史权限默认关闭，未核实前不得放行。 |

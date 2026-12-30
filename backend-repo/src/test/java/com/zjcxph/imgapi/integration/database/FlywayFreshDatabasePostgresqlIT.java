@@ -2129,7 +2129,13 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                         (app.try_parse_date(replace(date, '.', '-')) desc,bah,id) include(date)
                         """);
                 String oid = singleString(sql, "select 'app.idx_stats_calendar_page'::regclass::oid::text");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(3);
+                String old = migrationSnapshot(sql, "20261211120000");
+                var middle = newFlyway(url, "20261230151000");
+                assertThat(middle.migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(migrationSnapshot(sql, "20261211120000")).isEqualTo(old);
+                String current = migrationSnapshot(sql, "20261230151000");
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(1);
+                assertThat(migrationSnapshot(sql, "20261230151000")).isEqualTo(current);
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
                 assertThat(singleString(sql,"select 'app.idx_stats_calendar_page'::regclass::oid::text")).isEqualTo(oid);
                 sql.execute("reset max_parallel_workers_per_gather");
@@ -2141,6 +2147,71 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(singleString(sql, comparison)).isEqualTo("0");
                 assertThat(singleString(sql, "select proparallel::text from pg_proc where oid='app.try_parse_date(text)'::regprocedure"))
                         .isEqualTo("s");
+            }
+        } finally {
+            dropDatabase(admin, name);
+        }
+    }
+
+    @Test
+    void interruptedConcurrentBuildLeavesEvidenceAndCanBeRebuiltBeforeUpgrade() throws Exception {
+        String source = postgresqlJdbcUrl();
+        String admin = databaseUrl(source, databaseName(source));
+        String name = "mrr_interrupted_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(admin, name);
+        try {
+            String url = databaseUrl(source, name);
+            newFlyway(url, "20261230150000").migrate();
+            try (Connection blocker = connection(url); Statement sql = blocker.createStatement();
+                 Connection worker = connection(url); Statement build = worker.createStatement();
+                 var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                String history = migrationSnapshot(sql, "20261230150000");
+                String pid = singleString(build, "select pg_backend_pid()");
+                blocker.setAutoCommit(false);
+                sql.execute("lock table app.mr_statistics in row exclusive mode");
+                build.setQueryTimeout(15);
+                // Interrupt this fixture's own pre-built index, never cancel a session by name.
+                var future = executor.submit(() -> {
+                    try {
+                        build.execute("""
+                            CREATE INDEX CONCURRENTLY idx_stats_calendar_page ON app.mr_statistics
+                            (app.try_parse_date(replace(date, '.', '-')) DESC, bah, id) INCLUDE (date)
+                            """);
+                        return "completed";
+                    } catch (SQLException ex) {
+                        return ex.getSQLState();
+                    }
+                });
+                try {
+                    String waiting = "select exists(select from pg_stat_progress_create_index where pid=" + pid
+                            + " and relid='app.mr_statistics'::regclass and phase='waiting for writers before build')";
+                    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(8))
+                            .until(() -> {
+                                sql.execute("select pg_stat_clear_snapshot()");
+                                return "t".equals(singleString(sql, waiting));
+                            });
+                    build.cancel();
+                    assertThat(future.get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo("57014");
+                } finally {
+                    blocker.rollback();
+                    blocker.setAutoCommit(true);
+                }
+                String valid = "select indisvalid and indisready and indislive from pg_index "
+                        + "where indexrelid='app.idx_stats_calendar_page'::regclass";
+                assertThat(singleString(sql, valid)).isEqualTo("f");
+                assertThat(migrationSnapshot(sql, "20261230150000")).isEqualTo(history);
+                // Rebuild only the exact object just created in our disposable database.
+                sql.execute("reindex index app.idx_stats_calendar_page");
+                assertThat(singleString(sql, valid)).isEqualTo("t");
+                var flyway = newFlyway(url);
+                assertThat(flyway.migrate().success).isTrue();
+                flyway.validate();
+                assertThat(flyway.info().pending()).isEmpty();
+                assertThat(migrationSnapshot(sql, "20261230150000")).isEqualTo(history);
+                assertThat(singleString(sql, """
+                        select count(*) from pg_index i join pg_class c on c.oid=i.indexrelid
+                        where c.relnamespace='app'::regnamespace and not (i.indisready and i.indisvalid and i.indislive)
+                        """)).isEqualTo("0");
             }
         } finally {
             dropDatabase(admin, name);

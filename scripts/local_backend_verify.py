@@ -28,6 +28,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "query-throughput": (
+        "-Dtest=PatientServiceTest",
+        "-Dit.test=QueryThroughputExperiment",
+        "-Djacoco.skip=true",
+    ),
     "native-backup": (
         "-Dtest=FlywayMigrationChecksumTest,FlywayConfigurationDefaultsTest",
         "-Dit.test=FlywayNativeBackupRehearsal",
@@ -466,6 +471,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     try:
         test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if scope == "query-throughput":
+            test_env["MRR_QUERY_THROUGHPUT_LAB"] = "synthetic"
         if scope == "native-backup":
             test_env["MRR_TEST_PG_BIN"] = str(pg)
         # Checkpoint identity must distinguish same-named databases on distinct clusters.

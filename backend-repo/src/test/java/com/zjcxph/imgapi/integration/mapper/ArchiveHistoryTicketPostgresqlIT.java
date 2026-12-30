@@ -96,4 +96,17 @@ class ArchiveHistoryTicketPostgresqlIT extends PostgresqlIntegrationTestSupport 
             RequestContextHolder.setRequestAttributes(previous);
         }
     }
+
+    @Test
+    void anotherAdmissionClaimingTheShelfViaLowBahBlocksOnlyThatStay() {
+        String card = "00000120000102001X";
+        stay("10271111", "722911", card);
+        stay("10271111", "723912", card);
+        var service = new ArchiveHistoryService(history);
+        org.assertj.core.api.Assertions.assertThat(service.history("722911", 10)).hasSize(2);
+        jdbc.update("insert into app.mr_patient(bah,sjh,idcard) values ('00722911',null,'synthetic-other')");
+        org.assertj.core.api.Assertions.assertThat(service.history("722911", 10)).isEmpty();
+        org.assertj.core.api.Assertions.assertThat(service.history("723912", 10))
+                .extracting(ArchiveHistoryMapper.Stay::sjh).containsExactly("723912");
+    }
 }

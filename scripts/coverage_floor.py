@@ -1,9 +1,9 @@
-"""Additional line coverage floors for full builds, based on acfbe9d9 and the 90% / 60% goals."""
+"""Additional line coverage floors for full builds, based on the full cc88a054 baseline (lower frontend observation)."""
 
 LINE_FLOORS = {
-    "backend-unit": (16571, 23686),
-    "backend-combined": (21318, 23686),
-    "frontend": (18520, 30866),
+    "backend-unit": (16763, 23686),
+    "backend-combined": (21347, 23686),
+    "frontend": (18565, 30866),
 }
 
 

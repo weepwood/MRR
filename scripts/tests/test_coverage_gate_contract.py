@@ -69,11 +69,13 @@ class CoverageGateContractTest(unittest.TestCase):
 
 class LineFloorTest(unittest.TestCase):
     def test_unit_floor_and_strict_goals_survive_rounding(self):
-        self.assertEqual((16571, 23686), LINE_FLOORS["backend-unit"])
+        self.assertEqual((16763, 23686), LINE_FLOORS["backend-unit"])
+        self.assertEqual((21347, 23686), LINE_FLOORS["backend-combined"])
+        self.assertEqual((18565, 30866), LINE_FLOORS["frontend"])
         for scope, percent in (("backend-combined", 90), ("frontend", 60)):
             with self.subTest(scope=scope):
                 minimum, total = LINE_FLOORS[scope]
-                self.assertEqual(total * percent // 100 + 1, minimum)
+                self.assertGreater(minimum * 100, total * percent)
                 with self.assertRaises(ValueError):
                     require_line_floor(scope, percent, 100)
                 require_line_floor(scope, minimum, total)

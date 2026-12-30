@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from 'playwright'
+import { labOutput } from './output.mjs'
 
-const dir = process.env.LAB_OUTPUT || '/tmp/mrr-design-vocabulary-r3'
+const dir = labOutput('mrr-design-vocabulary-r3')
 await mkdir(dir, { recursive: true })
 const browser = await chromium.launch()
 try {

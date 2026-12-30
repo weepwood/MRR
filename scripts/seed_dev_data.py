@@ -28,6 +28,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from local_cache import cache_environment  # noqa: E402
 import generate_test_data as fixtures  # noqa: E402  复用 PNG 绘制、digest、manifest 校验
 
 # 防护上限：直连造数面向万级演示数据；更大规模走导入夹具或专用压测流程。
@@ -346,7 +347,7 @@ def apply(dsn: str, plan: dict, storage_root=None, psql_path: str | None = None,
         if not base.is_dir() and not create_storage_root:
             raise ValueError(f"--storage-root 不存在：{base}（确认后可加 --create-storage-root）")
         materialized = write_images(records, plan["materialized_images"], base)
-    with tempfile.TemporaryDirectory(prefix="mrr-seed-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="mrr-seed-", dir=cache_environment().get("TMPDIR")) as temporary:
         sql_file = Path(temporary) / "seed.sql"
         sql_file.write_text(build_seed_sql(records, plan), encoding="utf-8", newline="\n")
         result = subprocess.run(

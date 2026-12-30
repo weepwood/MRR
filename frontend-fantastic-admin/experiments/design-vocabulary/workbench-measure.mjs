@@ -1,8 +1,9 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import process from 'node:process'
 import { chromium } from 'playwright'
+import { labOutput } from './output.mjs'
 
-const base = process.env.LAB_BASE_URL || 'http://127.0.0.1:19382'; const out = process.env.LAB_OUTPUT || '/tmp/mrr-design-vocabulary-r5/before'
+const base = process.env.LAB_BASE_URL || 'http://127.0.0.1:19382'; const out = labOutput('mrr-design-vocabulary-r5/before')
 await mkdir(out, { recursive: true })
 const storage = JSON.parse(await readFile(process.env.LAB_AUTH || 'e2e/.auth/admin.json', 'utf8'))
 for (const o of storage.origins) {

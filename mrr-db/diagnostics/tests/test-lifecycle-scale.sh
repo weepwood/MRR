@@ -3,19 +3,19 @@
 set -euo pipefail
 bin="${PGBIN:?Set PGBIN to the PostgreSQL 16 bin directory}"
 "$bin/postgres" --version | grep -q ' 16\.'
-work="$(mktemp -d "${TMPDIR:-/tmp}/mrr-scale.XXXXXXXX")"
-sock="$(mktemp -d /tmp/mrr-sock.XXXXXXXX)"
+source "$(dirname "$0")/local-tmp.sh"
+work="$(mktemp -d "$TMPDIR/mrr-scale.XXXXXXXX")"
 cleanup() {
   if [[ -f "$work/data/postmaster.pid" ]]; then
     "$bin/pg_ctl" -D "$work/data" -m fast -w stop || return 1
   fi
-  rm -rf -- "$work" "$sock"
+  rm -rf -- "$work"
 }
 trap cleanup EXIT
 unset PGSERVICE PGSERVICEFILE PGOPTIONS PGHOSTADDR
 "$bin/initdb" -D "$work/data" --no-locale -E UTF8 --auth-local=trust --auth-host=reject >/dev/null
-"$bin/pg_ctl" -D "$work/data" -l "$work/postgres.log" -w -o "-h '' -k $sock -p 55437" start
-sql=("$bin/psql" -X -h "$sock" -p 55437 -d postgres -v ON_ERROR_STOP=1 -q)
+"$bin/pg_ctl" -D "$work/data" -l "$work/postgres.log" -w -o "-h '' -k $work -p 55437" start
+sql=("$bin/psql" -X -h "$work" -p 55437 -d postgres -v ON_ERROR_STOP=1 -q)
 "${sql[@]}" <<'SQL'
 CREATE SCHEMA app;
 SET search_path=app,pg_catalog;

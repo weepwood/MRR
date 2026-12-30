@@ -6,7 +6,8 @@ root="$(cd "$(dirname "$0")/../../.." && pwd)"
 : "${PGBIN:?Set PGBIN to the PostgreSQL 16 bin directory}"
 export PATH="$PGBIN:$PATH"
 [[ "$(postgres --version)" == *" 16."* ]]
-work="$(mktemp -d "${TMPDIR:-/tmp}/mrr-consistency.XXXXXXXX")"
+source "$(dirname "$0")/local-tmp.sh"
+work="$(mktemp -d "$TMPDIR/mrr-consistency.XXXXXXXX")"
 cleanup() {
   if [[ -f "$work/data/postmaster.pid" ]]; then
     pg_ctl -D "$work/data" -m immediate -w stop >/dev/null || return

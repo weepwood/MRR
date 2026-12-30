@@ -4,7 +4,11 @@ import os, re, subprocess, tempfile, time, secrets
 pg=Path(os.environ['PG16']).resolve(strict=True)
 here=Path(os.environ['MRR_WORK']).resolve()
 # pg_ctl parses the socket path as an option. Keep long or quoted work paths out of it.
-socket_parent = here if os.environ.get("MRR_CACHE_ROOT") and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,58}', str(here)) else Path('/tmp')
+socket_parent = here
+if not re.fullmatch(r'/[a-zA-Z0-9_./-]{1,58}', str(here)):
+    if os.environ.get("MRR_CACHE_ROOT"):
+        raise SystemExit("MRR_WORK must be a short, simple absolute socket path")
+    socket_parent = Path('/tmp')
 with tempfile.TemporaryDirectory(prefix="pitr15-",dir=here) as tmp, tempfile.TemporaryDirectory(prefix='mrr-socket-',dir=socket_parent) as sock:
  d=Path(tmp)
  pw=secrets.token_hex(24)

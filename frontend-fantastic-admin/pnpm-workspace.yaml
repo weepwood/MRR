@@ -18,7 +18,7 @@ overrides:
   editorconfig>minimatch: 11.0.25
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
   import-from-string>esbuild: 0.25.12
-  js-beautify>glob: 14.0.9
+  js-beautify>glob: 15.0.5
   js-yaml@>=4.0.0 <4.3.3: 4.3.3
   micromark-extension-math>katex: 0.18.10
   minimatch@>=11.0.0 <11.0.25: 11.0.25

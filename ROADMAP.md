@@ -6,9 +6,9 @@
 
 | 风险 | 工作项 | 下一步与停止条件 |
 |---|---|---|
-| P0 | [病案主档与数据治理](docs/engineering/archive-governance-20261230.md) | 信息科在院内恢复副本核实约束、错挂与同架证件冲突。遇版本不符、漏行或争议住院停止相关处理。未连接院内库，待 #142、#350 复核。 |
+| P0 | [病案主档与数据治理](docs/engineering/archive-governance-20261230.md) · [写入方与反例](docs/engineering/statistics-replay-and-legacy-dates-20261230.md) | T01、T03 已在隔离库复现旧写入冲突及报告差异（73589c74）。先清点现场旧实例、写角色和停用责任人，冻结正式归属切换。信息科在院内恢复副本核实约束、错挂与同架证件冲突。遇版本不符、漏行或争议住院停止相关处理。未连接院内库，待 #142、#350 复核。 |
 | P0 | [精确患者与影像访问](docs/backend/archive-route05-decision-brief-20261211.md) | 隔离验证已有记录。实际 HIS 票据、在途撤权和现场身份规则仍须核验，不能据此扩大访问范围。 |
-| P1 | [工作台一键检查与脱敏导出](docs/engineering/workbench-database-check.md) | 在院内恢复副本验证运行时限、权限、审计、脱敏阈值和 Windows 停机。出现权限变化、异常负载或计数不符时停止，保留原质量检查。 |
+| P1 | [工作台一键检查与脱敏导出](docs/engineering/workbench-database-check.md) | T06 先对照原始总量和分项，拦截漏计、双计和等量错配并阻止下载。T07 核对 02、05 到 03 的风险提示及 04 分组。在院内恢复副本验证运行时限、权限、审计、脱敏阈值和 Windows 停机。出现权限变化、异常负载或计数不符时停止，保留原质量检查。 |
 | P1 | [后端查询与批处理](docs/engineering/query-throughput-20261230.md) | 院方在脱敏副本复测查询、写入及索引迁移。遇同名异构、空间不足、锁等待或审计差异时停止。新增检索索引按需审批。 |
 | P1 | [跨模块一致性与依赖修复](docs/engineering/mrr-local-consistency-20261230.md) | 院方确认跨日口径、长上架号与历史授权，复核实物取档和离线恢复。出现跨患者或错次住院时停用对应调阅。合并后复查依赖告警。 |
 | P1 | [上架号定位与同身份证历史调阅](docs/backend/archive-history-by-shelf.md) | 本地验证。现场核查住院关联覆盖率、占位证件、完整历史授权、只读工具栏和 HIS 容器退出联动。HIS 客户端历史权限默认关闭，未核实前不得放行。 |
@@ -22,7 +22,7 @@
 | P1 | [系统设置第一阶段](docs/engineering/settings-phase-one.md) | 核对旧客户端、第三方设置写入方和院内代理的 DELETE 请求体。前后端一起升级，确认后刷新旧页面。 |
 | P1 | [智能体指令和测试去重](docs/engineering/ai-assisted-development-governance.md) | 两项前端任务的三组盲测各通过 36 项。扩大精简范围时先复核领域规则和业务断言，保留打印调度覆盖。 |
 | P1 | [影像档案袋高频操作](docs/engineering/archive-frequent-operations-20261228.md) | 连续查档、跨类选页、单页打印、全景工具栏和影像增强已随 1.2.17 发布。单独返回首张未稳定提速，工作站与真实出纸待 #350。 |
-| P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) | 患者登记互斥校验、统计回执和窄屏布局已随 1.2.17 发布。待核对院内批次锁等待、历史冲突及 Windows 工作站。 |
+| P1 | [患者登记、统计导入及窄屏布局](docs/engineering/import-integrity-layout-20261228.md) · [回导与旧日期验证](docs/engineering/statistics-replay-and-legacy-dates-20261230.md) | T02、T04、T05 本地验证完成（0306d92c、fc4438d5），未发布。待 D2、D6 确认并复测缺证件查询，候选索引未启用。患者登记互斥校验、统计回执和窄屏布局已随 1.2.17 发布。待核对院内批次锁等待、历史冲突及 Windows 工作站。 |
 | P1 | [导出创建回执与审计队列](docs/engineering/export-audit-reliability-20261228.md) | 同范围重试去重和失败审计隔离已随 1.2.17 发布。待核对院内代理、持久故障告警和 Windows 权限。 |
 | P1 | [装箱删除、扫描导入与原生恢复](docs/engineering/phase-one-integrity-20261228.md) | 版本核对与扫描导入保护已随 1.2.17 发布。待 #350 核对客户端与代理版本头、同等规模批次锁等待、真实存储及 Windows 恢复。禁止批量改写历史数据。 |
 | P1 | [CI 提速与超时治理](docs/engineering/ci-tiered-verification.md#标签页右键菜单首轮重试) | 1.2.18 的 Linux Chromium 三轮均首过。若再次重试，先保存首轮报告，核对同片并行访问与整页刷新。继续关注依赖安装耗时。 |

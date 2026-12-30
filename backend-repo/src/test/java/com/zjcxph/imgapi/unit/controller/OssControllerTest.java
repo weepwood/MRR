@@ -49,6 +49,65 @@ class OssControllerTest {
     private OssController controller;
 
     @Test
+    void browserFailuresDoNotExposeStorageDiagnostics() {
+        when(ossService.browseObjects("prefix", "next", 10))
+                .thenThrow(new IllegalArgumentException("private"), new RuntimeException("private"));
+        when(ossService.generateBrowserPresignedUrl("key"))
+                .thenThrow(new IllegalStateException("private"), new RuntimeException("private"));
+        assertThat(controller.browseOssFiles("prefix", "next", 10).getMessage()).isEqualTo("OSS 浏览参数或服务状态无效");
+        assertThat(controller.browseOssFiles("prefix", "next", 10).getMessage()).isEqualTo("读取 OSS 目录失败");
+        assertThat(controller.getBrowserOssUrl("key").getMessage()).isEqualTo("OSS 浏览参数或服务状态无效");
+        assertThat(controller.getBrowserOssUrl("key").getMessage()).isEqualTo("获取 OSS 文件地址失败");
+    }
+
+    @Test
+    void pendingLimitIsBoundedBeforeQueryAndMatchesResponse() {
+        var row = new com.zjcxph.imgapi.entity.Scan();
+        row.setFilename("test.jpg");
+        when(migrationService.getPendingMigrations(1000, "folder")).thenReturn(List.of(row));
+        var result = controller.getPendingMigrations(Integer.MAX_VALUE, "folder").getData();
+        assertThat(result).containsEntry("limit", 1000).containsEntry("total", 1);
+        var copy = (com.zjcxph.imgapi.entity.Scan) ((List<?>) result.get("list")).getFirst();
+        assertThat(copy).isNotSameAs(row);
+        assertThat(copy.getFilename()).isEqualTo("test.jpg");
+        assertThat(controller.getPendingMigrations(-10, null).getData()).containsEntry("limit", 1);
+        verify(migrationService).getPendingMigrations(1, null);
+    }
+
+    @Test
+    void everyJobTransitionRedactsDiagnosticAndScope() {
+        when(migrationService.getMigrationJob(8L)).thenReturn(privateJob());
+        when(migrationService.pauseMigrationJob(8L)).thenReturn(privateJob());
+        when(migrationService.resumeMigrationJob(8L)).thenReturn(privateJob());
+        when(migrationService.cancelMigrationJob(8L)).thenReturn(privateJob());
+        for (var result : List.of(controller.getMigrationJob(8L), controller.pauseMigrationJob(8L),
+                controller.resumeMigrationJob(8L), controller.cancelMigrationJob(8L))) {
+            assertThat(result.getData().getId()).isEqualTo(8L);
+            assertThat(result.getData().getScopeValue()).isEqualTo("[SCOPE OMITTED]");
+            assertThat(result.getData().getErrorMessage()).isEqualTo("迁移诊断已保护，请按任务ID核对");
+        }
+    }
+
+    private MigrationJob privateJob() {
+        var job = new MigrationJob();
+        job.setId(8L);
+        job.setScopeValue("private-scope");
+        job.setErrorMessage("private-error");
+        return job;
+    }
+
+    @Test
+    void missingOrIncompatibleJobsDoNotReturnSuccess() {
+        when(migrationService.pauseMigrationJob(3L)).thenThrow(new IllegalStateException("无法暂停"));
+        when(migrationService.resumeMigrationJob(3L)).thenThrow(new IllegalStateException("无法恢复"));
+        assertThat(controller.getMigrationJob(3L).getMessage()).isEqualTo("任务不存在");
+        assertThat(controller.cancelMigrationJob(3L).getMessage()).isEqualTo("任务不存在");
+        assertThat(controller.pauseMigrationJob(3L).getMessage()).isEqualTo("无法暂停");
+        assertThat(controller.resumeMigrationJob(3L).getMessage()).isEqualTo("无法恢复");
+        assertThat(controller.createMigrationJob(null).getMessage()).isEqualTo("当前范围没有可迁移文件");
+    }
+
+    @Test
     void archiveUploadRoutesShareManagePermissionAndForwardExactlyOneScope() throws Exception {
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller)
                 .addInterceptors(new AuthorizationInterceptor()).build();

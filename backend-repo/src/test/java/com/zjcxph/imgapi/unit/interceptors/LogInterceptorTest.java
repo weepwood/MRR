@@ -473,6 +473,39 @@ class LogInterceptorTest {
         assertThat(log.toString()).doesNotContain("unverified", "fictional");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "POST, auth/users, USER_CREATED, new-user",
+            "POST, auth/users/fixture-user/password/reset, USER_PASSWORD_RESET, fixture-user",
+            "DELETE, auth/users/fixture-user, USER_DISABLED, fixture-user",
+            "PUT, auth/users/fixture-user, USER_UPDATED, fixture-user",
+            "GET, auth/users, LIST_USERS, all",
+            "PUT, auth/roles/fixture-role, UPDATE_ROLE, fixture-role",
+            "GET, auth/roles, LIST_ROLES, all",
+            "POST, auth/password/required-change, USER_FIRST_PASSWORD_CHANGED, fixture-reader",
+            "PUT, auth/password/edit, USER_PASSWORD_CHANGED, fixture-reader",
+            "DELETE, oss/object/fixture-object, DELETE_OSS_OBJECT, fixture-object",
+            "POST, oss/upload, OSS_UPLOAD, /api/v1/oss/upload",
+            "GET, img/oss-image/fixture-image, VIEW_OSS_IMAGE, fixture-image",
+            "GET, img/image/fixture-image/1, VIEW_IMAGE, fixture-image",
+            "GET, img/download/fixture-entry, DOWNLOAD, fixture-entry",
+            "GET, img/fixture-entry, LIST, fixture-entry"
+    })
+    void auditClassifiesOperationsWithoutPersistingUntrustedValues(
+            String method, String path, String action, String target) throws Exception {
+        var request = jsonRequest(method, "/api/v1/" + path, "{\"password\":\"fixture-untrusted\"}");
+        var actor = new AuthSession();
+        actor.setId(27L);
+        actor.setUsername("fixture-reader");
+        request.setAttribute("AUTH_SESSION", actor);
+        var saved = captureSavedLog(request);
+        assertThat(saved.getAuditAction()).isEqualTo(action);
+        assertThat(saved.getAuditDescription()).isNotBlank();
+        assertThat(saved.getAuditTarget()).isEqualTo(
+                com.zjcxph.imgapi.utils.AuditPayloadSanitizer.protectedTarget(target)).isNotEqualTo(target);
+        assertThat(saved.toString()).doesNotContain("fixture-untrusted");
+    }
+
     private Log captureSavedLog(HttpServletRequest request) throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         interceptor.preHandle(request, response, new Object());

@@ -8,7 +8,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.lang.management.ManagementFactory;
+import java.time.Duration;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,6 +24,29 @@ class DeveloperApiAccessServiceTest {
 
     @Mock private SystemSettingMapper systemSettingMapper;
     @Mock private DeveloperModeService developerModeService;
+
+    @Test
+    void waitingReaderHonorsConcurrentDisableAndNeverReloadsStaleSetting() throws Exception {
+        var service = new DeveloperApiAccessService(systemSettingMapper, developerModeService);
+        service.refreshFromValue("true");
+        service.invalidate();
+        var result = new FutureTask<>(service::isEnabled);
+        var threads = ManagementFactory.getThreadMXBean();
+        long owner = Thread.currentThread().threadId();
+        synchronized (service) {
+            var reader = Thread.ofPlatform().daemon().start(result);
+            // Wait for the cache miss to reach the service monitor before disabling access.
+            await().pollInterval(Duration.ofMillis(5)).atMost(Duration.ofSeconds(5)).until(() -> {
+                var state = threads.getThreadInfo(reader.threadId());
+                return state != null && state.getThreadState() == Thread.State.BLOCKED
+                        && state.getLockOwnerId() == owner;
+            });
+            service.refreshFromValue("  ");
+        }
+        assertThat(result.get(5, TimeUnit.SECONDS)).isFalse();
+        verify(systemSettingMapper, never()).findByKey(DeveloperApiAccessService.SETTING_KEY);
+        verify(developerModeService, never()).isEnabled();
+    }
 
     @Test
     void shouldRequireBothDeveloperModeAndApiSwitch() {

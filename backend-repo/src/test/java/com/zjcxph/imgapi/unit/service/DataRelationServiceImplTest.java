@@ -58,6 +58,7 @@ class DataRelationServiceImplTest {
 
     @Test
     void zeroDenominatorAndUnavailableScanCannotCertifyCoverage() {
+        when(repository.archiveCoverage("mr_patient")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of(
                 "total_count", 0, "linked_count", 0, "statistics_available", true));
         when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of(
@@ -73,6 +74,7 @@ class DataRelationServiceImplTest {
 
     @Test
     void missingPostgresStatisticsRemainUnknownAndAreExcludedFromHealthScore() {
+        when(repository.archiveCoverage("mr_patient")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
         when(repository.estimatedScanCoverage()).thenReturn(List.of(Map.of("estimated_total", 0, "null_fraction", 0, "statistics_available", false)));
@@ -85,7 +87,25 @@ class DataRelationServiceImplTest {
     }
 
     @Test
+    void patientCoverageIsAnEstimateSeparateFromHealthAndIdentity() {
+        var stats = Map.<String,Object>of("total_count",200L, "linked_count",150L,
+                "statistics_available",true, "analyzed_at","synthetic-time");
+        when(repository.archiveCoverage("mr_patient")).thenReturn(stats);
+        when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
+        when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of(
+                "total_count", 20L, "linked_count", 10L, "statistics_available", true));
+        var result = service.getOverview();
+        var relations = (List<Map<String,Object>>) result.get("relations");
+        assertThat(relations.getLast()).containsEntry("source","PATIENT_ARCHIVE_ESTIMATE")
+                .containsEntry("totalCount",200L).containsEntry("linkedCount",150L)
+                .containsEntry("missingCount",50L).containsEntry("coverage",75.0)
+                .containsEntry("coverageIncluded",false).containsEntry("status","UNKNOWN");
+        assertThat(result.get("healthScore")).isEqualTo(50.0);
+    }
+
+    @Test
     void patientCoverageDoesNotPretendAllPatientsAreUnlinked() {
+        when(repository.archiveCoverage("mr_patient")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_statistics")).thenReturn(Map.of());
         when(repository.archiveCoverage("mr_archive_box_record")).thenReturn(Map.of());
         when(repository.countTable("mr_patient")).thenReturn(200000L);

@@ -41,7 +41,7 @@ export function useSession(){
   const scene=scenario.value,fresh=['fresh','conflict','ports'].includes(scene)
   Object.assign(state,{session:(state.session||0)+1,exceptions:[],single:scene==='single',interrupted:scene==='interrupted',installed:!fresh,running:!fresh&&scene!=='stopped',paused:['maintenance','single'].includes(scene),version:fresh?'':'1.2.17',commit:fresh?'':'e7f041bc',pending:false,upgradeFault:false,fault:['fault','single','interrupted'].includes(scene),conflict:scene==='conflict'})
   field.reset();pkg.value=null;error.value='';notice.value='';config.value={}
-  state.schema=2;state.database='20260715113552 – 20261211120000';state.fullCommit=state.commit
+  state.schema=2;state.database='20260715113552 – 20261230151000';state.fullCommit=state.commit
   for(const f of fields)if(f.key!=='@jdk')config.value[f.key]=f.masked?!f.key.startsWith('oss.'):f.initial
   if(!fresh){
    const previous={...config.value,'spring.datasource.password':'old-demo','logging.level.root':'WARN','spring.datasource.hikari.maximum-pool-size':'32','app.status.retention-days':'180'}

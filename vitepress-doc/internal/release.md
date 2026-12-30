@@ -30,7 +30,7 @@ MRR 的发布必须能够回答五个问题：运行的是什么产品版本、�
   "manifestSchemaVersion": 1,
   "database": {
     "minimumCompatibleMigration": "20260715113552",
-    "maximumCompatibleMigration": "20261211120000",
+    "maximumCompatibleMigration": "20261230151000",
     "backwardCompatibleWithPreviousApplication": false
   },
   "applicationRollback": {

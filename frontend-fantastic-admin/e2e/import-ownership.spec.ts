@@ -151,3 +151,16 @@ test('仅用合成回执，重新校验遇到文件级错误时撤销确认入�
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   expect(checks).toEqual([true, true, true, true])
 })
+
+test('患者预检只提示跨日和长号计数，保留手动确认入口', async ({ page }) => {
+  const patientWarnings = { dateConflictRows: 1, sourceOnlyShelfRows: 1 }
+  await page.route('**/api/v1/data-exchange/patients/import**', route => route.fulfill({
+    json: { code: 200, data: { ...patientPreview, patientWarnings } },
+  }))
+  await page.goto('/data-exchange?dataset=patients')
+  const panel = page.locator('.dataset-card:visible').first()
+  await panel.locator('input[type=file]').setInputFiles({ name: 'synthetic.csv', mimeType: 'text/csv', buffer: Buffer.from('synthetic') })
+  await panel.getByRole('button', { name: '校验文件', exact: true }).click()
+  await expect(panel.getByRole('alert')).toContainText('入院日期与时间跨日 1 行 · 上架号超过 8 位 1 行（仅保留来源）')
+  await expect(panel.getByRole('button', { name: '确认导入', exact: true })).toBeEnabled()
+})

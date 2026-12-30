@@ -275,3 +275,37 @@ test('目录重验不再包含目标住院时清空旧目录，不读取目标�
   await expect(page.locator('.case-item, .preview-image, .patient-card, .archive-download-all')).toHaveCount(0)
   expect(images).toEqual(['88003002'])
 })
+
+test('自动关联临时失败只重试历史目录，保留患者与当前影像', async ({ page }) => {
+  let images = 0
+  let queries = 0
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname.endsWith('/img/search')) { images++ }
+  })
+  await page.route('**/api/v1/search/archive-history**', route => ++queries === 1
+    ? route.fulfill({ status: 503, json: { code: 503, message: '暂时不可用' } })
+    : route.continue())
+  await page.goto('/archive?sjh=88003002')
+  await expect(page.locator('.patient-card')).toContainText('普外科')
+  await expect(page.locator('.preview-image').first()).toBeVisible()
+  const status = page.locator('.archive-history-notice')
+  await expect(status).toContainText('历史病案加载失败')
+  await status.getByRole('button', { name: '重试' }).click()
+  await expect(page.locator('.archive-case-card .case-item')).toHaveCount(3)
+  await expect(status).toHaveCount(0)
+  await expect(page.locator('.patient-card')).toContainText('普外科')
+  expect([images, queries]).toEqual([1, 2])
+})
+
+test('历史目录超限保留本次影像，只显示简短提示', async ({ page }) => {
+  await page.route('**/api/v1/search/archive-history**', route => route.fulfill({
+    status: 409,
+    json: { code: 409, message: '历史病案数量超过上限，请分次指定病案' },
+  }))
+  await page.goto('/archive?sjh=88003002')
+  const status = page.locator('.archive-history-notice')
+  await expect(status).toContainText('历史病案数量超过上限')
+  await expect(status.getByRole('button')).toHaveCount(0)
+  await expect(page.locator('.patient-card')).toContainText('普外科')
+  await expect(page.locator('.preview-image').first()).toBeVisible()
+})

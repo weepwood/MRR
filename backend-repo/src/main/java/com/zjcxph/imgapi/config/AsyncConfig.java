@@ -88,4 +88,16 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    @Bean("databaseCheckExecutor")
+    public ThreadPoolTaskExecutor databaseCheckExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(1);
+        executor.setThreadNamePrefix("database-check-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setAwaitTerminationSeconds(10);
+        return executor;
+    }
 }

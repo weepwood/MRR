@@ -48,12 +48,12 @@ public class DataExchangeExportService {
         if (normalizedKeyword != null) {
             sql.append("""
                      and (
-                         coalesce(bah, '') ilike ?
-                         or coalesce(name, '') ilike ?
-                         or coalesce(idcard, '') ilike ?
-                         or coalesce(department, '') ilike ?
-                         or coalesce(bingqu, '') ilike ?
-                         or coalesce(chuangwei, '') ilike ?
+                         bah ilike ?
+                         or name ilike ?
+                         or idcard ilike ?
+                         or department ilike ?
+                         or bingqu ilike ?
+                         or chuangwei ilike ?
                      )
                     """);
             String pattern = containsPattern(normalizedKeyword);
@@ -222,11 +222,22 @@ public class DataExchangeExportService {
         List<Object> arguments = new ArrayList<>();
         // 与 RecordFilters 一致。反查仅决定入选资格，不能把候选病案号写入导出列。
         if (trimToNull(bah) != null) {
-            sql.append(" and (");
-            appendBoxCode(sql, arguments, "abr.bah", bah.trim());
-            sql.append(" or exists (select 1 from mr_statistics s where s.sjh = abr.sjh and ");
-            appendBoxCode(sql, arguments, "s.bah", bah.trim());
-            sql.append("))");
+            String raw = bah.trim();
+            String key = MedicalRecordCodeUtils.toSearchTerm(raw);
+            if (key.matches("[1-9][0-9]{4,}")) {
+                // Same two indexed sources as the list. Only emit values from the stored box row.
+                sql.append(" and abr.id in (select direct.id from mr_archive_box_record direct where ");
+                appendLongBah(sql, arguments, "direct.bah", raw, key);
+                sql.append(" union select linked.id from mr_statistics s join mr_archive_box_record linked on linked.sjh = s.sjh where ");
+                appendLongBah(sql, arguments, "s.bah", raw, key);
+                sql.append(")");
+            } else {
+                sql.append(" and (");
+                appendBoxCode(sql, arguments, "abr.bah", raw);
+                sql.append(" or exists (select 1 from mr_statistics s where s.sjh = abr.sjh and ");
+                appendBoxCode(sql, arguments, "s.bah", raw);
+                sql.append("))");
+            }
         }
         if (trimToNull(sjh) != null) {
             sql.append(" and ");
@@ -334,11 +345,16 @@ public class DataExchangeExportService {
         // Compute the page boundary before the first byte, not after the servlet has
         // committed. The window sees only the bounded N + 1 candidates, not the table.
         sql.append(" order by id limit ").append(EXPORT_LIMIT + 1);
+        // Repeated nth_value probes into a spilled window are expensive. IDs are unique and
+        // ascending, so the largest ID among the first N rows is exactly the resume cursor.
+        // The N+1 probe contributes to volume_rows only, even when IDs contain gaps.
         String page = """
-                select candidate.*, count(*) over frame as volume_rows,
-                       nth_value(id, %d) over frame as last_exported
-                from (%s) candidate
-                window frame as (order by id rows between unbounded preceding and unbounded following)
+                select numbered.*, count(*) over () as volume_rows,
+                       max(id) filter (where export_row <= %d) over () as last_exported
+                from (
+                    select candidate.*, row_number() over (order by id) as export_row
+                    from (%s) candidate
+                ) numbered
                 order by id limit %d
                 """.formatted(EXPORT_LIMIT, sql, EXPORT_LIMIT);
         try {
@@ -375,13 +391,27 @@ public class DataExchangeExportService {
         };
     }
 
+    private void appendLongBah(StringBuilder sql, List<Object> arguments, String column, String raw, String key) {
+        sql.append(column).append(" ilike ?");
+        arguments.add(containsPattern(key));
+        if (!raw.equals(key)) {
+            sql.append(" and (").append(column).append(" ~ '^[0-9]+$' or ").append(column).append(" ilike ?)");
+            arguments.add(containsPattern(raw));
+        }
+    }
+
     private void appendBoxCode(StringBuilder sql, List<Object> arguments, String column, String code) {
         sql.append("(").append(column).append(" ilike ?");
         arguments.add(containsPattern(code));
         String key = MedicalRecordCodeUtils.toSearchTerm(code);
         if (!key.equals(code)) {
-            sql.append(" or (").append(column).append(" ~ '^[0-9]+$' and coalesce(nullif(ltrim(")
-                    .append(column).append(", '0'), ''), '0') like ?)");
+            sql.append(" or (").append(column).append(" ~ '^[0-9]+$' and ");
+            if ("0".equals(key)) {
+                sql.append("coalesce(nullif(ltrim(").append(column).append(", '0'), ''), '0')");
+            } else {
+                sql.append(column);
+            }
+            sql.append(" like ?)");
             arguments.add(containsPattern(key));
         }
         sql.append(")");
@@ -416,6 +446,21 @@ public class DataExchangeExportService {
         }
         String normalizedKeyword = trimToNull(keyword);
         if (normalizedKeyword != null) {
+            // Match the list's expression index. A literal cannot span the separator unless
+            // the input contains that separator; preserve per-field matching in that case.
+            if (normalizedKeyword.indexOf(1) < 0) {
+                sql.append("""
+                         and (bah ilike ? or sjh ilike ? or (
+                             coalesce(cid, '') || chr(1) || coalesce(openerno, '')
+                             || chr(1) || coalesce(date, '') || chr(1) || coalesce(type, '')
+                             || chr(1) || coalesce(patientname, '') || chr(1) || coalesce(inpatientdepartment, '')
+                             || chr(1) || coalesce(patientid, '') || chr(1) || coalesce(dischargedate, '')
+                         ) ilike ?)
+                        """);
+                String pattern = containsPattern(normalizedKeyword);
+                arguments.addAll(List.of(pattern, pattern, pattern));
+                return;
+            }
             sql.append("""
                      and (
                          bah ilike ?
@@ -466,7 +511,8 @@ public class DataExchangeExportService {
         if (normalized == null) {
             return;
         }
-        sql.append(" and coalesce(").append(column).append(", '') ilike ? escape '\\'");
+        // A nonempty literal pattern cannot match an empty string. Match the indexed columns directly.
+        sql.append(" and ").append(column).append(" ilike ? escape '\\'");
         arguments.add(containsPattern(normalized));
     }
 

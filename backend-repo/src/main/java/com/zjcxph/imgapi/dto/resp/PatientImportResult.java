@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.dto.resp;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
 /**
@@ -16,6 +17,7 @@ public record PatientImportResult(
         int duplicateRows,
         int errorRows,
         boolean errorsTruncated,
-        List<PatientImportError> errors
+        List<PatientImportError> errors,
+        @JsonInclude(JsonInclude.Include.NON_NULL) PatientImportWarnings patientWarnings
 ) {
 }

@@ -108,27 +108,34 @@ public class PatientAnalyticsService {
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<PatientMultiRecordGroup> getMultiRecordPage(int page, int size, boolean includeSuspected) {
-        var groups = findMultiRecordGroups(page, size, includeSuspected);
-        long total = PaginationUtils.resolveTotal(page, size, groups.size(),
-                () -> countMultiRecordGroups(includeSuspected));
-        return PageResult.of(groups, total, page, size);
+        var rows = loadGroupRows(page, size, includeSuspected);
+        // The grouping query already visits every matching key to sort by archive count.
+        // Only an out-of-range page has no row carrying the exact window count.
+        long total = rows.isEmpty()
+                ? (page == 1 ? 0 : countMultiRecordGroups(includeSuspected))
+                : rows.getFirst().total();
+        return PageResult.of(rows.stream().map(GroupRow::group).toList(), total, page, size);
     }
 
-    public List<PatientMultiRecordGroup> findMultiRecordGroups(
-            int page,
-            int size,
-            boolean includeSuspected
-    ) {
+    public List<PatientMultiRecordGroup> findMultiRecordGroups(int page, int size, boolean includeSuspected) {
+        return loadGroupRows(page, size, includeSuspected).stream().map(GroupRow::group).toList();
+    }
+
+    private record GroupRow(PatientMultiRecordGroup group, long total) {}
+
+    private List<GroupRow> loadGroupRows(int page, int size, boolean includeSuspected) {
         int offset = PaginationUtils.calculateOffset(page, size);
         String sql = multiRecordGroupCte() + """
                 select match_type, confidence, patient_name, idcard, record_count,
-                       archive_count, archive_numbers, first_admission_date, last_admission_date
+                       archive_count, archive_numbers, first_admission_date, last_admission_date,
+                       count(*) over () as group_total
                 from all_groups
                 where match_type = 'IDCARD' or ?
                 order by sort_order, archive_count desc, patient_name, idcard
                 limit ? offset ?
                 """;
-        return jdbcTemplate.query(sql, (resultSet, rowNum) -> mapMultiRecordGroup(resultSet), includeSuspected, size, offset);
+        return jdbcTemplate.query(sql, (rs, n) -> new GroupRow(mapMultiRecordGroup(rs), rs.getLong("group_total")),
+                includeSuspected, size, offset);
     }
 
     public long countMultiRecordGroups(boolean includeSuspected) {
@@ -190,14 +197,14 @@ public class PatientAnalyticsService {
         ), startDate, endDate);
     }
 
-    // 先按证件号和病案号确定多病案分组，再为命中行拼接姓名和病案号列表。
+    // 排除空编号后，最小与最大编号不等即可证明至少有两个不同的编号，无需对每组单独去重。
     private static final String CONFIRMED_KEYS = """
             select btrim(idcard) as card
             from mr_patient
             where nullif(btrim(idcard), '') is not null
               and nullif(btrim(bah), '') is not null
             group by btrim(idcard)
-            having count(distinct btrim(bah)) > 1
+            having min(btrim(bah)) <> max(btrim(bah))
             """;
 
     private long countConfirmedGroups() {
@@ -211,7 +218,7 @@ public class PatientAnalyticsService {
               and nullif(btrim(name), '') is not null
               and nullif(btrim(bah), '') is not null
             group by lower(btrim(name))
-            having count(distinct btrim(bah)) > 1
+            having min(btrim(bah)) <> max(btrim(bah))
             """;
 
     private long countSuspectedGroups() {

@@ -15,6 +15,7 @@ import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
 import useAuth from '@/utils/composables/useAuth'
 import { createCsvBlob, downloadBlob, downloadResponseBlob } from '@/utils/file-download'
+import { patientImportHint } from '@/utils/patient-source'
 import { getRequestErrorMessage } from '@/utils/request-error-message'
 
 interface FieldDefinition {
@@ -114,6 +115,7 @@ onActivated(() => { mounted.value = true })
 onDeactivated(() => { mounted.value = false })
 onBeforeUnmount(() => { mounted.value = false })
 
+const sourceHint = computed(() => patientImportHint(result.value?.patientWarnings))
 const canCommit = computed(() => {
   return available.value && !!selectedFile.value && selectedFile.value === validatedFile.value
     && result.value?.canImport === true
@@ -195,7 +197,8 @@ async function validateFile() {
     validatedFile.value = file
     result.value = response.data
     if (canCommit.value) {
-      ElMessage.success('文件校验通过，可以确认导入')
+      if (sourceHint.value) { ElMessage.warning('请核对来源信息后再确认导入') }
+      else { ElMessage.success('文件校验通过，可以确认导入') }
     }
     else {
       ElMessage.warning('文件存在错误，请修正后重新上传')
@@ -361,8 +364,8 @@ function downloadErrorReport() {
         <el-alert v-if="fileIssue" :title="fileIssue" type="error" show-icon :closable="false" />
         <el-alert
           v-else-if="result && result.canImport && result.errorRows === 0"
-          :title="result.dryRun ? '校验通过' : '导入完成'"
-          type="success"
+          :title="result.dryRun ? (sourceHint || '校验通过') : '导入完成'"
+          :type="sourceHint ? 'warning' : 'success'"
           show-icon
           :closable="false"
         >
@@ -371,7 +374,7 @@ function downloadErrorReport() {
               {{ dataset === 'patients' ? '患者导入只新增记录，重复数据会跳过。' : '按业务主键处理已有记录，实际写入以正式结果为准。' }}
             </template>
             <template v-else>
-              下方为本次写入结果。再次导入前请重新校验文件。
+              {{ sourceHint || '下方为本次写入结果。再次导入前请重新校验文件。' }}
             </template>
           </template>
         </el-alert>
@@ -385,6 +388,7 @@ function downloadErrorReport() {
           <template #default>
             <span v-if="result.errors.length" class="first-problem">{{ result.errors[0].message }}</span>
             未写入数据，请修正后重新上传。
+            <span v-if="sourceHint" class="first-problem">{{ sourceHint }}</span>
           </template>
         </el-alert>
       </div>

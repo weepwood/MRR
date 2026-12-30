@@ -55,6 +55,21 @@ class DataQualityServiceImplTest {
     }
 
     @Test
+    void patientReviewNeverOffersAnAutomaticLinkOrInfersCurrentCodesFromHistory() {
+        var issue = Map.<String,Object>of("checkCode", "PATIENT_ARCHIVE_UNLINKED",
+                "entityType", "mr_patient", "entityId", "9", "bah", "1234");
+        when(jdbcTemplate.queryForList(contains("JOIN app.mrr_data_quality_run"), eq(1L))).thenReturn(List.of(issue));
+        when(jdbcTemplate.queryForList(contains("archive_id::text AS \"archiveId\""), eq(9L)))
+                .thenReturn(List.of(Map.of("entityId", 9, "archiveId", "9007199254740993"))).thenReturn(List.of());
+        var preview = service.previewRepair(1L);
+        assertThat(preview).containsEntry("canApply", false).containsEntry("readOnly", true)
+                .containsEntry("deterministic", false).containsEntry("candidateArchives", List.of())
+                .containsEntry("currentEntity", Map.of("entityId", 9, "archiveId", "9007199254740993"));
+        assertThat(service.previewRepair(1L)).containsEntry("currentEntity", Map.of());
+        verify(jdbcTemplate, never()).queryForList(contains("WITH input AS"), (Object) any(), (Object) any());
+    }
+
+    @Test
     void repairPreviewRejectsDeletedAndChangedRowsBeforeCandidateLookup() {
         var issue = Map.<String,Object>of("checkCode", "SCAN_ARCHIVE_LINK_MISSING_ESTIMATED",
                 "entityType", "mr_scan", "entityId", "9", "bah", "1234");

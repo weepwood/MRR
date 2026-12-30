@@ -290,7 +290,8 @@ public class DataExchangeController {
                 source.errorRows(),
                 source.errorsTruncated(),
                 errors,
-                null
+                null,
+                source.patientWarnings()
         );
     }
 

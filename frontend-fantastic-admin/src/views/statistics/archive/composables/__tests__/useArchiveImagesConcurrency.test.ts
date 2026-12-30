@@ -670,4 +670,69 @@ describe('archive query results', () => {
     expect(archive.requestId.value).toBe('schema-error')
     scope.stop()
   })
+  it('优先按服务端原因码识别目录上限，拒绝展示来源错误原文', async () => {
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      archive.searchSjh.value = '20000001'
+      query.mockResolvedValue({ data: [] })
+      historyByShelf.mockRejectedValueOnce({ response: { status: 409, data: { message: '合成内部错误', meta: { reasonCode: 'ARCHIVE_HISTORY_LIMIT' } } } })
+      await archive.loadImages()
+      expect(archive.historyNotice.value).toEqual({ text: '历史病案数量超过上限，请按次查询' })
+      historyByShelf.mockRejectedValueOnce({ response: { status: 409, data: { message: '合成内部错误' } } })
+      await archive.loadImages()
+      expect(archive.historyNotice.value).toEqual({ text: '历史病案归属待核实' })
+      await archive.loadImages()
+      expect(archive.historyNotice.value).toBeUndefined()
+    }
+    finally { scope.stop() }
+  })
+  it.each([401, 403])('目录重试收到 %i 清空原患者、影像和提示', async (status) => {
+    const scope = effectScope()
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null) }))!
+      const current = { bah: '10000001', sjh: '20000001', archiveId: '42', relationState: 'LINKED' }
+      archive.searchSjh.value = current.sjh
+      query.mockResolvedValue({ data: [{ id: 1, ...current }], meta: { linkedArchiveId: '42' } })
+      exactPatient.mockResolvedValueOnce({ data: { archiveId: '42', state: 'LINKED', patient: current } })
+      historyByShelf.mockRejectedValueOnce({ response: { status: 503 } }).mockRejectedValueOnce({ response: { status } })
+      await archive.loadImages()
+      expect(archive.images.value).toHaveLength(1)
+      expect(archive.patientList.value).toHaveLength(1)
+      await archive.historyNotice.value!.retry!()
+      expect(archive.images.value).toEqual([])
+      expect(archive.patientList.value).toEqual([])
+      expect(archive.historyNotice.value).toBeUndefined()
+      expect(archive.errorMsg.value).toContain('权限')
+    }
+    finally { scope.stop() }
+  })
+  it('目录重试仅对当前查询和账号有效，迟到响应不覆盖其他查询', async () => {
+    const scope = effectScope()
+    let epoch = 1
+    try {
+      const archive = scope.run(() => useArchiveImages({ externalSession: ref(null), sessionEpoch: () => epoch }))!
+      archive.searchSjh.value = '20000001'
+      query.mockResolvedValue({ data: [] })
+      let finish!: (response: unknown) => void
+      historyByShelf.mockRejectedValueOnce({ code: 503 }).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      await archive.loadImages()
+      const retry = archive.historyNotice.value!.retry!
+      const pending = retry()
+      await retry()
+      expect(historyByShelf).toHaveBeenCalledTimes(2)
+      archive.searchSjh.value = '20000002'
+      historyByShelf.mockRejectedValueOnce({ code: 503 })
+      await archive.loadImages()
+      const fresh = archive.historyNotice.value!.retry!
+      finish({ data: [] })
+      await pending
+      expect(archive.historyNotice.value?.retry).toBe(fresh)
+      await retry()
+      epoch++
+      await fresh()
+      expect(historyByShelf).toHaveBeenCalledTimes(3)
+    }
+    finally { scope.stop() }
+  })
 })

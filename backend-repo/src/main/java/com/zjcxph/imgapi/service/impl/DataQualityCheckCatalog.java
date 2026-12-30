@@ -10,6 +10,39 @@ final class DataQualityCheckCatalog {
     private DataQualityCheckCatalog() {
     }
 
+    // A patient observation is for reconciliation only. Keep document numbers and names
+    // out of the issue table. Use one relation for the count and its representative rows.
+    private static DataQualityCheckDefinition patientCheck(String code, String name, String severity,
+                                                            String detail, String observations) {
+        return new DataQualityCheckDefinition(code, name, severity,
+                "SELECT count(*) FROM (" + observations + ") observed",
+                """
+                SELECT 'mr_patient' AS entity_type, id::text AS entity_id, bah, sjh, '%s' AS detail
+                FROM (%s) observed ORDER BY observed.id DESC
+                """.formatted(detail, observations));
+    }
+
+    private static String patientDocumentConflicts() {
+        return """
+                WITH claims AS (
+                    SELECT p.id, p.idcard COLLATE "C" AS document, k.shelf_key
+                    FROM app.mr_patient p
+                    CROSS JOIN LATERAL app.archive_identity_key_v1(NULL, p.sjh) k
+                    WHERE k.shelf_key IS NOT NULL AND nullif(btrim(p.idcard), '') IS NOT NULL
+                    UNION ALL
+                    SELECT p.id, p.idcard COLLATE "C", app.numeric_code_key(p.bah)
+                    FROM app.mr_patient p
+                    WHERE app.numeric_code_key(p.bah) ~ '^[1-9][0-9]{0,6}$'
+                      AND app.numeric_code_key(p.bah) IS DISTINCT FROM app.numeric_code_key(p.sjh)
+                      AND nullif(btrim(p.idcard), '') IS NOT NULL
+                ), conflicts AS (
+                    SELECT min(id) AS representative, shelf_key FROM claims
+                    GROUP BY shelf_key HAVING min(document) <> max(document)
+                )
+                SELECT p.id, p.bah, p.sjh FROM conflicts c JOIN app.mr_patient p ON p.id = c.representative
+                """;
+    }
+
     static List<DataQualityCheckDefinition> standardChecks() {
         return List.of(
                 new DataQualityCheckDefinition(
@@ -304,6 +337,25 @@ final class DataQualityCheckCatalog {
                         ORDER BY d.n DESC, a.id DESC
                         """
                 ),
+                patientCheck("PATIENT_ARCHIVE_UNLINKED", "住院记录未关联主档", "WARNING",
+                        "尚无主档引用，先按住院来源 ID 对账，不能凭姓名或身份证号代填",
+                        "SELECT id, bah, sjh FROM app.mr_patient WHERE archive_id IS NULL"),
+                patientCheck("PATIENT_ARCHIVE_LINK_MISMATCH", "住院记录与主档编号冲突或引用失效", "CRITICAL",
+                        "请复核该次住院的病案号、上架号与原始登记，不要直接改挂",
+                        """
+                        SELECT p.id, p.bah, p.sjh
+                        FROM app.mr_patient p LEFT JOIN app.mr_archive a ON a.id = p.archive_id
+                        CROSS JOIN LATERAL app.archive_identity_key_v1(p.bah, p.sjh) source
+                        CROSS JOIN LATERAL app.archive_identity_key_v1(a.bah, a.sjh) target
+                        WHERE p.archive_id IS NOT NULL AND (
+                            a.id IS NULL OR source.identity_state = 'CODE_CONFLICT'
+                            OR target.identity_state = 'CODE_CONFLICT'
+                            OR source.bah_key <> target.bah_key OR source.shelf_key <> target.shelf_key
+                        )
+                        """),
+                patientCheck("PATIENT_SHELF_ID_CONFLICT", "同一上架号出现不同身份证号", "CRITICAL",
+                        "该上架号有不同的非空证件值，样本仅代表一组，请核对全部登记和原始凭证",
+                        patientDocumentConflicts()),
                 new DataQualityCheckDefinition(
                         "PATIENT_ARCHIVE_AMBIGUOUS", "患者记录病案号对应多个主档", "WARNING",
                         """

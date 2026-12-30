@@ -28,13 +28,27 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "database-check": (
+        "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
+        "-Dit.test=DatabaseCheckPostgresqlIT",
+    ),
+    "archive-governance": (
+        "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest",
+        "-Dit.test=DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
+        "DataQualityRepairOrderPostgresqlIT,QualityCaseReviewPostgresqlIT,DataRelationOverviewPostgresqlIT",
+    ),
+    "query-throughput": (
+        "-Dtest=PatientServiceTest",
+        "-Dit.test=QueryThroughputExperiment",
+        "-Djacoco.skip=true",
+    ),
     "native-backup": (
         "-Dtest=FlywayMigrationChecksumTest,FlywayConfigurationDefaultsTest",
         "-Dit.test=FlywayNativeBackupRehearsal",
     ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
-        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
+        "-Dit.test=CoreDataExchangePostgresqlIT,CsvExportConnectionPostgresqlIT,DataExchangeValidationPostgresqlIT,"
         "ScanImportProtectionPostgresqlIT,ScanImportCacheInvalidationPostgresqlIT",
     ),
     "migration-history": (
@@ -383,7 +397,7 @@ def version_check(pg: Path, java: Path, env: dict[str, str]) -> None:
 
 def maven_command(scope: str) -> list[str]:
     # No arbitrary Maven arguments, profiles, skip flags or URL overrides.
-    return [str(BACKEND / "mvnw"), "-B", "-ntp", *SCOPES[scope], "clean", "verify"]
+    return [str(BACKEND / "mvnw"), "-B", "-ntp", "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", "verify"]
 
 
 def expected_integrations(scope: str) -> set[str]:
@@ -466,6 +480,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
     try:
         test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if scope == "query-throughput":
+            test_env["MRR_QUERY_THROUGHPUT_LAB"] = "synthetic"
         if scope == "native-backup":
             test_env["MRR_TEST_PG_BIN"] = str(pg)
         # Checkpoint identity must distinguish same-named databases on distinct clusters.

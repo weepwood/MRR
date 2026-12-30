@@ -10,6 +10,7 @@ labels.set('AMBIGUOUS', '多条匹配')
 export function parseBoxLookup(input: string) {
   const items: ArchiveBoxLookupItem[] = []
   const seen = new Map<string, string | undefined>()
+  let headerWidth: number | undefined
   let first = true
   let duplicates = 0
   for (const [index, line] of input.split(/\r\n?|\n/).entries()) {
@@ -18,7 +19,14 @@ export function parseBoxLookup(input: string) {
     const columns = /[\t,，]/.test(line) ? line.split(/[\t,，]/).map(cell => cell.trim()) : line.trim().split(/\s+/)
     const heading = first && /^(?:上架号|sjh|病案号,上架号|bah,sjh)$/i.test(columns.join(','))
     first = false
-    if (heading) { continue }
+    if (heading) {
+      headerWidth = columns.length
+      continue
+    }
+    // An explicit header applies to every row, even when a trailing separator was lost.
+    if (headerWidth && columns.length !== headerWidth) {
+      throw new Error(`第 ${index + 1} 行请按表头填写${headerWidth === 2 ? '病案号和上架号两列' : '一列上架号'}`)
+    }
     if (columns.some(code => /^(?:上架号|病案号|sjh|bah)$/i.test(code))) {
       throw new Error(`第 ${index + 1} 行表头有误，请使用上架号，或按病案号、上架号的顺序粘贴`)
     }

@@ -596,6 +596,9 @@ test('批量查档按箱排序、校验双列编号，关闭后清空且不改�
   await open.click()
   const dialog = page.getByRole('dialog', { name: '批量查档' })
   const input = dialog.getByRole('textbox', { name: '查档编号' })
+  await input.fill('病案号\t上架号\n26070000\t90000000\n90000004')
+  await page.keyboard.press('Control+Enter')
+  await expect(page.getByText('第 3 行请按表头填写病案号和上架号两列')).toBeVisible()
   await input.fill('90000004\n26070000\t90000000\n26070000\t90000000\n00000000\n00000123\t90000001')
   await dialog.getByRole('button', { name: '查询', exact: true }).click()
   const rows = dialog.locator('tbody tr')
@@ -696,4 +699,27 @@ test('批量查档关闭后丢弃在途结果，窄屏仍可修正输入重新�
   expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await dialog.getByRole('button', { name: '修改编号' }).click()
   await expect(input).toHaveValue('002')
+})
+
+test('旧登记单独时分原样保存，长上架号提示仅保留来源', async ({ page }) => {
+  const legacy = { ...patient, admissiontime: '9:08:01.123', sjh: '081000001' }
+  await page.route('**/api/v1/patients/query', route => route.fulfill({ json: { code: 200, data: { list: [legacy], total: 1 } } }))
+  const writes: unknown[] = []
+  await page.route('**/api/v1/patients/92001', (route) => {
+    if (route.request().method() === 'PUT') { writes.push(route.request().postDataJSON()) }
+    return route.fulfill({ json: { code: 200, data: legacy } })
+  })
+  await page.goto('/patients')
+  await page.getByRole('button', { name: '编辑患者', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '编辑患者信息' })
+  await expect(dialog).toContainText('上架号超过 8 位，仅保留来源')
+  const time = dialog.getByRole('textbox', { name: '入院时间', exact: true })
+  await expect(time).toHaveValue(legacy.admissiontime)
+  await time.fill('2026-01-07 23:59:00')
+  await expect(dialog).toContainText('入院日期与时间跨日，请核对')
+  await time.fill(legacy.admissiontime)
+  await expect(dialog).not.toContainText('入院日期与时间跨日')
+  await dialog.getByRole('button', { name: '保存修改' }).click()
+  await expect(dialog).toBeHidden()
+  expect(writes).toEqual([expect.objectContaining({ sjh: legacy.sjh, admissiontime: legacy.admissiontime, ruyuan: legacy.ruyuan })])
 })

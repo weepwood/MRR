@@ -26,7 +26,7 @@ public class ArchiveHistoryService {
         }
         if (limit < 1 || limit == Integer.MAX_VALUE) throw new BusinessException(503, "历史调阅上限配置无效");
         var rows = mapper.byShelf(key, limit + 1);
-        if (rows.size() > limit) throw new BusinessException(409, "历史病案数量超过上限，请分次指定病案");
+        if (rows.size() > limit) throw new BusinessException(409, "历史病案数量超过上限，请分次指定病案", "ARCHIVE_HISTORY_LIMIT");
         if (rows.isEmpty() || !key.equals(MedicalRecordCodeUtils.toSearchTerm(rows.getFirst().sjh()))) {
             return List.of();
         }

@@ -169,7 +169,7 @@ class PatientControllerTest {
         );
         PatientImportResult importResult = new PatientImportResult(
                 "patients.csv", "UTF-8", true, true,
-                1, 1, 0, 0, 0, false, List.of()
+                1, 1, 0, 0, 0, false, List.of(), null
         );
         when(patientImportService.importPatients(any(), anyBoolean())).thenReturn(importResult);
 

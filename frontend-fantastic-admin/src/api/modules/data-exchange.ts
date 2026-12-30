@@ -1,3 +1,4 @@
+import type { PatientImportWarnings } from './patients'
 import { demoCsvResponse, isDemoFileMode } from '../demo-file'
 import { getRequest, postRequest } from '../index'
 import { getRawRequest, postRawRequest } from '../raw-response'
@@ -19,6 +20,7 @@ export interface DataExchangeImportResult {
   encoding: string
   dryRun: boolean
   canImport: boolean
+  patientWarnings?: PatientImportWarnings | null
   totalRows: number
   validRows: number
   insertedRows: number

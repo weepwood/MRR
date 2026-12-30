@@ -101,7 +101,7 @@ MRR 管理：
 - 病案号不保证全局唯一；
 - 编号保留原始格式，不自动补零；
 - 新迁移使用 `VyyyyMMddHHmmss__description.sql`；
-- 当前兼容迁移上限以 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261211120000`）。
+- 当前兼容迁移上限以 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261230151000`）。
 
 ### 大表
 

@@ -62,6 +62,29 @@ class PatientServiceTest {
                 .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"9:08", "22:11:12", "09:11:12.123"})
+    void preserveLegacyClockOnlyWithAdmissionDate(String clock) {
+        var request = new PatientUpdateRequest();
+        request.setBah("00007210");
+        request.setAdmissiontime(clock);
+        var existing = new Patient();
+        existing.setId(7);
+        when(searchMapper.findPatientByIdForUpdate(7)).thenReturn(existing);
+        assertThatThrownBy(() -> patientService.update(7, request))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("入院日期");
+        verify(searchMapper, never()).updatePatient(any());
+
+        request.setRuyuan(LocalDate.of(2026, 1, 1));
+        when(searchMapper.updatePatient(any(Patient.class))).thenReturn(1);
+        when(searchMapper.findPatientById(7)).thenReturn(existing);
+        patientService.update(7, request);
+        ArgumentCaptor<Patient> write = ArgumentCaptor.forClass(Patient.class);
+        verify(searchMapper).updatePatient(write.capture());
+        assertThat(write.getValue().getAdmissiontime()).isEqualTo(clock);
+        assertThat(write.getValue().getRuyuan()).isEqualTo(request.getRuyuan());
+    }
+
     @Test
     @DisplayName("按记录 ID 更新患者并清理空白字段")
     void updatesPatientById() {

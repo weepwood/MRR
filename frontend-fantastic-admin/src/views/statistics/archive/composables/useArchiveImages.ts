@@ -30,7 +30,7 @@ import {
   resolveArchiveLookup,
   toMedicalRecordCodeSearchTerm,
 } from '@/utils/medical-record-code'
-import { getRequestErrorMessage } from '@/utils/request-error-message'
+import { getRawRequestErrorMessage, getRequestErrorMessage, getRequestErrorStatus } from '@/utils/request-error-message'
 import { hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { readArchiveImageVersion, resolveImageUrl, writeArchiveImageVersion } from '../constants'
@@ -39,6 +39,7 @@ import { useArchiveZip } from './useArchiveZip'
 
 export interface UseArchiveImagesOptions {
   sessionEpoch?: () => number
+  sessionCurrent?: () => boolean
   externalSession?: Readonly<Ref<ExternalArchiveSession | null | undefined>>
 }
 
@@ -63,6 +64,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   const images = shallowRef<GalleryImage[]>([])
   const patientList = shallowRef<PatientInfo[]>([])
   const archiveCases = shallowRef<IdCardArchiveCase[]>([])
+  const historyNotice = shallowRef<{ text: string, retry?: () => Promise<void> }>()
   const loading = ref(false)
   const patientLoading = ref(false)
   const patientReadState = ref<PatientReadState>('idle')
@@ -103,6 +105,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   })
 
   function clearExternalViewState(message = '') {
+    historyNotice.value = undefined
     images.value = []
     patientList.value = []
     patientReadState.value = 'idle'
@@ -183,33 +186,62 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     const res = await getArchiveHistory(sjh, lookupSignal())
     if (version !== queryVersion) { return [] }
     const rows = res.data
-    if (!Array.isArray(rows) || !rows.length) { return [] }
+    if (!Array.isArray(rows)) { throw new TypeError('历史目录格式异常') }
+    if (!rows.length) { return [] }
     const ids = new Set<string>()
     const shelves = new Set<string>()
     for (const row of rows) {
       const identity = readEncounterIdentity(row)
       if (!identity?.sjh || row.relationState !== 'LINKED' || !isArchiveIdentityId(row.archiveId)
-        || ids.has(row.archiveId) || shelves.has(identity.shelfKey)) { return [] }
+        || ids.has(row.archiveId) || shelves.has(identity.shelfKey)) { return null }
       ids.add(row.archiveId)
       shelves.add(identity.shelfKey)
     }
-    return toMedicalRecordCodeSearchTerm(rows[0]!.sjh) === toMedicalRecordCodeSearchTerm(sjh) ? rows : []
+    return toMedicalRecordCodeSearchTerm(rows[0]!.sjh) === toMedicalRecordCodeSearchTerm(sjh) ? rows : null
   }
 
-  // Normal searches keep their own result if optional history cannot be confirmed.
+  // A failed directory must never turn a valid image lookup into an empty result.
   async function discoverHistory(sjh: string, bah: string, archiveId?: string) {
     const version = queryVersion
-    if (!sjh || idCardToken.value) { return }
+    const epoch = options.sessionEpoch?.()
+    const current = () => !disposed && version === queryVersion && epoch === options.sessionEpoch?.()
+      && !isExternalTicketMode() && !currentExternalSession() && !idCardToken.value
+      && options.sessionCurrent?.() !== false && auth('search:read') && auth('record:read')
+    if (!sjh || !current()) { return }
+    if (sjh.length > 8) {
+      historyNotice.value = { text: '上架号超过 8 位，暂不支持关联历史病案' }
+      return
+    }
     try {
       const rows = await readHistory(sjh)
-      const anchor = rows[0]
-      if (version !== queryVersion || !anchor || rows.length < 2
-        || (archiveId && anchor.archiveId !== archiveId)
-        || (bah && toMedicalRecordCodeSearchTerm(anchor.bah) !== toMedicalRecordCodeSearchTerm(bah))) { return }
-      archiveCases.value = rows
+      if (!current()) { return }
+      historyNotice.value = undefined
+      const anchor = rows?.[0]
+      if (!rows || (anchor && ((archiveId && anchor.archiveId !== archiveId)
+        || (bah && toMedicalRecordCodeSearchTerm(anchor.bah) !== toMedicalRecordCodeSearchTerm(bah))))) {
+        historyNotice.value = { text: '历史病案归属待核实' }
+        return
+      }
+      if (rows.length > 1) { archiveCases.value = rows }
     }
     catch (error) {
       if (isSessionAccessDenied(error)) { throw error }
+      if (!current()) { return }
+      const failure = error as { code?: number, payload?: ApiResult, response?: { data?: ApiResult } } | undefined
+      const status = getRequestErrorStatus(error) ?? failure?.code
+      if (status === 409 || status === 400) {
+        const reason = failure?.response?.data?.meta?.reasonCode ?? failure?.payload?.meta?.reasonCode
+        const limit = reason === 'ARCHIVE_HISTORY_LIMIT' || getRawRequestErrorMessage(error).includes('超过上限')
+        historyNotice.value = { text: limit ? '历史病案数量超过上限，请按次查询' : '历史病案归属待核实' }
+        return
+      }
+      const retry = async () => {
+        if (!current() || historyNotice.value?.retry !== retry) { return }
+        historyNotice.value = { text: '正在重试历史病案查询…' }
+        try { await discoverHistory(sjh, bah, archiveId) }
+        catch (failure) { clearDeniedLookup(failure, epoch) }
+      }
+      historyNotice.value = { text: '历史病案加载失败', retry }
     }
   }
 
@@ -227,7 +259,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     try {
       const rows = await readHistory(origin)
       if (version !== queryVersion) { return }
-      const selected = bah && sjh && chooseArchiveCase(rows, bah, sjh)
+      const selected = rows && bah && sjh && chooseArchiveCase(rows, bah, sjh)
       if (!selected) {
         clearIdCardSearch()
         errorMsg.value = '历史病案关联已变化，请重新查询'
@@ -288,6 +320,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
 
   function resetImageLookup(reason = '', keepWhole = false) {
     queryVersion++
+    historyNotice.value = undefined
     lookupController?.abort()
     lookupController = undefined
     patientReadState.value = 'idle'
@@ -615,6 +648,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
   }
 
   function clearIdCardSearch() {
+    historyNotice.value = undefined
     if (isExternalTicketMode()) {
       if (!syncExternalArchiveCases()) {
         clearExternalViewState('外部影像会话已失效，请重新发起访问')
@@ -687,6 +721,7 @@ export function useArchiveImages(options: UseArchiveImagesOptions = {}) {
     images,
     patientList,
     archiveCases,
+    historyNotice,
     loading,
     patientLoading,
     patientReadState,

@@ -231,6 +231,31 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
                 .isEqualTo(expected);
     }
 
+    // Roll back all six extra stays, even on failure. Other tests commit fixtures
+    // for cross-connection checks and only remove MASTER and OTHER in cleanup().
+    @Test
+    @Transactional
+    void historyKeepsAnchorThenOrdersFullDatesClocksAndUnknownTimesByCalendar() {
+        anotherStay(CARD, BAH, "7400292");
+        jdbc.update("UPDATE app.mr_patient SET ruyuan=DATE '2023-01-01' WHERE archive_id=?", MASTER);
+        jdbc.update("UPDATE app.mr_patient SET ruyuan=DATE '2024-01-01', admissiontime='22:11' WHERE archive_id=?", OTHER);
+        String[][] samples = {
+                {"2025-01-01", "9:11:12"}, {"2026-01-01", null}, {null, "2025-01-01 11:05:01"},
+                {"2025-01-01", null}, {null, "bad date"}, {"2025-01-01", "9:11:12.100"}
+        };
+        for (int i = 0; i < samples.length; i++) {
+            String shelf = String.valueOf(7400293 + i);
+            long id = OTHER + 1 + i;
+            jdbc.update("INSERT INTO app.mr_archive(id,bah,sjh) VALUES (?,?,?)", id, BAH, shelf);
+            jdbc.update("""
+                    INSERT INTO app.mr_patient(archive_id,bah,sjh,name,idcard,ruyuan,admissiontime)
+                    VALUES (?,?,?,?,?,CAST(? AS date),?)
+                    """, id, BAH, shelf, NAME, CARD, samples[i][0], samples[i][1]);
+        }
+        assertThat(history.history(SJH, 100)).extracting(row -> row.sjh())
+                .containsExactly(SJH, "7400294", "7400295", "7400298", "7400293", "7400296", "7400292", "7400297");
+    }
+
     @Test void historyDoesNotDiscloseWhenAuditCannotBeWritten() throws Exception {
         anotherStay(CARD,BAH,"7400292");
         jdbc.execute("ALTER TABLE app.medical_audit_event ADD CONSTRAINT ck_test_p0_disclosure CHECK(actor_id<>987654320) NOT VALID");
@@ -246,7 +271,10 @@ class ExactPatientDisclosurePostgresqlIT extends PostgresqlIntegrationTestSuppor
         anotherStay(CARD,BAH,"7400292");
         assertThat(history.history("7400292",100)).extracting(row -> row.archiveId()).containsExactly(OTHER,MASTER);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> history.history(SJH,1))
-                .isInstanceOf(com.zjcxph.imgapi.exception.BusinessException.class);
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class, error -> {
+                    assertThat(error.getCode()).isEqualTo(409);
+                    assertThat(error.getReasonCode()).isEqualTo("ARCHIVE_HISTORY_LIMIT");
+                });
         jdbc.update("UPDATE app.mr_patient SET sjh='7400299' WHERE archive_id=?",MASTER);
         assertThat(history.history(SJH,100)).isEmpty();
         assertThat(history.history("7400292",100)).extracting(row -> row.archiveId()).containsExactly(OTHER);

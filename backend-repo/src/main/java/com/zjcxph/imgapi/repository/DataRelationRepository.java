@@ -19,7 +19,7 @@ public class DataRelationRepository {
     }
 
     public Map<String, Object> archiveCoverage(String tableName) {
-        if (!List.of("mr_statistics", "mr_archive_box_record").contains(tableName)) {
+        if (!List.of("mr_statistics", "mr_archive_box_record", "mr_patient").contains(tableName)) {
             throw new IllegalArgumentException("unsupported relation table: " + tableName);
         }
         return jdbcTemplate.queryForMap("""
@@ -94,6 +94,7 @@ public class DataRelationRepository {
                     OR r.check_code LIKE '%ORPHAN%'
                     OR r.check_code LIKE '%HIGH_BAH%'
                     OR r.check_code LIKE '%DUPLICATE_SJH%'
+                    OR r.check_code = 'PATIENT_SHELF_ID_CONFLICT'
                   )
                 ORDER BY CASE r.severity WHEN 'CRITICAL' THEN 1 ELSE 2 END,
                          r.issue_count DESC, r.check_code

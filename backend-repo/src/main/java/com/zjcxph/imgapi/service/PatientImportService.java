@@ -2,6 +2,8 @@ package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.dto.resp.PatientImportError;
 import com.zjcxph.imgapi.dto.resp.PatientImportResult;
+import com.zjcxph.imgapi.dto.resp.PatientImportWarnings;
+import com.zjcxph.imgapi.utils.MedicalRecordCodeUtils;
 import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.mapper.SearchMapper;
 import com.zjcxph.imgapi.service.importer.DataExchangeImportSupport;
@@ -56,12 +58,14 @@ public class PatientImportService {
         List<String> headers = validateAndNormalizeHeaders(parsedFile.headers(), errors);
 
         if (errors.hasErrors()) {
-            return result(file, parsedFile.encoding(), dryRun, false, 0, 0, 0, 0, errors);
+            return result(file, parsedFile.encoding(), dryRun, false, 0, 0, 0, 0, errors, null);
         }
 
         Map<Registration, PatientRow> uniqueRows = new LinkedHashMap<>();
         int totalRows = 0;
         int fileDuplicateRows = 0;
+        int dateConflicts = 0;
+        int sourceOnlyShelves = 0;
 
         for (TabularImportFileReader.SourceRow sourceRow : parsedFile.rows()) {
             if (isBlankRow(sourceRow.values())) {
@@ -80,12 +84,21 @@ public class PatientImportService {
                 continue;
             }
 
+            if (PatientAdmissionTime.hasDateConflict(registration.ruyuan(), registration.admissionTime())) {
+                dateConflicts++;
+            }
+            if (registration.sjh() != null && !MedicalRecordCodeUtils.isSupportedNumericCode(registration.sjh())) {
+                sourceOnlyShelves++;
+            }
+
             // 同次登记按规范化字段判重，保留首次出现的源行号。
             if (uniqueRows.putIfAbsent(registration, new PatientRow(sourceRow.rowNumber(), registration)) != null) {
                 fileDuplicateRows++;
             }
         }
 
+        var warnings = dateConflicts + sourceOnlyShelves == 0
+                ? null : new PatientImportWarnings(dateConflicts, sourceOnlyShelves);
         if (errors.hasErrors()) {
             return result(
                     file,
@@ -96,7 +109,7 @@ public class PatientImportService {
                     uniqueRows.size(),
                     0,
                     fileDuplicateRows,
-                    errors
+                    errors, warnings
             );
         }
 
@@ -111,7 +124,7 @@ public class PatientImportService {
                 rows.size() - errors.errorRowCount(),
                 databaseOutcome.insertedRows(),
                 fileDuplicateRows + databaseOutcome.databaseDuplicateRows(),
-                errors
+                errors, warnings
         );
     }
 
@@ -147,7 +160,7 @@ public class PatientImportService {
         String bah = normalizeText(values.get("bah"));
         String sjh = null;
         try {
-            sjh = com.zjcxph.imgapi.utils.MedicalRecordCodeUtils.normalizeSourceShelf(values.get("sjh"));
+            sjh = MedicalRecordCodeUtils.normalizeSourceShelf(values.get("sjh"));
         } catch (IllegalArgumentException exception) {
             errors.add(rowNumber, "sjh", exception.getMessage(), "");
         }
@@ -174,7 +187,7 @@ public class PatientImportService {
         validateLength(rowNumber, "chuangwei", chuangwei, errors);
 
         LocalDate ruyuan = parseDate(rowNumber, values.get("ruyuan"), errors);
-        String admissionTime = parseDateTime(rowNumber, values.get("admissiontime"), errors);
+        String admissionTime = parseDateTime(rowNumber, ruyuan, values.get("admissiontime"), errors);
 
         if (errors.size() > before) {
             return null;
@@ -194,13 +207,13 @@ public class PatientImportService {
         return date;
     }
 
-    private String parseDateTime(int rowNumber, String rawValue, ErrorCollector errors) {
+    private String parseDateTime(int rowNumber, LocalDate admissionDate, String rawValue, ErrorCollector errors) {
         String value = normalizeText(rawValue);
         if (value == null) {
             return null;
         }
         try {
-            return PatientAdmissionTime.normalize(value);
+            return PatientAdmissionTime.normalize(admissionDate, value);
         } catch (IllegalArgumentException invalid) {
             errors.add(rowNumber, "admissiontime", invalid.getMessage(), value);
         }
@@ -324,7 +337,8 @@ public class PatientImportService {
             int validRows,
             int insertedRows,
             int duplicateRows,
-            ErrorCollector errors
+            ErrorCollector errors,
+            PatientImportWarnings warnings
     ) {
         return new PatientImportResult(
                 safeFileName(file.getOriginalFilename()),
@@ -337,7 +351,8 @@ public class PatientImportService {
                 duplicateRows,
                 errors.errorRowCount(),
                 errors.truncated(),
-                List.copyOf(errors.errors())
+                List.copyOf(errors.errors()),
+                warnings
         );
     }
 

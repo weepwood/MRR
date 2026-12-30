@@ -237,6 +237,20 @@ public class DataQualityServiceImpl implements DataQualityService {
         String bah = normalize(issue.get("bah"));
         String sjh = normalize(issue.get("sjh"));
 
+        if ("mr_patient".equals(entityType)) {
+            // Do not use a historical code sample to infer a patient's current admission.
+            Long id = parseEntityId(entityId);
+            List<Map<String, Object>> rows = id == null ? List.of() : jdbcTemplate.queryForList("""
+                    SELECT id AS "entityId", archive_id::text AS "archiveId"
+                    FROM app.mr_patient WHERE id = ?
+                    """, id);
+            return Map.of("issue", issue, "currentEntity", rows.isEmpty() ? Map.of() : rows.getFirst(),
+                    "candidateArchives", List.of(), "candidateTruncated", false,
+                    "suggestedAction", "REVIEW_PATIENT_ENCOUNTER", "deterministic", false,
+                    "canApply", false, "readOnly", true,
+                    "reason", rows.isEmpty() ? "当前住院记录不存在，请重新检查"
+                            : "请按来源 ID 在主数据对账中核实住院归属，历史样本不能作为改挂依据");
+        }
         Map<String, Object> currentEntity = loadCurrentEntity(entityType, entityId);
         String suggestedAction = suggestedAction(checkCode);
         // Historic samples are not current authority. Do not propose a link from stale codes,

@@ -251,7 +251,11 @@ backend-repo/src/main/resources/db/callback
 VyyyyMMddHHmmss__description.sql
 ```
 
-当前 `main` 的兼容迁移上限以根目录 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261211120000`）。已执行的 Flyway 文件禁止修改或重命名。
+当前构建的兼容迁移上限以根目录 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261230151000`）。已执行的 Flyway 文件禁止修改或重命名。
+
+升级至 `20261230151000` 前，在代表性副本运行仓库中的 `backend-repo/scripts/inspect-query-throughput.sql`，核对同名索引定义、状态及超长字段。对照备份演练验证统计、装箱、缺证件登记查询和 CSV 写入。按实测预留磁盘、WAL 和复制余量。并发建索引需要等待旧事务结束。若迁移中断，请保留日志与迁移历史，逐项检查无效或定义不同的索引，按获批恢复步骤处理。不要自动删除索引或跳过校验。
+
+`MRR_REWRITE_BATCHED_INSERTS` 默认启用驱动批量写入合并。若现场驱动或代理有兼容问题，可设为 `false` 后重启并复测导入。可选模糊检索索引不会自动创建，逐项确认查询频率和扫描写入开销后再决定。
 
 数千万行批量修复不应放入普通启动迁移，应使用可恢复、可观察、可分批执行的专用脚本。
 

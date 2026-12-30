@@ -1,7 +1,8 @@
+import type { DatabaseCheck } from '@/api/modules/database-check'
 import type { DatabaseOverview, DatabaseTableStat } from '@/api/modules/database-monitoring'
 import { defineFakeRoute } from 'vite-plugin-fake-server/client'
 import { issues, quality, runDemoQuality } from '../mock-support/quality'
-import { boundedInt, demoOk, hoursAgo } from '../mock-support/response'
+import { boundedInt, demoError, demoOk, hoursAgo } from '../mock-support/response'
 
 const tables: DatabaseTableStat[] = [
   { schemaname: 'app', table_name: 'mr_scan', live_rows: 64, dead_rows: 2, table_bytes: 131072, index_bytes: 65536, total_bytes: 196608, seq_scan: 12, idx_scan: 240, last_autovacuum: hoursAgo(4), last_autoanalyze: hoursAgo(2) },
@@ -16,7 +17,45 @@ const database: DatabaseOverview = {
   hikari: { available: true, maximum_pool_size: 20, minimum_idle: 5, active: 3, idle: 5, total: 8, pending: 0 },
   tables,
 }
+let inspection: DatabaseCheck = { status: 'IDLE', guards: [], findings: [] }
+
+function runInspection() {
+  const now = new Date().toISOString()
+  const findings = ['主档', '住院', '扫描', '统计', '装箱'].map((source, index) => ({
+    source,
+    scope: '全部',
+    item: '总行数',
+    detail: '合计',
+    count: [32, 32, 64, 31, 24][index],
+  }))
+  findings.push({ source: '住院', scope: '全部', item: '未关联', detail: '无候选', count: 2 })
+  inspection = {
+    id: String(Date.now()),
+    status: 'SUCCESS',
+    startedAt: now,
+    completedAt: now,
+    message: '演示数据',
+    guards: [{ item: '只读事务', result: '通过' }, { item: '扫描外键', result: '历史行待验证' }],
+    findings,
+  }
+  return demoOk(inspection)
+}
+
 export default defineFakeRoute([
+  { url: '/api/v1/system/data-quality/database-check', response: () => demoOk(inspection) },
+  { url: '/api/v1/system/data-quality/database-check', method: 'POST', response: runInspection },
+  { url: '/api/v1/system/data-quality/database-check/:id/cancel', method: 'POST', response: () => demoError(409, '检查已结束') },
+  {
+    url: '/api/v1/system/data-quality/database-check/:id/export',
+    response: ({ params }) => {
+      if (inspection.status !== 'SUCCESS' || params.id !== inspection.id) { return demoError(409, '检查批次已变化') }
+      return demoOk({
+        name: 'mrr-demo-database-check.csv',
+        text: `\uFEFF类别,范围,检查项,结果或原因,数量\r\n预检,数据库,只读事务,通过,\r\n预检,数据库,扫描外键,历史行待验证,\r\n${
+          inspection.findings.map(row => [row.source, row.scope, row.item, row.detail, row.count < 5 ? '不足5' : row.source === '住院' ? '已隐藏' : row.count].join(',')).join('\r\n')}`,
+      })
+    },
+  },
   { url: '/api/v1/system/database/overview', response: () => demoOk(database) },
   { url: '/api/v1/system/database/tables', response: ({ query }) => demoOk(tables.slice(0, boundedInt(query?.limit, 20, 100))) },
   { url: '/api/v1/system/data-quality/summary', response: () => demoOk(quality()) },

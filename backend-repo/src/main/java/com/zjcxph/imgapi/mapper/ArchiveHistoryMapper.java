@@ -42,7 +42,14 @@ public interface ArchiveHistoryMapper {
               AND k.shelf_key = app.numeric_code_key(a.sjh)
               AND NOT EXISTS (SELECT 1 FROM app.mr_patient other
                               WHERE app.numeric_code_key(other.sjh) = k.shelf_key AND other.id <> p.id)
-            ORDER BY (a.id = o.id) DESC, p.admissiontime DESC NULLS LAST, p.ruyuan DESC NULLS LAST, p.id DESC
+              -- Low BAH also claims this shelf, including a source with no explicit SJH.
+              -- Keep this independent from the explicit lookup so both use their expression indexes.
+              AND (length(k.shelf_key) >= 8 OR NOT EXISTS (
+                  SELECT 1 FROM app.mr_patient implicit_peer
+                  WHERE app.numeric_code_key(implicit_peer.bah) = k.shelf_key AND implicit_peer.id <> p.id
+              ))
+            ORDER BY (a.id = o.id) DESC,
+            """ + SearchMapper.ADMISSION_ORDER + """
             LIMIT #{limit}
             """)
     @Options(timeout = 4, useCache = false, flushCache = Options.FlushCachePolicy.TRUE)

@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { checkDatabaseDownload, denyDatabaseCheck } from './database-check'
 import { login } from './login'
 
 test('真实设置表单与另一个旧会话分别提交，冲突后核对并重新确认', async ({ page, request, browser }) => {
@@ -71,10 +72,11 @@ test('真实设置表单与另一个旧会话分别提交，冲突后核对并�
   const restore = await request.delete(`${endpoint}/archiveThumbnailSize`, { headers, data: { _expected: { archiveThumbnailSize: '240' } } })
   expect((await restore.json()).code).toBe(200)
   expect((await (await request.get(endpoint, { headers })).json()).data).not.toHaveProperty('archiveThumbnailSize')
+  await test.step('沿用管理会话执行数据库检查并跨工作台视图下载脱敏汇总', () => checkDatabaseDownload(page, request, headers))
 })
 
-test('只读管理账号可以查看生效范围，不能修改或恢复普通设置', async ({ page }) => {
-  await login(page, 'e2e_observer')
+test('只读管理账号可以查看生效范围，不能修改或恢复普通设置', async ({ page, request }) => {
+  const token = await login(page, 'e2e_observer')
   await page.goto('/settings?section=system')
   await expect(page.locator('.section-save-summary')).toContainText('只读')
   await expect(page.getByRole('textbox', { name: '系统名称', exact: true })).not.toBeEditable()
@@ -84,4 +86,5 @@ test('只读管理账号可以查看生效范围，不能修改或恢复普通�
   await expect(page.locator('.print-section svg[role=img]')).toHaveCount(2)
   await expect(page.getByRole('switch', { name: 'A4 双图页码' })).toBeDisabled()
   await expect(page.getByRole('spinbutton', { name: 'A4 单图页边距' })).toBeDisabled()
+  await test.step('只读账号不能检查或导出数据库汇总', () => denyDatabaseCheck(page, request, token))
 })

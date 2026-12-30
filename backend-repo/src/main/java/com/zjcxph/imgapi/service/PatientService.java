@@ -109,7 +109,7 @@ public class PatientService {
         patient.setName(normalizeText(request.getName()));
         patient.setIdCard(idCard);
         patient.setRuyuan(request.getRuyuan());
-        patient.setAdmissiontime(PatientAdmissionTime.normalize(normalizeText(request.getAdmissiontime())));
+        patient.setAdmissiontime(PatientAdmissionTime.normalize(request.getRuyuan(), normalizeText(request.getAdmissiontime())));
         patient.setDepartment(normalizeText(request.getDepartment()));
         patient.setBingqu(normalizeText(request.getBingqu()));
         patient.setChuangwei(normalizeText(request.getChuangwei()));

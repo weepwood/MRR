@@ -164,7 +164,9 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
             source.setCellValue(LocalDateTime.of(2024, 2, 28, 0, 0));
             var file = xlsx(workbook);
 
-            assertThat(patients.importPatients(file, true).canImport()).isTrue();
+            var preview = patients.importPatients(file, true);
+            assertThat(preview.canImport()).isTrue();
+            assertThat(preview.patientWarnings().dateConflictRows()).isOne();
             assertThat(count("mr_patient")).isZero();
             assertThat(patients.importPatients(file, false).insertedRows()).isOne();
             assertThat(patients.importPatients(file, false).duplicateRows()).isOne();
@@ -266,6 +268,58 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
 
     @Autowired private com.zjcxph.imgapi.service.PatientService patientEditor;
     @Autowired private com.zjcxph.imgapi.mapper.SearchMapper patientMapper;
+
+    @Test
+    void legacyClockRoundTripRetainsSourceAndIsIdempotent() throws Exception {
+        jdbc.update("""
+                insert into app.mr_patient(bah,name,ruyuan,admissiontime,sjh) values
+                ('10000921','A','2025-01-02','9:08','081000001'),
+                ('10000922','B','2025-01-03','22:11:12','81000002'),
+                ('10000923','C','2025-01-04','09:10:11.123','81000003')
+                """);
+        var output = new StringWriter();
+        exports.exportPatients(null, output);
+        var file = csv(output.toString());
+        var check = patients.importPatients(file, true);
+        assertThat(check.canImport()).isTrue();
+        assertThat(check.duplicateRows()).isEqualTo(3);
+        assertThat(check.patientWarnings().sourceOnlyShelfRows()).isOne();
+        assertThat(check.patientWarnings().dateConflictRows()).isZero();
+        assertThat(patients.importPatients(file, false).insertedRows()).isZero();
+        jdbc.update("delete from app.mr_patient");
+        assertThat(patients.importPatients(file, false).insertedRows()).isEqualTo(3);
+        assertThat(jdbc.queryForList("select admissiontime from app.mr_patient order by bah", String.class))
+                .containsExactly("9:08", "22:11:12", "09:10:11.123");
+        int id = jdbc.queryForObject("select id from app.mr_patient where sjh='081000001'", Integer.class);
+        var edit = new PatientUpdateRequest();
+        edit.setBah("10000921");
+        edit.setName("changed");
+        edit.setRuyuan(java.time.LocalDate.of(2025, 1, 2));
+        edit.setAdmissiontime("9:08");
+        assertThat(patientEditor.update(id, edit).getAdmissiontime()).isEqualTo("9:08");
+        edit.setRuyuan(null);
+        assertThatThrownBy(() -> patientEditor.update(id, edit))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("入院日期");
+        assertThat(jdbc.queryForObject("select admissiontime from app.mr_patient where id=?", String.class, id))
+                .isEqualTo("9:08");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void flagCrossDayAndRejectInvalidClocksWithoutWritingAnyPatient(boolean dryRun) throws Exception {
+        var result = patients.importPatients(csv(PATIENT_HEADERS
+                + "10001111,A,,2026-01-01,08:05,,,\n"
+                + "10001112,B,,2026-01-01,2025-12-31 23:43,,,\n"
+                + "10001113,C,,,09:15,,,\n"
+                + "10001114,D,,2026-01-01,24:00,,,\n"
+                + "10001115,E,,2026-01-01,09:60:03,,,\n"), dryRun);
+        assertThat(result.canImport()).isFalse();
+        assertThat(result.patientWarnings().dateConflictRows()).isOne();
+        assertThat(result.errorRows()).isEqualTo(3);
+        assertThat(result.errors()).extracting("rowNumber").containsExactly(4, 5, 6);
+        assertThat(result.errors()).extracting("field").containsOnly("admissiontime");
+        assertThat(count("mr_patient")).isZero();
+    }
 
     @Test
     void editsKeepSameRegistrationReimportableInBothShelfDirections() throws Exception {

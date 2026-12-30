@@ -38,6 +38,13 @@ class NativeBackendVerifyTest(unittest.TestCase):
         self.assertIn("DataRelationOverviewPostgresqlIT", runner.expected_integrations("relation-review"))
         self.assertIn("ArchiveRelationLifecycleExperiment", runner.expected_integrations("relation-lifecycle"))
 
+    def test_all_scopes_exclude_local_profiles_from_the_test_artifact(self):
+        for scope in runner.SCOPES:
+            with self.subTest(scope=scope):
+                command = runner.maven_command(scope)
+                self.assertIn("-Dlocal.config.exclude=true", command)
+                self.assertEqual(command[-2:], ["clean", "verify"])
+
     def test_scope_only_uses_explicit_tests_and_clean_verify(self):
         command = runner.maven_command("patient-link")
         self.assertEqual(command[-2:], ["clean", "verify"])

@@ -516,7 +516,7 @@ onBeforeUnmount(clear)
         </template>
       </el-table-column>
     </el-table>
-    <AppEmpty v-else-if="!busy && !failed" description="暂无修复工单">
+    <AppEmpty v-else-if="!busy && !failed" size="compact" description="暂无修复工单">
       <template #illustration>
         <MrrIllustration variant="repair" compact />
       </template>

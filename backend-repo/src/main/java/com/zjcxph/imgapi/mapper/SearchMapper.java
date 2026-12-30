@@ -24,14 +24,23 @@ public interface SearchMapper {
                 ELSE COALESCE(NULLIF(btrim(p.admissiontime), ''), to_char(p.ruyuan, 'YYYY-MM-DD'))
             END AS "admissionTime"
             """;
+    // Legacy rows contain full timestamps, clocks paired with ruyuan, or only a date.
+    // Keep unknown dates/times last; cast only validated clocks, never untrusted date text.
+    String ADMISSION_ORDER = """
+            COALESCE(app.try_parse_date(split_part(replace(btrim(p.admissiontime), 'T', ' '), ' ', 1)),
+                     p.ruyuan) DESC NULLS LAST,
+            substring(btrim(p.admissiontime) from
+                '(?:^|[T ])((?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:[.][0-9]{1,9})?)?)$')::time
+                DESC NULLS LAST, p.id DESC
+            """;
     String BAH_SEARCH_EXPRESSION = "app.numeric_code_key(bah)";
     String SCAN_BAH_SEARCH_EXPRESSION = "app.numeric_code_key(BAH)";
 
     /*
      * 通过身份证号查询病案号
      */
-    @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient where idcard = #{idCard} " +
-            "order by admissiontime desc nulls last, ruyuan desc nulls last, id desc")
+    @Select("select " + PATIENT_SELECT_COLUMNS + " from mr_patient p where idcard = #{idCard} " +
+            "order by " + ADMISSION_ORDER)
     List<Patient> findBAHByIDCard(String idCard);
 
     @Select("""
@@ -39,8 +48,8 @@ public interface SearchMapper {
                    p.archive_id AS "archiveId",a.bah AS "masterBah",a.sjh AS "masterSjh"
             FROM app.mr_patient p LEFT JOIN app.mr_archive a ON a.id=p.archive_id
             WHERE p.idcard=#{idCard}
-            ORDER BY p.admissiontime DESC NULLS LAST,p.ruyuan DESC NULLS LAST,p.id DESC
-            """)
+            ORDER BY
+            """ + ADMISSION_ORDER)
     List<com.zjcxph.imgapi.entity.PatientArchiveSource> findArchiveSourcesByIdCard(@Param("idCard") String idCard);
 
     @Select("""

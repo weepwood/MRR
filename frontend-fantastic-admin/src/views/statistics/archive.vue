@@ -39,6 +39,7 @@ import {
 } from '@/utils/system-settings'
 import ArchiveCaseList from './archive/components/ArchiveCaseList.vue'
 import ArchiveHeader from './archive/components/ArchiveHeader.vue'
+import ArchiveHistoryNotice from './archive/components/ArchiveHistoryNotice.vue'
 import ArchiveMoreSettings from './archive/components/ArchiveMoreSettings.vue'
 import ArchiveNextLookup from './archive/components/ArchiveNextLookup.vue'
 import ArchiveOutputActions from './archive/components/ArchiveOutputActions.vue'
@@ -84,11 +85,15 @@ const router = useRouter()
 const userStore = useUserStore()
 const { auth } = useAuth()
 
-const lookup = useArchiveImages({ sessionEpoch: () => userStore.sessionEpoch })
+const lookup = useArchiveImages({
+  sessionEpoch: () => userStore.sessionEpoch,
+  sessionCurrent: () => userStore.isSessionVerified && userStore.sharedSessionIsCurrent(),
+})
 const {
   images,
   patientList,
   archiveCases,
+  historyNotice,
   loading,
   patientLoading,
   patientReadState,
@@ -1398,6 +1403,7 @@ onUnmounted(() => {
             <el-button v-if="showSelectionStatus" type="primary" plain size="small" :disabled="!canLookupNext" @click="nextLookupOpen = true">
               查下一份
             </el-button>
+            <ArchiveHistoryNotice v-if="historyNotice && showSelectionStatus" :notice="historyNotice" />
             <el-popover v-if="archiveCases.length > 1" trigger="click" placement="bottom-start" :width="320">
               <template #reference>
                 <el-button size="small">
@@ -1491,6 +1497,7 @@ onUnmounted(() => {
             @search="handleSearch"
           />
 
+          <ArchiveHistoryNotice v-if="historyNotice && showSelectionStatus" :notice="historyNotice" />
           <ArchiveCaseList
             :cases="archiveCases"
             :history="showingHistory"

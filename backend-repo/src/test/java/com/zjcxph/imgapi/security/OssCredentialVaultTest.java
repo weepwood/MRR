@@ -16,6 +16,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class OssCredentialVaultTest {
+    // Only the immutable fixture is shared. Each test still verifies a fresh user with the real encoder.
+    private static final String FIXTURE_PASSWORD_HASH = PasswordUtil.encode("synthetic-password");
+
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final MedicalAccess access = mock(MedicalAccess.class);
     private final AuthUserMapper users = mock(AuthUserMapper.class);
@@ -28,7 +31,7 @@ class OssCredentialVaultTest {
         vault = new OssCredentialVault(jdbc, access, users, limiter, true, key, "");
         AuthSession actor = new AuthSession(); actor.setId(5L); actor.setUsername("synthetic-operator"); actor.setRoleCode("ADMIN");
         when(access.requireCurrentWrite("system:manage")).thenReturn(actor);
-        AuthUser user = new AuthUser(); user.setPasswordHash(PasswordUtil.encode("synthetic-password"));
+        AuthUser user = new AuthUser(); user.setPasswordHash(FIXTURE_PASSWORD_HASH);
         when(users.findById(5L)).thenReturn(user);
     }
 

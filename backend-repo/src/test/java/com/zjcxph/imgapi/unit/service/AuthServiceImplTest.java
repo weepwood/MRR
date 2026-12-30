@@ -42,6 +42,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("AuthServiceImpl 单元测试")
 class AuthServiceImplTest {
+    // Only the immutable fixture is shared. Each test still verifies a fresh user with the real encoder.
+    private static final String FIXTURE_PASSWORD_HASH = PasswordUtil.encode("123456");
+
 
     @Mock
     private AuthUserMapper authUserMapper;
@@ -68,7 +71,7 @@ class AuthServiceImplTest {
         mockUser.setId(1L);
         mockUser.setUsername("admin");
         mockUser.setDisplayName("管理员");
-        mockUser.setPasswordHash(PasswordUtil.encode("123456"));
+        mockUser.setPasswordHash(FIXTURE_PASSWORD_HASH);
         mockUser.setRoleCode("ADMIN");
         mockUser.setRoleName("管理员");
         mockUser.setPermissionsCsv("user:manage,role:manage,role:read");

@@ -16,6 +16,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BackendRestartServiceTest {
+    // Only the immutable fixture is shared. Each test still verifies a fresh user with the real encoder.
+    private static final String FIXTURE_PASSWORD_HASH = PasswordUtil.encode("synthetic-password");
+
     private final BackendRestartGate gate = new BackendRestartGate();
     private final BackendRestartLauncher launcher = mock(BackendRestartLauncher.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -33,7 +36,7 @@ class BackendRestartServiceTest {
         when(launcher.provisioned()).thenReturn(true);
         var actor = new AuthSession(); actor.setId(1L); actor.setRoleCode("ADMIN");
         when(access.requireCurrentWrite("system:manage")).thenReturn(actor);
-        var user = new AuthUser(); user.setPasswordHash(PasswordUtil.encode("synthetic-password"));
+        var user = new AuthUser(); user.setPasswordHash(FIXTURE_PASSWORD_HASH);
         when(users.findById(1L)).thenReturn(user);
         when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(false);
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);

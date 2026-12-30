@@ -109,10 +109,12 @@ class NativeBackendVerifyTest(unittest.TestCase):
              patch.object(runner, "local_port", side_effect=[41235] if parallel else [41234, 41235]), \
              patch.object(runner, "fork_ports", return_value=(41231, 41232)), \
              patch.object(runner.subprocess, "run", side_effect=fake_run), \
+             patch("scripts.check_unit_execution.validate_units", return_value=[]), \
              patch("scripts.check_test_execution.validate", return_value=list(report_problems)):
             disk.return_value.free = 10 * runner.MIN_FREE_BYTES
             if matching_cluster is True:
-                result = runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope, parallel=parallel)
+                result = runner.run_lab(Path("/pg"), {"PATH": "/bin", "MAVEN_OPTS": "-Dmaven.repo.local=/cache"},
+                                        scope, parallel=parallel)
             else:
                 with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
                     runner.run_lab(Path("/pg"), {"PATH": "/bin"}, scope, parallel=parallel)
@@ -143,6 +145,7 @@ class NativeBackendVerifyTest(unittest.TestCase):
         args, kwargs = next(item for item in seen if Path(item[0][0]).name == "mvnw")
         self.assertEqual(args[-4:], ["-Pci-isolated-it", "-Dmrr.ci.portPrefix=4123", "clean", "verify"])
         self.assertEqual(kwargs["env"]["MRR_TEST_POSTGRES_SECOND_URL"], "jdbc:postgresql://127.0.0.1:41235/imgapi")
+        self.assertEqual(kwargs["env"]["MAVEN_OPTS"], "-Dmaven.repo.local=/cache -XX:TieredStopAtLevel=1")
         self.assertNotIn("MRR_TEST_POSTGRES_DATA", kwargs["env"])
         self.assertEqual(sum("stop" in args for args, _ in seen), 3)
         for name in ("data", "data2", "fork2"):

@@ -537,6 +537,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
             # A separate third cluster remains dedicated to the cross-cluster identity test.
             start_instance(sibling, "fork2-", ports[1])
             mvn[-2:-2] = ["-Pci-isolated-it", f"-Dmrr.ci.portPrefix={ports[0] // 10}"]
+            test_env["MAVEN_OPTS"] = (test_env.get("MAVEN_OPTS", "") + " -XX:TieredStopAtLevel=1").strip()
             # No single data directory represents both forks. Never authorize a restart here.
             del test_env["MRR_TEST_POSTGRES_DATA"]
         if scope == "database-check-load":
@@ -586,6 +587,12 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
                 from check_test_execution import validate
             problems = validate(BACKEND / "target/failsafe-reports", expected_integrations(scope),
                                 local_fork_ports=ports)
+            if scope == "all":
+                if __package__:
+                    from .check_unit_execution import validate_units
+                else:
+                    from check_unit_execution import validate_units
+                problems.extend(validate_units(BACKEND / "target/surefire-reports", BACKEND / "src/test/java"))
             if problems:
                 result = 1
                 print("\n".join(problems), file=sys.stderr)

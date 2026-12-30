@@ -10,6 +10,8 @@
 - [MRR 认证测试台配置与模拟](./external-archive-auth-test-guide.md)
 - [Python、Java、C# 可运行示例](../examples/his-integration/README.md)
 
+现场联调可使用仓库内的 `scripts/his_integration_probe.py`。它只从环境变量读取目标地址、Client ID、HMAC Secret 和获批测试对象，覆盖签票、票据重放、会话范围、影像、可选下载、登出后拒绝和错签名拒绝。它生成的 JSON 只含请求号、状态码、耗时和内容摘要，适合放入院内受控证据目录。真实 HIS 联调前仍需核对时钟、代理、白名单、退出通知和数据授权。
+
 ## 1. 推荐架构
 
 正式接入必须由 HIS、EMR **后端服务器**持有 HMAC Secret 并调用 MRR。

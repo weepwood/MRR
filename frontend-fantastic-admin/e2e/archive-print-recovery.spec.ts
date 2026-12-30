@@ -32,6 +32,35 @@ async function observeOutputFrame(page: Page, reorderOnFocus = false) {
   return () => page.evaluate(() => JSON.parse(document.body.dataset.readerOutputs!))
 }
 
+// Hold the synthetic system printer until the test explicitly completes the job.
+// This exercises the browser queue boundary without touching a physical printer.
+async function observePendingPrintQueue(page: Page) {
+  await page.evaluate(() => {
+    const append = document.body.appendChild.bind(document.body)
+    const queue: string[][] = []
+    document.body.dataset.readerPrintQueue = '[]'
+    ;(window as typeof window & { __mrrCompletePrint?: () => void }).__mrrCompletePrint = () => {}
+    document.body.appendChild = ((node: Node) => {
+      const result = append(node)
+      if (node instanceof HTMLIFrameElement && node.style.width === '0px' && node.contentWindow) {
+        node.contentWindow.print = () => {
+          const output = Array.from(node.contentDocument!.images, img => new URL(img.src).pathname)
+          queue.push(output)
+          document.body.dataset.readerPrintQueue = JSON.stringify(queue)
+          ;(window as typeof window & { __mrrCompletePrint?: () => void }).__mrrCompletePrint = () => {
+            node.contentWindow!.dispatchEvent(new Event('afterprint'))
+          }
+        }
+      }
+      return result
+    }) as typeof document.body.appendChild
+  })
+  return {
+    queue: () => page.evaluate(() => JSON.parse(document.body.dataset.readerPrintQueue!)),
+    complete: () => page.evaluate(() => (window as typeof window & { __mrrCompletePrint?: () => void }).__mrrCompletePrint?.()),
+  }
+}
+
 test('确认打印后缺图阻止系统打印，定位原选图并明确重试一次，保持排序与设置', async ({ page }) => {
   await prepareReader(page)
   let delayed = false
@@ -342,3 +371,25 @@ for (const change of ['换档', '撤权']) {
     expect(await outputs()).toEqual([])
   })
 }
+
+test('打印队列在系统完成信号前只提交一次，完成后清理隐藏帧', async ({ page }) => {
+  await prepareReader(page)
+  await page.goto(`/archive?bah=${firstBah}`)
+  await expect(page.locator('.archive-download-all')).toBeEnabled()
+  const queue = await observePendingPrintQueue(page)
+  await page.locator('.thumb-check').first().click()
+  await page.getByRole('button', { name: '打印选中页面（1）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  await expect.poll(queue.queue).toEqual([[`/reader-sample/${firstBah}-0.svg`]])
+  await expect(confirm).toBeDisabled()
+  await confirm.evaluate(button => (button as HTMLButtonElement).click())
+  await expect.poll(queue.queue).toHaveLength(1)
+  await queue.complete()
+  await expect(confirm).toBeEnabled()
+  await expect(page.locator('body > iframe[style*="width: 0px"]')).toHaveCount(0)
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+})

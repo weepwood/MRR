@@ -282,6 +282,23 @@ SCOPES = {
         "-Dit.test=ArchiveCustomAuthHttpExperiment",
         "-Dmrr.test.http.custom.synthetic=true",
     ),
+    "stage3-preacceptance": (
+        "-Dtest=ImageContentTomcatTest,ImageContentControllerTest,ExternalArchiveControllerImageTest,"
+        "ArchiveExportJobDownloadTest,HttpByteRangeTest,ExternalArchiveAccessServiceTest,"
+        "ExternalArchiveControllerDownloadAuditTest,DocumentationAccessServiceTest,AuthorizationInterceptorTest",
+        "-Dit.test=ArchiveCustomAuthHttpExperiment",
+        "-Dmrr.test.http.custom.synthetic=true",
+        "-Dmrr.test.http.delivery.performance.synthetic=true",
+        "-Dmrr.test.http.revoke.synthetic=true",
+        "-Dmrr.test.http.disconnect.synthetic=true",
+        "-Dmrr.test.http.range.synthetic=true",
+    ),
+    "http-revoke-window": (
+        "-Dtest=ImageContentTomcatTest,ExternalArchiveControllerImageTest,ExternalArchiveAccessServiceTest",
+        "-Dit.test=ArchiveCustomAuthHttpExperiment",
+        "-Dmrr.test.http.custom.synthetic=true",
+        "-Dmrr.test.http.revoke.synthetic=true",
+    ),
     "http-entry-fence": (
         "-Dtest=AuthorizationInterceptorTest,ArchiveReadModelTest",
         "-Dit.test=ArchiveHttpEntryFenceExperiment",

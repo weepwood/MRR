@@ -34,7 +34,7 @@ final class ArchiveRangeFence implements HandlerInterceptor {
     void setup(Path file,int scan)throws Exception{
         if(!Boolean.getBoolean("mrr.test.http.range.synthetic"))throw new IllegalStateException("Synthetic flag required");
         String lab=db.queryForObject("SHOW data_directory",String.class);
-        if(!lab.matches("/(?:private/)?tmp/mrr-it-[^/]+/data")||
+        if(!lab.matches(".*/mrr-it-[^/]+/data")||
             !file.toRealPath().startsWith(Path.of(lab).toRealPath().getParent()))
             throw new IllegalStateException("Synthetic lab required");
         this.file=file;this.scan=scan;

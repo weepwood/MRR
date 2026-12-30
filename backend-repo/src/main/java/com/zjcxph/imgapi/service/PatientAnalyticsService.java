@@ -126,15 +126,45 @@ public class PatientAnalyticsService {
 
     private List<GroupRow> loadGroupRows(int page, int size, boolean includeSuspected) {
         int offset = PaginationUtils.calculateOffset(page, size);
-        String sql = multiRecordGroupCte() + """
-                select match_type, confidence, patient_name, idcard, record_count,
-                       archive_count, archive_numbers, first_admission_date, last_admission_date,
-                       count(*) over () as group_total
-                from all_groups
-                where match_type = 'IDCARD' or ?
-                order by sort_order, archive_count desc, patient_name, idcard
-                limit ? offset ?
-                """;
+        // Only the selected groups need their ordered archive list and parsed admission dates.
+        // Carry row IDs so details use the same snapshot and cannot cross identity groups.
+        String sql = """
+                with all_groups as (
+                    select 0 as sort_order, 'IDCARD' as match_type, 'HIGH' as confidence,
+                           coalesce(string_agg(distinct nullif(btrim(name), ''), ' / '
+                               order by nullif(btrim(name), '')), '未填写') as patient_name,
+                           btrim(idcard) as idcard,
+                           count(*) as record_count, count(distinct btrim(bah)) as archive_count,
+                           array_agg(id) as row_ids
+                    from mr_patient
+                    where nullif(btrim(idcard), '') is not null and nullif(btrim(bah), '') is not null
+                    group by btrim(idcard)
+                    having count(distinct btrim(bah)) > 1
+                    union all
+                    select 1, 'NAME_ONLY', 'LOW', min(btrim(name)), null::text,
+                           count(*), count(distinct btrim(bah)), array_agg(id)
+                    from mr_patient
+                    where ? and nullif(btrim(idcard), '') is null
+                      and nullif(btrim(name), '') is not null and nullif(btrim(bah), '') is not null
+                    group by lower(btrim(name))
+                    having count(distinct btrim(bah)) > 1
+                ), selected as materialized (
+                    select *, count(*) over () as group_total
+                    from all_groups
+                    order by sort_order, archive_count desc, patient_name, idcard
+                    limit ? offset ?
+                )
+                select s.match_type, s.confidence, s.patient_name, s.idcard, s.record_count,
+                       s.archive_count, d.archive_numbers, d.first_admission_date, d.last_admission_date,
+                       s.group_total
+                from selected s
+                cross join lateral (
+                    select string_agg(distinct btrim(bah), '、' order by btrim(bah)) as archive_numbers,
+                           min(%s) as first_admission_date, max(%s) as last_admission_date
+                    from mr_patient where id = any(s.row_ids)
+                ) d
+                order by s.sort_order, s.archive_count desc, s.patient_name, s.idcard
+                """.formatted(EVENT_DATE_EXPRESSION, EVENT_DATE_EXPRESSION);
         return jdbcTemplate.query(sql, (rs, n) -> new GroupRow(mapMultiRecordGroup(rs), rs.getLong("group_total")),
                 includeSuspected, size, offset);
     }
@@ -224,63 +254,6 @@ public class PatientAnalyticsService {
 
     private long countSuspectedGroups() {
         return count("select count(*) from (" + SUSPECTED_KEYS + ") suspected_groups");
-    }
-
-    private String multiRecordGroupCte() {
-        return """
-                with confirmed_groups as (
-                    select
-                        0 as sort_order,
-                        'IDCARD' as match_type,
-                        'HIGH' as confidence,
-                        coalesce(
-                            string_agg(distinct nullif(btrim(name), ''), ' / '
-                                order by nullif(btrim(name), '')),
-                            '未填写'
-                        ) as patient_name,
-                        btrim(idcard) as idcard,
-                        count(*) as record_count,
-                        count(distinct btrim(bah)) as archive_count,
-                        string_agg(distinct btrim(bah), '、' order by btrim(bah)) as archive_numbers,
-                        min(%s) as first_admission_date,
-                        max(%s) as last_admission_date
-                    from mr_patient
-                    where nullif(btrim(idcard), '') is not null
-                      and nullif(btrim(bah), '') is not null
-                      and btrim(idcard) in (%s)
-                    group by btrim(idcard)
-                ),
-                suspected_groups as (
-                    select
-                        1 as sort_order,
-                        'NAME_ONLY' as match_type,
-                        'LOW' as confidence,
-                        min(btrim(name)) as patient_name,
-                        null::text as idcard,
-                        count(*) as record_count,
-                        count(distinct btrim(bah)) as archive_count,
-                        string_agg(distinct btrim(bah), '、' order by btrim(bah)) as archive_numbers,
-                        min(%s) as first_admission_date,
-                        max(%s) as last_admission_date
-                    from mr_patient
-                    where nullif(btrim(idcard), '') is null
-                      and nullif(btrim(name), '') is not null
-                      and nullif(btrim(bah), '') is not null
-                    group by lower(btrim(name))
-                    having count(distinct btrim(bah)) > 1
-                ),
-                all_groups as (
-                    select * from confirmed_groups
-                    union all
-                    select * from suspected_groups
-                )
-                """.formatted(
-                EVENT_DATE_EXPRESSION,
-                EVENT_DATE_EXPRESSION,
-                CONFIRMED_KEYS,
-                EVENT_DATE_EXPRESSION,
-                EVENT_DATE_EXPRESSION
-        );
     }
 
     private Patient mapPatient(ResultSet resultSet, int rowNum) throws SQLException {

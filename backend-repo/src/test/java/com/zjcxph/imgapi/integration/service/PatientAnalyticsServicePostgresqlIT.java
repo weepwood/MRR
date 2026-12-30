@@ -151,6 +151,35 @@ class PatientAnalyticsServicePostgresqlIT extends PostgresqlIntegrationTestSuppo
     }
 
     @Test
+    void groupDetailsIncludeRepeatedVisitsWithoutMixingCardsOrUnconfirmedNames() {
+        jdbcTemplate.execute("truncate app.mr_patient");
+        jdbcTemplate.update("""
+                insert into app.mr_patient(bah,name,idcard,ruyuan,admissiontime)
+                values ('B','beta',' SYNTHETIC-001 ',date '2026-04-01','1999-01-01'),
+                       ('A','alpha','SYNTHETIC-001',null,'2026-03-01T17:00:00'),
+                       ('A ','alpha','SYNTHETIC-001',null,'bad'),
+                       ('C','alpha',null,null,'2025-03-01'),
+                       ('D','ALPHA',' ',null,'2025-03-02'),
+                       ('X','alpha','SYNTHETIC-002',null,'2020-01-01'),
+                       ('X','alpha','SYNTHETIC-002',null,'2020-01-02')
+                """);
+        var result = patientAnalyticsService.getMultiRecordPage(1, 1, true);
+        assertThat(result.getTotal()).isEqualTo(2);
+        assertThat(result.getList()).singleElement().satisfies(group -> {
+            assertThat(group.archiveNumbers()).containsExactly("A", "B");
+            assertThat(group.archiveCount()).isEqualTo(2);
+            assertThat(group.recordCount()).isEqualTo(3);
+            assertThat(group.patientName()).isEqualTo("alpha / beta");
+            assertThat(group.firstAdmissionDate()).isEqualTo(java.time.LocalDate.of(2026, 3, 1));
+            assertThat(group.lastAdmissionDate()).isEqualTo(java.time.LocalDate.of(2026, 4, 1));
+        });
+        var suspected = patientAnalyticsService.getMultiRecordPage(2, 1, true).getList().getFirst();
+        assertThat(suspected.archiveNumbers()).containsExactly("C", "D");
+        assertThat(suspected.maskedIdCard()).isNull();
+        assertThat(patientAnalyticsService.getMultiRecordPage(1, 1, false).getTotal()).isOne();
+    }
+
+    @Test
     void groupTotalStaysExactOnFullLastAndOutOfRangePages() {
         var expected = patientAnalyticsService.findMultiRecordGroups(1, 10, true);
         assertThat(expected).hasSize(2);

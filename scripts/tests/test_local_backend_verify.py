@@ -60,7 +60,12 @@ class NativeBackendVerifyTest(unittest.TestCase):
                 command = runner.maven_command(scope)
                 self.assertIn("-Dlocal.config.exclude=true", command)
                 self.assertIn("--ignore-transitive-repositories", command)
-                self.assertEqual(command[-2:], ["clean", "verify"])
+                if scope == "ci-postgres":
+                    self.assertEqual(command[-4:], ["clean", "test-compile", "failsafe:integration-test", "failsafe:verify"])
+                    self.assertEqual(runner.expected_integrations(scope), runner.expected_integrations("all"))
+                    self.assertIn("-Djacoco.skip=true", command)
+                else:
+                    self.assertEqual(command[-2:], ["clean", "verify"])
 
     def test_scope_only_uses_explicit_tests_and_clean_verify(self):
         command = runner.maven_command("patient-link")
@@ -186,6 +191,25 @@ class NativeBackendVerifyTest(unittest.TestCase):
                 _, _, seen = self.simulate_lab(scope="all", parallel=True, forks=forks, matching_cluster="last-fork")
                 self.assertFalse(any(Path(a[0]).name == "mvnw" for a, _ in seen))
                 self.assertEqual(sum("stop" in a for a, _ in seen), forks)
+
+    def test_availability_regression_runs_real_application_first(self):
+        self.assertEqual(runner.expected_integrations("availability-order"), {
+            "OssCredentialApplicationPostgresqlIT", "AvailabilityRetentionPostgresqlIT",
+            "AvailabilityHeartbeatPostgresqlIT",
+        })
+        self.assertIn("-Dfailsafe.runOrder=reversealphabetical", runner.maven_command("availability-order"))
+
+    def test_ci_database_shard_is_explicit_isolated_and_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "only the isolated database shard"):
+            runner.run_lab(Path("/pg"), {}, "ci-postgres")
+        result, _, seen = self.simulate_lab(scope="ci-postgres", parallel=True, forks=4)
+        self.assertEqual(result, 0)
+        args = next(a for a, _ in seen if Path(a[0]).name == "mvnw")
+        self.assertIn("-Dmrr.ci.forks=4", args)
+        self.assertEqual(args[-4:], ["clean", "test-compile", "failsafe:integration-test", "failsafe:verify"])
+        self.assertEqual(sum("stop" in a for a, _ in seen), 5)
+        result, _, _ = self.simulate_lab(scope="ci-postgres", parallel=True, forks=4, report_problems=["missing report"])
+        self.assertNotEqual(result, 0)
 
     def test_extra_forks_are_bounded_and_require_explicit_parallel_mode(self):
         for parallel, forks in [(False, 4), (True, 1), (True, 5)]:

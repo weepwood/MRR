@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "ci-postgres": ("-Djacoco.skip=true",),
     "database-check": (
         "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest,BackendRestartServiceTest,BackendRestartGateTest,ReadOnlyDegradationInterceptorTest,DiagnosticEndpointPermissionsTest",
         "-Dit.test=DatabaseCheckPostgresqlIT",
@@ -68,6 +69,12 @@ SCOPES = {
         "MigrationSourceResolverTest,NginxOnlyMigrationSourceResolverTest,MigrationTempFilesTest,"
         "OssMigrationRoutePolicyTest,OssServiceImplTest",
         "-Dit.test=OssMigrationManagementMapperPostgresqlIT",
+    ),
+    # Exercise the application startup heartbeat before both availability suites.
+    "availability-order": (
+        "-Dtest=DeploymentReadinessServiceTest",
+        "-Dit.test=OssCredentialApplicationPostgresqlIT,AvailabilityRetentionPostgresqlIT,AvailabilityHeartbeatPostgresqlIT",
+        "-Dfailsafe.runOrder=reversealphabetical",
     ),
     "lifecycle-acceptance": (
         "-Dtest=ControllerAccessPolicyTest,AuthorizationInterceptorTest,DiagnosticEndpointPermissionsTest,"
@@ -410,12 +417,13 @@ def version_check(pg: Path, java: Path, env: dict[str, str]) -> None:
 def maven_command(scope: str) -> list[str]:
     # No arbitrary Maven arguments, profiles, skip flags or URL overrides.
     # Resolve with the project's configured repositories, not feeds injected by dependency POMs.
+    goals = ("test-compile", "failsafe:integration-test", "failsafe:verify") if scope == "ci-postgres" else ("verify",)
     return [str(BACKEND / "mvnw"), "-B", "-ntp", "--ignore-transitive-repositories",
-            "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", "verify"]
+            "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", *goals]
 
 
 def expected_integrations(scope: str) -> set[str]:
-    if scope == "all":
+    if scope in ("all", "ci-postgres"):
         source = BACKEND / "src/test/java"
         return {path.stem for path in source.rglob("*IT.java")}
     return set(SCOPES[scope][1].removeprefix("-Dit.test=").split(","))
@@ -460,8 +468,10 @@ def _remove_stopped_data(data: Path) -> None:
 
 
 def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False, forks: int = 2) -> int:
-    if parallel and scope != "all":
-        raise ValueError("--parallel requires --scope all")
+    if parallel and scope not in ("all", "ci-postgres"):
+        raise ValueError("--parallel requires --scope all or ci-postgres")
+    if scope == "ci-postgres" and not parallel:
+        raise ValueError("ci-postgres is only the isolated database shard and requires --parallel")
     if forks not in (2, 3, 4) or (not parallel and forks != 2):
         raise ValueError("Extra forks require --parallel and two to four isolated services")
     ports = fork_ports(forks) if parallel else None
@@ -545,9 +555,11 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
                 sibling = lab / f"fork{number}"
                 siblings.append(sibling)
                 start_instance(sibling, f"fork{number}-", port)
+            options = ["-Pci-isolated-it", f"-Dmrr.ci.portPrefix={ports[0] // 10}"]
             if forks != 2:
-                mvn[-2:-2] = [f"-Dmrr.ci.forks={forks}"]
-            mvn[-2:-2] = ["-Pci-isolated-it", f"-Dmrr.ci.portPrefix={ports[0] // 10}"]
+                options.append(f"-Dmrr.ci.forks={forks}")
+            start = mvn.index("clean")
+            mvn[start:start] = options
             test_env["MAVEN_OPTS"] = (test_env.get("MAVEN_OPTS", "") + " -XX:TieredStopAtLevel=1").strip()
             # No single data directory represents all forks. Never authorize a restart here.
             del test_env["MRR_TEST_POSTGRES_DATA"]
@@ -626,7 +638,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", choices=SCOPES, default="all")
-    parser.add_argument("--parallel", action="store_true", help="Use independent forks for --scope all")
+    parser.add_argument("--parallel", action="store_true", help="Use independent forks for all or ci-postgres")
     parser.add_argument("--forks", type=int, default=2, choices=(2, 3, 4), help="Number of isolated test clusters")
     parser.add_argument("--pg-bin", type=Path)
     parser.add_argument("--java-home", type=Path)

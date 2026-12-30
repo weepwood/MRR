@@ -1,7 +1,19 @@
 """Reject missing, skipped or failed PostgreSQL integration test reports."""
 import argparse
+from collections import defaultdict
+import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
+
+
+def fork_summary(fork_times: dict[str, list[float]]) -> list[str]:
+    if len(fork_times) < 2:
+        return []
+    loads = [sum(fork_times[port]) for port in sorted(fork_times)]
+    return [
+        "PostgreSQL suite totals per fork: " + ", ".join(f"{load:.2f}s" for load in loads),
+        f"PostgreSQL longest minus shortest fork: {max(loads) - min(loads):.2f}s",
+    ]
 
 
 def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=False, fork_count: int = 2,
@@ -13,6 +25,7 @@ def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=
     cases: set[tuple[str, str]] = set()
     ports = set()
     timings = []
+    fork_times = defaultdict(list)
     for path in reports.glob("TEST-*.xml"):
         try:
             suite = ET.parse(path).getroot()
@@ -22,10 +35,16 @@ def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=
             if name in seen:
                 problems.append(f"{name}: duplicate report")
             seen.add(name)
-            timings.append((float(suite.get("time", "0")), name))
+            seconds = float(suite.get("time", "0"))
+            if not math.isfinite(seconds) or seconds < 0:
+                raise ValueError("invalid duration")
+            timings.append((seconds, name))
+            prop = suite.find("./properties/property[@name='mrr.ci.port']")
+            port = prop.get("value") if prop is not None else None
+            if port:
+                fork_times[port].append(seconds)
             if isolated_forks or local_fork_ports is not None:
-                prop = suite.find("./properties/property[@name='mrr.ci.port']")
-                ports.add(prop.get("value") if prop is not None else None)
+                ports.add(port)
             if int(suite.get("tests", "0")) <= 0:
                 problems.append(f"{name}: no executed tests")
             tests = suite.findall("testcase")
@@ -53,6 +72,9 @@ def validate(reports: Path, expected: set[str] | None = None, *, isolated_forks=
         if len(expected_ports) not in (2, 3, 4) or len(expected_ports) != len(local_fork_ports) or ports != expected_ports:
             problems.append("Expected reports from all private local PostgreSQL services")
     if __name__ == "__main__":
+        # Suite sums expose scheduling drift. They exclude fork startup and are not wall time.
+        for line in fork_summary(fork_times):
+            print(line)
         for seconds, name in sorted(timings, reverse=True)[:8]:
             print(f"PostgreSQL {seconds:.1f}s {name}")
     if not seen:

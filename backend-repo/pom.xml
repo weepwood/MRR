@@ -280,7 +280,9 @@
                             <argLine>@{argLine} -XX:TieredStopAtLevel=1</argLine>
                             <forkCount>${mrr.ci.forks}</forkCount>
                             <reuseForks>true</reuseForks>
-                            <runOrder>alphabetical</runOrder>
+                            <!-- Seeded after sorting class names. Start the two longest real waits in separate forks. -->
+                            <runOrder>random</runOrder>
+                            <runOrderRandomSeed>178570</runOrderRandomSeed>
                             <systemPropertyVariables>
                                 <mrr.ci.forks>${mrr.ci.forks}</mrr.ci.forks>
                                 <mrr.ci.port>${mrr.ci.portPrefix}${surefire.forkNumber}</mrr.ci.port>

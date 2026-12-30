@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.check_test_execution import validate
+from scripts.check_test_execution import fork_summary, validate
 
 
 class TestExecutionTest(unittest.TestCase):
@@ -11,6 +11,21 @@ class TestExecutionTest(unittest.TestCase):
             root = Path(folder)
             (root / "TEST-TestPostgresqlIT.xml").write_text(xml, encoding="utf-8")
             return validate(root)
+
+    def test_fork_summary_compares_suite_totals_in_port_order(self):
+        self.assertEqual([], fork_summary({}))
+        self.assertEqual([], fork_summary({"5431": [3.0]}))
+        self.assertEqual([
+            "PostgreSQL suite totals per fork: 2.75s, 3.50s, 1.00s",
+            "PostgreSQL longest minus shortest fork: 2.50s",
+        ], fork_summary({"5433": [1.0], "5431": [2.5, 0.25], "5432": [3.5]}))
+
+    def test_rejects_invalid_durations(self):
+        for value in ("-1", "nan", "inf", "x"):
+            with self.subTest(value=value):
+                self.assertTrue(self.check(
+                    f'<testsuite name="app.TestPostgresqlIT" tests="1" time="{value}">'
+                    '<testcase name="a" classname="app.TestPostgresqlIT"/></testsuite>'))
 
     def test_requires_a_postgresql_report(self):
         with tempfile.TemporaryDirectory() as folder:

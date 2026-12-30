@@ -36,6 +36,7 @@ public class MedicalAuditAdmissionInterceptor implements AsyncHandlerInterceptor
             java.util.Map.entry("ImageAuditExportController",Set.of("export")),
             java.util.Map.entry("OssController",Set.of("getOssUrl","getBrowserOssUrl")),
             java.util.Map.entry("NginxBrowserController",Set.of("openFile")),
+            java.util.Map.entry("DatabaseCheckController",Set.of("start","cancel","export")),
             java.util.Map.entry("CensusQueryController",Set.of("jobs","scanSummary","shelfSummary","scanIssues","shelfMatrix","scanShelfGroups","scanShelfIssues")),
             java.util.Map.entry("CensusCommandController",Set.of("createScan","createShelf","advanceScan","advanceShelf","transitionScan","transitionShelf")),
             java.util.Map.entry("CensusReviewController",Set.of("context","decide")),

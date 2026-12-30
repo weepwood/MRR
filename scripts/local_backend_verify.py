@@ -28,6 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "database-check": (
+        "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
+        "-Dit.test=DatabaseCheckPostgresqlIT",
+    ),
     "archive-governance": (
         "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest",
         "-Dit.test=DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"

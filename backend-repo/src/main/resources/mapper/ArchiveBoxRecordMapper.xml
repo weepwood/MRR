@@ -63,14 +63,21 @@
                 <bind name="bahPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bah)"/>
                 <choose>
                     <!-- 长数字检索分别利用两个来源的索引。按装箱主键去重，保留上架号反查。 -->
-                    <when test="bah == bahSearchCode and bah.matches('[1-9][0-9]{4,}')">
+                    <when test="bahSearchCode != null and bahSearchCode.matches('[1-9][0-9]{4,}') and bah.replaceFirst('^0+', '') == bahSearchCode">
+                        <bind name="keyPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bahSearchCode)"/>
                         AND abr.id IN (
                             SELECT direct.id FROM mr_archive_box_record direct
-                            WHERE direct.bah ILIKE #{bahPattern}
+                            WHERE direct.bah ILIKE #{keyPattern}
+                            <if test="bah != bahSearchCode">
+                                AND (direct.bah ~ '^[0-9]+$' OR direct.bah ILIKE #{bahPattern})
+                            </if>
                             UNION
                             SELECT linked.id FROM mr_statistics s
                             JOIN mr_archive_box_record linked ON linked.sjh = s.sjh
-                            WHERE s.bah ILIKE #{bahPattern}
+                            WHERE s.bah ILIKE #{keyPattern}
+                            <if test="bah != bahSearchCode">
+                                AND (s.bah ~ '^[0-9]+$' OR s.bah ILIKE #{bahPattern})
+                            </if>
                         )
                     </when>
                     <otherwise>
@@ -109,8 +116,16 @@
                     <if test="sjhSearchCode != null and sjhSearchCode != '' and sjhSearchCode != sjh">
                         OR (
                             abr.sjh ~ '^[0-9]+$'
-                            AND COALESCE(NULLIF(LTRIM(abr.sjh, '0'), ''), '0')
-                                LIKE '%' || #{sjhSearchCode} || '%'
+                            <!-- 非零开头的子串不会落在被去掉的前导零内。全零仍须核对去零结果。 -->
+                            <choose>
+                                <when test="sjhSearchCode.matches('[1-9][0-9]*')">
+                                    AND abr.sjh LIKE '%' || #{sjhSearchCode} || '%'
+                                </when>
+                                <otherwise>
+                                    AND COALESCE(NULLIF(LTRIM(abr.sjh, '0'), ''), '0')
+                                        LIKE '%' || #{sjhSearchCode} || '%'
+                                </otherwise>
+                            </choose>
                         )
                     </if>
                 )
@@ -126,24 +141,41 @@
     </sql>
 
     <select id="findPage" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
-        SELECT <include refid="RecordColumns" />
-        FROM mr_archive_box_record abr
-        <include refid="RecordFilters" />
-        ORDER BY
         <choose>
-            <when test="sortBy == 'bah'">bah</when>
-            <when test="sortBy == 'sjh'">abr.sjh</when>
-            <when test="sortBy == 'boxNo'">abr.box_no</when>
-            <when test="sortBy == 'status'">abr.status</when>
-            <when test="sortBy == 'createdAt'">abr.created_at</when>
-            <otherwise>abr.updated_at</otherwise>
+            <!-- Only compute the version and suggested BAH for returned rows, never the skipped ones. -->
+            <when test="offset >= 1000 and sortBy == 'updatedAt' and sortOrder == 'desc'">
+                SELECT <include refid="RecordColumns" />
+                FROM (
+                    SELECT abr.id, abr.updated_at
+                    FROM mr_archive_box_record abr
+                    <include refid="RecordFilters" />
+                    ORDER BY abr.updated_at DESC, abr.id DESC
+                    LIMIT #{limit} OFFSET #{offset}
+                ) page_keys
+                JOIN mr_archive_box_record abr ON abr.id = page_keys.id
+                ORDER BY page_keys.updated_at DESC, page_keys.id DESC
+            </when>
+            <otherwise>
+                SELECT <include refid="RecordColumns" />
+                FROM mr_archive_box_record abr
+                <include refid="RecordFilters" />
+                ORDER BY
+                <choose>
+                    <when test="sortBy == 'bah'">bah</when>
+                    <when test="sortBy == 'sjh'">abr.sjh</when>
+                    <when test="sortBy == 'boxNo'">abr.box_no</when>
+                    <when test="sortBy == 'status'">abr.status</when>
+                    <when test="sortBy == 'createdAt'">abr.created_at</when>
+                    <otherwise>abr.updated_at</otherwise>
+                </choose>
+                <choose>
+                    <when test="sortOrder == 'asc'">ASC</when>
+                    <otherwise>DESC</otherwise>
+                </choose>
+                , abr.id DESC
+                LIMIT #{limit} OFFSET #{offset}
+            </otherwise>
         </choose>
-        <choose>
-            <when test="sortOrder == 'asc'">ASC</when>
-            <otherwise>DESC</otherwise>
-        </choose>
-        , abr.id DESC
-        LIMIT #{limit} OFFSET #{offset}
     </select>
 
     <select id="countPage" resultType="long">

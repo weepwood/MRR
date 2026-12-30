@@ -115,4 +115,19 @@ class PatientAnalyticsServicePostgresqlIT extends PostgresqlIntegrationTestSuppo
             assertThat(group.archiveNumbers()).containsExactly("00000003", "00000004");
         });
     }
+
+    @Test
+    void groupTotalStaysExactOnFullLastAndOutOfRangePages() {
+        var expected = patientAnalyticsService.findMultiRecordGroups(1, 10, true);
+        assertThat(expected).hasSize(2);
+        for (int page = 1; page <= 3; page++) {
+            var result = patientAnalyticsService.getMultiRecordPage(page, 1, true);
+            assertThat(result.getTotal()).isEqualTo(2);
+            if (page < 3) assertThat(result.getList()).containsExactly(expected.get(page - 1));
+            else assertThat(result.getList()).isEmpty();
+        }
+        assertThat(patientAnalyticsService.getMultiRecordPage(2, 1, false).getTotal()).isOne();
+        jdbcTemplate.execute("truncate app.mr_patient cascade");
+        assertThat(patientAnalyticsService.getMultiRecordPage(1, 1, true).getTotal()).isZero();
+    }
 }

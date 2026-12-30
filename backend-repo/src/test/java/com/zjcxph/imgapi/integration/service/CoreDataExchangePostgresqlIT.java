@@ -491,4 +491,53 @@ class CoreDataExchangePostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(boxes.countBoxGroups("box_")).isOne();
         assertThat(boxes.findBoxGroups(0, 10, "box_")).extracting("boxNo").containsExactly("Box_1");
     }
+
+    @Test
+    void longPaddedSearchAndCsvRetainNumericMatchingAndDoNotInventBah() throws Exception {
+        jdbcTemplate.update("""
+                insert into app.mr_archive_box_record(bah,sjh,box_no) values
+                ('219999','7000001','direct'),('X00219999','7000002','literal'),
+                ('X219999','7000003','unrelated'),(null,'7000004','suggestion'),
+                ('00219999','7000005','both')
+                """);
+        jdbcTemplate.update("""
+                insert into app.mr_statistics(bah,sjh,date,pages) values
+                ('219999','7000004','2026-01-01',2),('00219999','7000005','2026-01-02',1)
+                """);
+        var result = boxes.findPage(0,25,null,"00219999","219999",null,null,null,null,"updatedAt","desc");
+        assertThat(result).extracting(r -> r.getBoxNo()).containsExactlyInAnyOrder("direct","literal","suggestion","both");
+        assertThat(boxes.countPage(null,"00219999","219999",null,null,null,null)).isEqualTo(4);
+        assertThat(boxes.countPage(null,null,null,"07000001","7000001",null,null)).isOne();
+        var out = new StringWriter();
+        exportService.exportArchiveBoxes(null,"00219999",null,null,null,out);
+        assertThat(out.toString()).contains("direct","literal",",7000004,suggestion","both").doesNotContain("unrelated","219999,7000004");
+        assertThat(out.toString().lines().count()).isEqualTo(5);
+    }
+
+    @Test
+    void deepBoxPageKeepsSortTiesFiltersAndEditVersions() {
+        jdbcTemplate.execute("""
+                insert into app.mr_archive_box_record(bah,sjh,box_no,updated_at)
+                select '10001001',(7000000+i)::text,'SYNTH',timestamp '2026-01-01'
+                from generate_series(1,1010) i
+                """);
+        var reference = boxes.findPage(0,1010,null,null,null,null,null,"SYNTH","NORMAL","updatedAt","desc");
+        var page = boxes.findPage(1000,10,null,null,null,null,null,"SYNTH","NORMAL","updatedAt","desc");
+        assertThat(page).hasSize(10).containsExactlyElementsOf(reference.subList(1000,1010));
+        assertThat(page).allSatisfy(row -> assertThat(row.getEditVersion()).hasSize(64));
+    }
+
+    @Test
+    void exportSearchKeepsLiteralPatternsAndColumnBoundaries() throws Exception {
+        jdbcTemplate.execute("""
+                insert into app.mr_statistics(bah,sjh,cid,openerno,patientname) values
+                ('7100001','7100001','left','right','abc%_xyz'),('7100002','7100002',null,null,'abc90xyz')
+                """);
+        var out = new StringWriter();
+        exportService.exportStatistics("abc%_xyz",null,null,null,null,null,out);
+        assertThat(out.toString()).contains("7100001").doesNotContain("7100002");
+        var split = new StringWriter();
+        exportService.exportStatistics("left" + (char) 1 + "right",null,null,null,null,null,split);
+        assertThat(split.toString().lines().count()).isOne();
+    }
 }

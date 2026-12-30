@@ -54,6 +54,46 @@ class ArchiveExportJobDownloadTest {
         verify(repository).findActiveByOwner(71L, "synthetic", "PDF", 1);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"status", "file", "source", "format", "expired", "missing-expiry"})
+    void rechecksTheOpenedRepresentationBeforeEachDeliveryWindow(String change) {
+        var repository = mock(ArchiveExportJobRepository.class);
+        var exports = mock(com.zjcxph.imgapi.service.ArchiveExportService.class);
+        var service = new ArchiveExportJobService(exports, repository,
+                mock(com.zjcxph.imgapi.service.impl.ArchiveExportTempFileManager.class),
+                new com.zjcxph.imgapi.config.ArchiveExportProperties(), Runnable::run,
+                com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
+        var session = new AuthSession();
+        session.setId(1L);
+        session.setUsername("synthetic");
+        session.setPermissions(List.of("record:read", "record:download", "record:pdf:export"));
+        var opened = new ArchiveExportJob();
+        var current = new ArchiveExportJob();
+        for (var job : List.of(opened, current)) {
+            job.setId("job");
+            job.setOwnerUserId(1L);
+            job.setFormat("ZIP");
+            job.setStatus("SUCCESS");
+            job.setSourceRevision("a".repeat(64));
+            job.setSha256("b".repeat(64));
+            job.setExpiresAt(java.time.LocalDateTime.now().plusHours(1));
+        }
+        when(repository.findById("job")).thenReturn(java.util.Optional.of(current));
+        service.recheckDownload(session, opened);
+        switch (change) {
+            case "status" -> current.setStatus("EXPIRED");
+            case "file" -> current.setSha256("c".repeat(64));
+            case "source" -> current.setSourceRevision("d".repeat(64));
+            case "format" -> current.setFormat("PDF");
+            case "expired" -> current.setExpiresAt(java.time.LocalDateTime.now().minusSeconds(1));
+            case "missing-expiry" -> current.setExpiresAt(null);
+            default -> throw new AssertionError(change);
+        }
+        assertThatThrownBy(() -> service.recheckDownload(session, opened))
+                .isInstanceOfSatisfying(BusinessException.class, error -> assertThat(error.getCode()).isEqualTo(409));
+        verify(exports).requireCurrentSource(current);
+    }
+
     @Test
     void pendingDownloadsPinFileAndLimitConcurrentRequests() throws Exception {
         var props = new com.zjcxph.imgapi.config.ArchiveExportProperties();
@@ -71,6 +111,7 @@ class ArchiveExportJobDownloadTest {
         session.setPermissions(List.of("record:download"));
         var job = new ArchiveExportJob();
         job.setId("synthetic-job"); job.setOwnerUserId(1L); job.setStatus("SUCCESS");
+        job.setExpiresAt(java.time.LocalDateTime.now().plusHours(1));
         job.setFormat("ZIP"); job.setFileName("synthetic.zip");
         var file = Files.write(directory.resolve("synthetic.zip"), new byte[]{1,2,3,4}).toRealPath();
         job.setFilePath(file.toString());
@@ -142,6 +183,10 @@ class ArchiveExportJobDownloadTest {
         job.setFormat("ZIP");
         job.setFileName("synthetic.zip");
         job.setSha256("a".repeat(64));
+        job.setId("job");
+        job.setStatus("SUCCESS");
+        job.setOwnerUserId(1L);
+        job.setExpiresAt(java.time.LocalDateTime.now().plusHours(1));
         var file = directory.resolve("synthetic.zip");
         Files.write(file, new byte[]{1,2,3,4});
         var props = new com.zjcxph.imgapi.config.ArchiveExportProperties();
@@ -173,6 +218,12 @@ class ArchiveExportJobDownloadTest {
         readOnly.getBody().writeTo(new ByteArrayOutputStream());
         verify(repository, times(2)).recordDownload("job");
         assertThat(transferSummary(request)).endsWith("count=READ_ONLY");
+        var stopped = controller.download("job","bytes=1-2",request);
+        job.setStatus("EXPIRED");
+        bytes.reset();
+        assertThatThrownBy(() -> stopped.getBody().writeTo(bytes)).isInstanceOf(java.io.IOException.class);
+        assertThat(bytes.size()).isZero();
+        job.setStatus("SUCCESS");
         var flushFailure = controller.download("job","bytes=1-2",request);
         assertThatThrownBy(() -> flushFailure.getBody().writeTo(new ByteArrayOutputStream() {
             @Override public void flush() throws java.io.IOException { throw new java.io.IOException("synthetic"); }

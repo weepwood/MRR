@@ -36,7 +36,11 @@ class AvailabilityHeartbeatPostgresqlIT extends PostgresqlIntegrationTestSupport
 
     @BeforeEach
     void setup() {
+        // A full application test on this disposable cluster commits an open heartbeat at startup.
+        // Preserve closed history; each scenario supplies its own current period.
+        jdbc.update("DELETE FROM app.system_availability_period WHERE ended_at IS NULL");
         periods = new SystemAvailabilityRepository(jdbc);
+        assertThat(periods.findOpenPeriod()).isEmpty();
     }
 
     private SystemAvailabilityService service() {

@@ -6,6 +6,7 @@ import com.zjcxph.imgapi.config.ImageDeliveryProperties;
 import com.zjcxph.imgapi.service.ImageSourceDiagnosticsService;
 import com.zjcxph.imgapi.service.IntegrityDiagnosticsService;
 import com.zjcxph.imgapi.service.MaintenanceModeService;
+import com.zjcxph.imgapi.service.DatabaseCheckService;
 import com.zjcxph.imgapi.service.OperationsCenterService;
 import com.zjcxph.imgapi.service.OperationsDiagnosticsService;
 import com.zjcxph.imgapi.utils.AuthContext;
@@ -34,6 +35,7 @@ public class OperationsDiagnosticsController {
     private final ImageSourceDiagnosticsService imageSourceDiagnosticsService;
     private final IntegrityDiagnosticsService integrityDiagnosticsService;
     private final MaintenanceModeService maintenanceModeService;
+    private final DatabaseCheckService checks;
     private final ImageDeliveryProperties imageDeliveryProperties;
 
     public OperationsDiagnosticsController(
@@ -42,8 +44,10 @@ public class OperationsDiagnosticsController {
             ImageSourceDiagnosticsService imageSourceDiagnosticsService,
             IntegrityDiagnosticsService integrityDiagnosticsService,
             MaintenanceModeService maintenanceModeService,
-            ImageDeliveryProperties imageDeliveryProperties
+            ImageDeliveryProperties imageDeliveryProperties,
+            DatabaseCheckService checks
     ) {
+        this.checks = checks;
         this.diagnosticsService = diagnosticsService;
         this.operationsCenterService = operationsCenterService;
         this.imageSourceDiagnosticsService = imageSourceDiagnosticsService;
@@ -83,10 +87,16 @@ public class OperationsDiagnosticsController {
         return Result.success(operationsCenterService.recentOperations(limit));
     }
 
+    private Map<String, Object> withCheckState(Map<String, Object> status) {
+        var response = new java.util.LinkedHashMap<>(status);
+        response.put("databaseCheck", checks.drainState());
+        return response;
+    }
+
     @GetMapping("/maintenance")
     @Operation(summary = "获取主动维护模式状态")
     public Result<Map<String, Object>> maintenance() {
-        return Result.success(maintenanceModeService.getStatus());
+        return Result.success(withCheckState(maintenanceModeService.getStatus()));
     }
 
     @PostMapping("/maintenance/enable")
@@ -96,14 +106,14 @@ public class OperationsDiagnosticsController {
             @RequestBody(required = false) Map<String, String> body
     ) {
         String reason = body == null ? null : body.get("reason");
-        return Result.success("已进入主动维护模式", maintenanceModeService.enable(reason, currentActor()));
+        return Result.success("已进入主动维护模式", withCheckState(maintenanceModeService.enable(reason, currentActor())));
     }
 
     @PostMapping("/maintenance/disable")
     @RequirePermissions({"system:manage"})
     @Operation(summary = "退出主动维护模式；自动降级状态不受影响")
     public Result<Map<String, Object>> disableMaintenance() {
-        return Result.success("主动维护模式已关闭", maintenanceModeService.disable(currentActor()));
+        return Result.success("主动维护模式已关闭", withCheckState(maintenanceModeService.disable(currentActor())));
     }
 
     @GetMapping("/image-source")

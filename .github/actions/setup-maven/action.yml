@@ -22,7 +22,8 @@ runs:
         key: mrr-maven-wrapper-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}
     # Never restore the legacy setup-java key: a successful dependency-tree scan
     # previously won that immutable key before the full build saved its plugins.
-    # Restore only the same OS/architecture/JDK/lifecycle across product revisions.
+    # On a miss, a matching full verify can seed dependencies for smaller jobs.
+    # Only the caller's own lifecycle may fall back across POM revisions.
     - name: Cache Maven dependencies for this lifecycle
       if: inputs.cache-dependencies == 'true'
       id: dependencies
@@ -31,6 +32,7 @@ runs:
         path: ~/.m2/repository
         key: mrr-maven-v2-${{ runner.os }}-${{ runner.arch }}-temurin21-${{ inputs.role }}-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}-${{ hashFiles('backend-repo/pom.xml') }}
         restore-keys: |
+          mrr-maven-v2-${{ runner.os }}-${{ runner.arch }}-temurin21-verify-full-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}-${{ hashFiles('backend-repo/pom.xml') }}
           mrr-maven-v2-${{ runner.os }}-${{ runner.arch }}-temurin21-${{ inputs.role }}-${{ hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties') }}-
     - name: Record cache scope (a hit is not an offline completeness guarantee)
       if: inputs.cache-dependencies == 'true'

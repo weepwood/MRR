@@ -121,7 +121,7 @@ func testLocalAttach(t *testing.T, v *vaultEngine, d string) {
 	ops := db
 	ops.user = "mrr_ops_read"
 	ops.passfile = filepath.Join(d, "secrets", "manager.pgpass")
-	if rows, e := p.query(ops, workSQL()); e != nil || strings.Count(rows, "\n") != 7 {
+	if rows, e := p.query(ops, workSQL()); e != nil || strings.Count(rows, "\n") != workCount-1 {
 		t.Fatal("read-only", e)
 	}
 	if _, e := p.query(ops, "SELECT * FROM app.mr_patient"); e == nil {

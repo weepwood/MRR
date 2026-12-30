@@ -16,6 +16,9 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BackendRestartServiceTest {
+    // Only the immutable fixture is shared. Each test still verifies a fresh user with the real encoder.
+    private static final String FIXTURE_PASSWORD_HASH = PasswordUtil.encode("synthetic-password");
+
     private final BackendRestartGate gate = new BackendRestartGate();
     private final BackendRestartLauncher launcher = mock(BackendRestartLauncher.class);
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -23,20 +26,40 @@ class BackendRestartServiceTest {
     private final AuthUserMapper users = mock(AuthUserMapper.class);
     private final LoginRateLimiter limiter = mock(LoginRateLimiter.class);
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
-    private final BackendRestartService service = new BackendRestartService(gate, launcher, jdbc, access, users, limiter, manager);
+    private final DatabaseCheckService checks = mock(DatabaseCheckService.class);
+    private final BackendRestartService service = new BackendRestartService(gate, launcher, jdbc, access, users, limiter, manager, checks);
 
     @BeforeEach void prepare() {
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(checks.drainState()).thenReturn("IDLE");
         when(launcher.available()).thenReturn(true);
         when(launcher.provisioned()).thenReturn(true);
         var actor = new AuthSession(); actor.setId(1L); actor.setRoleCode("ADMIN");
         when(access.requireCurrentWrite("system:manage")).thenReturn(actor);
-        var user = new AuthUser(); user.setPasswordHash(PasswordUtil.encode("synthetic-password"));
+        var user = new AuthUser(); user.setPasswordHash(FIXTURE_PASSWORD_HASH);
         when(users.findById(1L)).thenReturn(user);
         when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(false);
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
         when(launcher.request()).thenReturn(BackendRestartLauncher.Outcome.ACCEPTED);
     }
+    @Test void statusMustExplicitlyAccountForTheTransientCheck() {
+        assertThat(service.status()).containsEntry("databaseCheck", "IDLE");
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"PREFLIGHT", "RUNNING", "CANCELLING", "UNKNOWN", "UNRECOGNIZED"})
+    void transientWorkRejectsBeforeAuditOrDispatchAndReleasesGate(String state) {
+        when(checks.drainState()).thenAnswer(call -> {
+            assertThat(gate.isRestarting()).isTrue();
+            return state;
+        });
+        assertThatThrownBy(() -> service.request("synthetic-password"))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class, ex ->
+                        assertThat(ex.getCode()).isEqualTo(409));
+        assertThat(gate.isRestarting()).isFalse();
+        verifyNoInteractions(jdbc);
+        verify(launcher, never()).request();
+    }
+
     @Test void disabledOrIncorrectPasswordNeverDispatches() {
         when(launcher.available()).thenReturn(false);
         assertThatThrownBy(() -> service.request("synthetic-password")).isInstanceOf(RuntimeException.class);

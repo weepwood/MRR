@@ -104,6 +104,26 @@ class ExternalArchiveControllerDownloadAuditTest {
                 "10.0.0.8", "JUnit", "request-42", "SUCCESS", "images=1");
     }
 
+    @Test
+    void revocationAfterPreparationStopsZipBeforeItsFirstByteAndRecordsFailure() throws Exception {
+        prepareDownload();
+        when(externalAccess.deliveryReference("synthetic-session")).thenReturn("reference");
+        doAnswer(invocation -> {
+            invocation.<OutputStream>getArgument(1).write(1);
+            return null;
+        }).when(exports).writeBatchZip(eq(prepared),any(OutputStream.class));
+        var response = controller.download("123456","1234",request);
+        org.mockito.Mockito.doThrow(new IllegalStateException("revoked"))
+                .when(externalAccess).requireDelivery("reference",grant);
+        var output = new ByteArrayOutputStream();
+        assertThatThrownBy(() -> response.getBody().writeTo(output)).isInstanceOf(IOException.class);
+        assertThat(output.size()).isZero();
+        verify(externalAccess).recordAudit(grant,"123456","1234","ARCHIVE_DOWNLOAD",null,
+                "10.0.0.8","JUnit","request-42","FAILED","images=1");
+        verify(externalAccess,never()).recordAudit(grant,"123456","1234","ARCHIVE_DOWNLOAD",null,
+                "10.0.0.8","JUnit","request-42","SUCCESS","images=1");
+    }
+
     private void prepareDownload() {
         when(request.getCookies()).thenReturn(new Cookie[]{
                 new Cookie(ExternalArchiveAccessService.SESSION_COOKIE_NAME, "synthetic-session")

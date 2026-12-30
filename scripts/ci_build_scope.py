@@ -19,6 +19,10 @@ EXACT = {
     "scripts/tests/test_embed_frontend_in_jar.py",
     "scripts/ci_verify_live.sh", "scripts/tests/test_ci_live.py",
     "scripts/ci_verify_application.sh", "scripts/tests/test_ci_application.py", "scripts/check_test_execution.py",
+    ".github/workflows/scheduled-qualification.yml",
+    "scripts/check_unit_execution.py", "scripts/coverage_floor.py", "scripts/tests/test_coverage_gate_contract.py",
+    "scripts/vitest_coverage.py", "scripts/jacoco_coverage.py",
+    "quality/coverage-baseline.json", "quality/frontend-coverage-baseline.json",
     "scripts/ci_gate.py", "scripts/release_candidate.py",
     "scripts/tests/test_ci_gate.py", "scripts/tests/test_release_candidate.py",
 }

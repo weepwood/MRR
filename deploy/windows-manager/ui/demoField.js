@@ -37,8 +37,8 @@ export function demoField(s,scene){
   tasks(){
    if(scene.value==='unknownTasks')return {state:'unknown',time:stamp(),reason:'无法取得汇总，请 DBA 核对只读账号和连接权限。',items:[]}
    const busy=scene.value==='busy'
-   const items=['病案导出','OCR 批次','迁移任务','迁移中的影像','智能分类','病案清单','数据质控','迁移执行锁'].map((name,i)=>({name,queued:busy&&i===1?2:0,inFlight:busy&&i===0?1:0,oldest:busy&&i<2?stamp(i?26:9):''}))
-   return {state:busy?'busy':'clear',items,time:stamp()}
+   const items=['病案导出','OCR 批次','迁移任务','迁移中的影像','智能分类','病案清单','数据质控','迁移执行锁','盘点与一键检查执行锁'].map((name,i)=>({name,queued:busy&&i===1?2:0,inFlight:busy&&i===0?1:0,oldest:busy&&i<2?stamp(i?26:9):''}))
+   return {state:busy?'busy':'clear',databaseCheck:'IDLE',items,time:stamp()}
   },
   archives:()=>archives.slice(0,50),
   action(root,op,id,sha){

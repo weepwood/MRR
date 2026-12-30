@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -973,7 +974,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             int exactId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,uploadflag,filename) VALUES ('789',1,'exact') RETURNING id",Integer.class);
             jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000111','7654321')");
             int explicitId=jdbc.queryForObject("INSERT INTO app.mr_scan(bah,sjh,uploadflag,filename) VALUES ('10000222','7654321',1,'explicit') RETURNING id",Integer.class);
-            jdbc.update("UPDATE app.mr_archive SET bah='10000222' WHERE sjh='7654321'");
+            LegacyArchiveRows.update(jdbc, "UPDATE app.mr_archive SET bah='10000222' WHERE sjh='7654321'");
             long job=Long.parseLong(tx.execute(t->scan.create()).id());
             tx.execute(t->scan.advance(job,0,10));
             long target=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
@@ -1069,7 +1070,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 var secondPreview=tx.execute(t->repair.previewCensus(job,secondId));
                 var second=tx.execute(t->repair.proposeCensus(job,secondId,secondPreview.confirmationToken(),42));
                 tx.execute(t->repair.approve(second.id(),43));
-                jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000123','456')");
+                LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000123','456')");
                 org.assertj.core.api.Assertions.assertThatThrownBy(()->tx.execute(t->repair.apply(second.id(),43)))
                     .hasMessageContaining("普查修复规则");
                 assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_scan WHERE id=?",Long.class,secondId)).isNull();
@@ -1110,14 +1111,14 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(resolve.apply("ABC","456")).containsEntry("resolution_state","INVALID_CODE");
             assertThat(resolve.apply("10000000","9223372036854775808")).containsEntry("resolution_state","INVALID_CODE");
             assertThat(resolve.apply("10000000","9223372036854775807")).containsEntry("resolution_state","NO_MATCH").containsEntry("effective_sjh","9223372036854775807");
-            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','123')");
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','123')");
             assertThat(resolve.apply("123",null)).containsEntry("resolution_state","AMBIGUOUS").containsEntry("archive_id",null);
             jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('789','790')");
             assertThat(resolve.apply("789",null)).containsEntry("resolution_state","CODE_CONFLICT");
             assertThat(resolve.apply("10000003","790")).containsEntry("resolution_state","CODE_CONFLICT");
-            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000000','000456')");
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000000','000456')");
             assertThat(resolve.apply("10000000","456")).containsEntry("resolution_state","AMBIGUOUS");
-            jdbc.update("INSERT INTO app.mr_archive(bah) SELECT '000123' FROM generate_series(1,10)");
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah) SELECT '000123' FROM generate_series(1,10)");
             var saturated=resolve.apply("123",null);
             assertThat(saturated).containsEntry("resolution_state","AMBIGUOUS");
             assertThat(((Number)saturated.get("candidate_count_lower_bound")).intValue()).isBetween(2,4);
@@ -1150,8 +1151,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
             var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
             long master=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
-            int first=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('000123',?,'Synthetic A','Other',10,'2026/1/1') RETURNING id",Integer.class,master);
-            int second=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('123',?,'Other','Synthetic B',10,'2026-01-01') RETURNING id",Integer.class,master);
+            int first=LegacyArchiveRows.queryForObject(jdbc, "INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('000123',?,'Synthetic A','Other',10,'2026/1/1') RETURNING id",Integer.class,master);
+            int second=LegacyArchiveRows.queryForObject(jdbc, "INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date) VALUES ('123',?,'Other','Synthetic B',10,'2026-01-01') RETURNING id",Integer.class,master);
             jdbc.update("UPDATE app.mr_archive SET patient_name='Synthetic A' WHERE id=?",master);
             var rows=jdbc.queryForList("SELECT * FROM app.archive_source_reconciliation_v1('STATISTICS',0,?,100)",second);
             assertThat(rows).hasSize(2);
@@ -1182,7 +1183,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(jdbc.queryForMap("SELECT * FROM app.archive_source_reconciliation_v1('BOX',?,?,1)",box,shelfOnly))
                 .containsEntry("resolution_state","SHELF_ONLY_CANDIDATE").containsEntry("proposal_state","REVIEW_REQUIRED");
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,shelfOnly)).isEqualTo(high);
-            jdbc.update("UPDATE app.mr_archive SET bah='124' WHERE id=?",master);
+            LegacyArchiveRows.update(jdbc, "UPDATE app.mr_archive SET bah='124' WHERE id=?",master);
             long replacement=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
             assertThat(jdbc.queryForMap("SELECT * FROM app.archive_source_reconciliation_v1('STATISTICS',0,?,1)",first))
                 .containsEntry("current_archive_id",master).containsEntry("candidate_archive_id",replacement)
@@ -1242,8 +1243,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             var ds=new org.springframework.jdbc.datasource.DriverManagerDataSource(url,postgresqlUsername(),postgresqlPassword());
             var jdbc=new org.springframework.jdbc.core.JdbcTemplate(ds);
             long master=jdbc.queryForObject("INSERT INTO app.mr_archive(bah) VALUES ('123') RETURNING id",Long.class);
-            int first=jdbc.queryForObject("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages) VALUES ('000123',?,'Synthetic A','Synthetic B',10) RETURNING id",Integer.class,master);
-            jdbc.update("INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages) VALUES ('123',?,'Other','Synthetic B',10)",master);
+            int first=LegacyArchiveRows.queryForObject(jdbc, "INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages) VALUES ('000123',?,'Synthetic A','Synthetic B',10) RETURNING id",Integer.class,master);
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages) VALUES ('123',?,'Other','Synthetic B',10)",master);
             jdbc.update("UPDATE app.mr_archive SET inpatient_department=NULL WHERE id=?",master);
             String sql="SELECT * FROM app.archive_fusion_preview_v1('STATISTICS',?)";
             var preview=jdbc.queryForList(sql,first);
@@ -1317,7 +1318,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             // The legacy box trigger re-resolves on insert. Change the BAH on the
             // shelf-only claim through normal DML; the same shelf still resolves
             // to the old master but the two sources now disagree on identity.
-            jdbc.update("UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?",shelfOnly);
+            LegacyArchiveRows.update(jdbc, "UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?",shelfOnly);
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?",Long.class,shelfOnly)).isEqualTo(high);
             assertThat(jdbc.queryForList(sql,highStats)).hasSize(9).allSatisfy(r->assertThat(r)
                 .containsEntry("plan_state","EVIDENCE_CONFLICT").containsEntry("conflicting_count_lower_bound",1)
@@ -1327,7 +1328,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(jdbc.queryForList("SELECT * FROM app.archive_fusion_preview_v1('BOX',?)",invalidBox))
                 .hasSize(9).allSatisfy(r->assertThat(r).containsEntry("identity_state","INVALID_CODE")
                     .containsEntry("plan_state","IDENTITY_REVIEW_REQUIRED").containsEntry("field_action","BLOCKED"));
-            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','123')");
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','123')");
             assertThat(jdbc.queryForList(sql,first)).allSatisfy(r->assertThat(r).containsEntry("plan_state","IDENTITY_REVIEW_REQUIRED").containsEntry("field_action","BLOCKED"));
             // Independently verify the limit branch on an unambiguous identity.
             jdbc.update("INSERT INTO app.mr_statistics(bah,sjh,archive_id) SELECT '10000001','456',? FROM generate_series(1,51)",high);
@@ -1357,7 +1358,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(jdbc.queryForList(query, Long.MAX_VALUE)).isEmpty();
             assertThat(jdbc.queryForMap(query, master)).containsEntry("selection_state", "NO_LINKED_STATISTICS")
                     .containsEntry("candidate_statistics_id", null).containsEntry("linked_count_lower_bound", 0);
-            int source = jdbc.queryForObject("""
+            int source = LegacyArchiveRows.queryForObject(jdbc, """
                     INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date)
                     VALUES ('000123',?,'Synthetic A','Synthetic B',10,'2026-01-01') RETURNING id
                     """, Integer.class, master);
@@ -1393,7 +1394,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             assertThat(jdbc.queryForMap(query, master)).containsEntry("selection_state", "INVALID_STATISTICS")
                     .containsEntry("candidate_statistics_id", null);
             jdbc.update("UPDATE app.mr_statistics SET date='2026-01-01' WHERE id=?", source);
-            int duplicate = jdbc.queryForObject("""
+            int duplicate = LegacyArchiveRows.queryForObject(jdbc, """
                     INSERT INTO app.mr_statistics(bah,archive_id,patientname,inpatientdepartment,pages,date)
                     VALUES ('123',?,'Synthetic A','Synthetic B',10,'2026-01-01') RETURNING id
                     """, Integer.class, master);
@@ -1405,7 +1406,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             jdbc.update("UPDATE app.mr_archive SET sjh='123' WHERE id=?", master);
             long conflictingBox = jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(sjh,box_no) VALUES ('123','SYNTHETIC') RETURNING id", Long.class);
             assertThat(jdbc.queryForObject("SELECT archive_id FROM app.mr_archive_box_record WHERE id=?", Long.class, conflictingBox)).isEqualTo(master);
-            jdbc.update("UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?", conflictingBox);
+            LegacyArchiveRows.update(jdbc, "UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?", conflictingBox);
             assertThat(jdbc.queryForMap(query, master)).containsEntry("selection_state", "EVIDENCE_CONFLICT")
                     .containsEntry("candidate_statistics_id", null);
             jdbc.update("DELETE FROM app.mr_archive_box_record WHERE id=?", conflictingBox);
@@ -1420,7 +1421,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                     """);
             assertThat(jdbc.queryForMap(query, master)).containsEntry("selection_state", "EVIDENCE_CONFLICT")
                     .containsEntry("candidate_statistics_id", null);
-            jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','000123')");
+            LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','000123')");
             assertThat(jdbc.queryForMap(query, master)).containsEntry("selection_state", "IDENTITY_REVIEW_REQUIRED")
                     .containsEntry("candidate_statistics_id", null);
             long high = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000003','456') RETURNING id", Long.class);
@@ -1576,7 +1577,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
             jdbc.update("UPDATE app.mr_statistics SET patientname='Synthetic statistics' WHERE id=?",stat);
             assertThat(evidence.get().get("evidence_fingerprint")).isNotEqualTo(statsVersion);
             long box=jdbc.queryForObject("INSERT INTO app.mr_archive_box_record(sjh,box_no) VALUES ('456','SYNTHETIC') RETURNING id",Long.class);
-            jdbc.update("UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?",box);
+            LegacyArchiveRows.update(jdbc, "UPDATE app.mr_archive_box_record SET bah='10000002' WHERE id=?",box);
             assertThat(evidence.get()).containsEntry("evidence_state","CROSS_SOURCE_CONFLICT").containsEntry("evidence_fingerprint",null);
             jdbc.update("DELETE FROM app.mr_archive_box_record WHERE id=?",box);
             int duplicate=jdbc.queryForObject("INSERT INTO app.mr_patient(bah,sjh) VALUES ('10000001','456') RETURNING id",Integer.class);
@@ -1690,7 +1691,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("0");
                 assertThat(singleString(sql,"SELECT probe FROM app.mrr_patient_execution_attempt")).isEqualTo("synthetic-preserved");
                 sql.execute("DROP TABLE app.mrr_patient_execution_attempt");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(4);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(6);
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
                 assertThat(singleString(sql,"SELECT count(*)::text FROM app.mrr_patient_execution_attempt")).isEqualTo("0");
                 assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("1");
@@ -1904,8 +1905,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000", "20261211120000", "20261230150000", "20261230151000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(31);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000", "20261211120000", "20261230150000", "20261230151000", "20261230222000", "20261231020000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(33);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);
@@ -2129,7 +2130,13 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                         (app.try_parse_date(replace(date, '.', '-')) desc,bah,id) include(date)
                         """);
                 String oid = singleString(sql, "select 'app.idx_stats_calendar_page'::regclass::oid::text");
+                String old = migrationSnapshot(sql, "20261211120000");
+                var middle = newFlyway(url, "20261230151000");
+                assertThat(middle.migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(migrationSnapshot(sql, "20261211120000")).isEqualTo(old);
+                String current = migrationSnapshot(sql, "20261230151000");
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(migrationSnapshot(sql, "20261230151000")).isEqualTo(current);
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
                 assertThat(singleString(sql,"select 'app.idx_stats_calendar_page'::regclass::oid::text")).isEqualTo(oid);
                 sql.execute("reset max_parallel_workers_per_gather");
@@ -2141,6 +2148,120 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(singleString(sql, comparison)).isEqualTo("0");
                 assertThat(singleString(sql, "select proparallel::text from pg_proc where oid='app.try_parse_date(text)'::regprocedure"))
                         .isEqualTo("s");
+            }
+        } finally {
+            dropDatabase(admin, name);
+        }
+    }
+
+    @Test
+    void interruptedConcurrentBuildLeavesEvidenceAndCanBeRebuiltBeforeUpgrade() throws Exception {
+        String source = postgresqlJdbcUrl();
+        String admin = databaseUrl(source, databaseName(source));
+        String name = "mrr_interrupted_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(admin, name);
+        try {
+            String url = databaseUrl(source, name);
+            newFlyway(url, "20261230150000").migrate();
+            try (Connection blocker = connection(url); Statement sql = blocker.createStatement();
+                 Connection worker = connection(url); Statement build = worker.createStatement();
+                 var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                String history = migrationSnapshot(sql, "20261230150000");
+                String pid = singleString(build, "select pg_backend_pid()");
+                blocker.setAutoCommit(false);
+                sql.execute("lock table app.mr_statistics in row exclusive mode");
+                build.setQueryTimeout(15);
+                // Interrupt this fixture's own pre-built index, never cancel a session by name.
+                var future = executor.submit(() -> {
+                    try {
+                        build.execute("""
+                            CREATE INDEX CONCURRENTLY idx_stats_calendar_page ON app.mr_statistics
+                            (app.try_parse_date(replace(date, '.', '-')) DESC, bah, id) INCLUDE (date)
+                            """);
+                        return "completed";
+                    } catch (SQLException ex) {
+                        return ex.getSQLState();
+                    }
+                });
+                try {
+                    String waiting = "select exists(select from pg_stat_progress_create_index where pid=" + pid
+                            + " and relid='app.mr_statistics'::regclass and phase='waiting for writers before build')";
+                    org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(8))
+                            .until(() -> {
+                                sql.execute("select pg_stat_clear_snapshot()");
+                                return "t".equals(singleString(sql, waiting));
+                            });
+                    build.cancel();
+                    assertThat(future.get(5, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo("57014");
+                } finally {
+                    blocker.rollback();
+                    blocker.setAutoCommit(true);
+                }
+                String valid = "select indisvalid and indisready and indislive from pg_index "
+                        + "where indexrelid='app.idx_stats_calendar_page'::regclass";
+                assertThat(singleString(sql, valid)).isEqualTo("f");
+                assertThat(migrationSnapshot(sql, "20261230150000")).isEqualTo(history);
+                // Rebuild only the exact object just created in our disposable database.
+                sql.execute("reindex index app.idx_stats_calendar_page");
+                assertThat(singleString(sql, valid)).isEqualTo("t");
+                var flyway = newFlyway(url);
+                assertThat(flyway.migrate().success).isTrue();
+                flyway.validate();
+                assertThat(flyway.info().pending()).isEmpty();
+                assertThat(migrationSnapshot(sql, "20261230150000")).isEqualTo(history);
+                assertThat(singleString(sql, """
+                        select count(*) from pg_index i join pg_class c on c.oid=i.indexrelid
+                        where c.relnamespace='app'::regnamespace and not (i.indisready and i.indisvalid and i.indislive)
+                        """)).isEqualTo("0");
+            }
+        } finally {
+            dropDatabase(admin, name);
+        }
+    }
+
+    @Test
+    void upgradeRetainsLegacyConflictsButRejectsNewOnesWithoutPartialWrites() throws Exception {
+        String source = postgresqlJdbcUrl();
+        String admin = databaseUrl(source, databaseName(source));
+        String name = "mrr_guard_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        createDatabase(admin, name);
+        try {
+            String url = databaseUrl(source, name);
+            newFlyway(url, "20261230222000").migrate();
+            try (Connection conn = connection(url); Statement sql = conn.createStatement()) {
+                sql.execute("insert into app.mr_archive(bah,sjh) values ('16100001','710121'),('16100002','710122')");
+                sql.execute("insert into app.mr_scan(bah,sjh,uploadflag) values ('16100001','00710121',1)");
+                sql.execute("insert into app.mr_statistics(bah,sjh) values ('16100003','710122')");
+                assertThat(singleString(sql, "select count(*) from app.mr_archive where app.numeric_code_key(sjh)='710121'"))
+                        .isEqualTo("2");
+                assertThat(singleString(sql, "select bah from app.mr_archive where sjh='710122'")).isEqualTo("16100003");
+                sql.execute("""
+                        insert into app.medical_audit_event(event_id,correlation_id,request_id,phase,
+                            actor_id,method,route,observed_at,observation)
+                        values ('fixture-event','fixture-correlation','fixture-request','INTENT',
+                            1,'POST','/synthetic',current_timestamp,'ADMITTED')
+                        """);
+                String snapshot = """
+                        select jsonb_build_array(
+                            (select jsonb_agg(a order by a.id) from app.mr_archive a),
+                            (select jsonb_agg(s order by s.id) from app.mr_scan s),
+                            (select jsonb_agg(b order by b.id) from app.mr_archive_box_record b),
+                            (select jsonb_agg(t order by t.id) from app.mr_statistics t),
+                            (select jsonb_agg(to_jsonb(e) order by to_jsonb(e)) from app.medical_audit_event e)
+                        )::text
+                        """;
+                String before = singleString(sql, snapshot);
+                assertThat(newFlyway(url).migrate().success).isTrue();
+                assertThat(singleString(sql, snapshot)).isEqualTo(before);
+                for (String write : java.util.List.of(
+                        "insert into app.mr_scan(bah,sjh,uploadflag) values ('16100001','0710121',1)",
+                        "insert into app.mr_archive_box_record(bah,sjh,box_no) values ('16100001','710121','SYN')",
+                        "insert into app.mr_statistics(bah,sjh) values ('16100002','710122')")) {
+                    assertThatThrownBy(() -> sql.execute(write)).isInstanceOfSatisfying(SQLException.class,
+                            e -> assertThat(e.getSQLState()).isEqualTo("23M01"));
+                    assertThat(singleString(sql, snapshot)).isEqualTo(before);
+                }
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
             }
         } finally {
             dropDatabase(admin, name);

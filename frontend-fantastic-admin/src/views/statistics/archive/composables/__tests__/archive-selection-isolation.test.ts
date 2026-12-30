@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   downloadSelectedImagesPdf: vi.fn(),
 }))
 vi.mock('@/store/modules/user', () => ({
-  useUserStore: () => ({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'ADMIN' }, sharedSessionIsCurrent: () => true }),
+  useUserStore: () => ({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'ADMIN' }, sharedSessionIsCurrent: () => true, refreshOutputPermissions: async () => true }),
 }))
 vi.mock('@/api/modules/archive-export', () => api)
 vi.mock('@/utils/composables/useAuth', () => ({ default: () => ({ auth: () => true }) }))

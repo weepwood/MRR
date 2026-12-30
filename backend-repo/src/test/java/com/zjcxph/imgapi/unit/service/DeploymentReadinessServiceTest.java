@@ -61,6 +61,53 @@ class DeploymentReadinessServiceTest {
     }
 
     @Test
+    void nginxProbeDeduplicatesNodesAndOnlyBlocksWhenLocalDeliveryDependsOnThem() throws Exception {
+        var service = readiness(mock(OssService.class));
+        var properties = (ImageProperties) ReflectionTestUtils.getField(service, "imageProperties");
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var probes = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                probes.incrementAndGet();
+                exchange.sendResponseHeaders(exchange.getRequestURI().getPath().startsWith("/up") ? 403 : 503, -1);
+            }
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            properties.setServerUrlDefault(base + "/up");
+            properties.setServerUrlBa01(" " + base + "/up ");
+            var all = imageCheck(service);
+            assertEquals(true, all.get("passed"));
+            assertEquals("ALL_AVAILABLE", ((Map<?, ?>) all.get("details")).get("state"));
+            assertEquals(1, probes.get());
+
+            properties.setServerUrlBa02(base + "/down/");
+            var partial = imageCheck(service);
+            assertEquals(false, partial.get("passed"));
+            assertEquals("WARNING", partial.get("severity"));
+            var details = (Map<?, ?>) partial.get("details");
+            assertEquals(2, details.get("configured"));
+            assertEquals(1, details.get("reachable"));
+            assertEquals("PARTIAL", details.get("state"));
+            Map<?, ?> fallback = ReflectionTestUtils.invokeMethod(service, "checkNginxSources", "oss");
+            assertEquals(true, fallback.get("passed"));
+
+            properties.setServerUrlDefault(null);
+            properties.setServerUrlBa01(null);
+            var down = imageCheck(service);
+            assertEquals("ALL_UNAVAILABLE", ((Map<?, ?>) down.get("details")).get("state"));
+            assertEquals("CRITICAL", down.get("severity"));
+            assertEquals(false, down.get("passed"));
+            properties.setServerUrlBa02("invalid URI");
+            assertEquals(0, ((Map<?, ?>) imageCheck(service).get("details")).get("reachable"));
+        } finally {
+            server.stop(0);
+            service.shutdown();
+        }
+    }
+
+    @Test
     void saturatedProbeKeepsSourceSeverityAndSkipsStorage() {
         for (String preferred : new String[]{"oss", "nas"}) {
             var oss = mock(OssService.class);

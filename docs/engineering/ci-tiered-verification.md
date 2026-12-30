@@ -30,6 +30,24 @@ Pages 演示工作流在 PR 上按改动范围选择：仅明确列入展示层�
 恢复命令：`gh workflow run deploy-pages-demo.yml --ref main`。手动恢复只解析最新已公开的稳定 Release，不接受任意开发分支或未发行 SHA。线上身份见 `https://weepwood.github.io/MRR/build-info.json`（version、source_sha、mode=mock）；失败时查看部署 job，不把仅 build 成功解释为更新。V1.2.3 的旧发布工作流在此修复之前已按固定 SHA 启动，不会自动取得新调用逻辑，待该版本正式发布且修复合入后用上述手动入口补部署。
 
 
+### PR 分片与构建缓存（2026-12-31）
+
+质量门禁选中后端且需要 PostgreSQL 时，`backend` 同时调度 `unit` 和 `postgres`。前者运行全部单测并打包，后者在干净目录编译后显式执行 Failsafe 两个目标并核验四个服务的报告。仅单测时只启动 `unit`。任一分片失败都会阻断汇总，不取消另一分片的诊断。恢复测试仅消费单测分片的 JAR，必须等整个矩阵成功。每周和完整发布候选继续运行完整的 `clean verify` 和覆盖率比较。
+
+Maven 依赖按角色写入，允许先用同平台、同 JDK、同 Wrapper 和同 POM 的完整验证缓存预热。前端 PR 只恢复输入摘要完全匹配的两份类型元数据，仍然完整调用类型检查和测试。冷启动、回退和慢测试重排方法见[第四轮调度与缓存验证](verification-round-four-20261231.md)。
+
+### 隔离并行与离线包复用（2026-12-30）
+
+需要 PostgreSQL 的 PR 验证、完整候选和每周验证均启用四个独立服务，映射端口 5431 至 5434。集成测试报告必须覆盖全部分配端口，核对所有 `*IT.java`、用例计数与身份，缺失、重复、失败或跳过都会阻断。macOS、Linux 本机可执行 `../mrr python3 scripts/local_backend_verify.py --scope all --parallel --forks 4` 在临时回环端口复现。`--parallel` 默认双库，`--forks` 支持 2、3、4。不带这两个参数可用原串行路径。
+
+PG16 缓存只保存固定版本的离线子包，准备和嵌入阶段均核对长度与摘要。损坏时中止并废弃错误缓存，避免跳过校验。浏览器预热仍覆盖全部原路由。完整测量、限制、测试证据与回退顺序见[应用、测试与发布性能复核](performance-cycle-20261230.md)。
+
+### 全量测试与候选组装（2026-12-30 复测）
+
+仅单测的 PR 使用两个复用的 Surefire 进程。完整候选和每周后端验证通过 `mrr.ci.forks` 为 Surefire 和 Failsafe 各自的执行阶段指定相同的并发度。嵌套测试由外层类发现，`scripts/check_unit_execution.py` 核对源码中的测试类、实际报告、重复用例与跳过情况。真实 PostgreSQL 按分配的端口集合及应执行类全量检查。Maven 启动进程追加快速编译参数，单测保留分层编译，集成测试的 JVM 参数保持原样。构建与本地验证使用 `--ignore-transitive-repositories`，仅从显式配置的仓库解析依赖。新增依赖若需专用仓库，必须先检查项目的仓库配置。
+
+完整候选在发布身份及部署源校验后并行执行后端、前端和管理器。仅完整构建需要管理器，限制其 `GOMAXPROCS=2`，两项固定依赖准备完成后才做静态检查、竞态测试和生成可执行文件。所有分支都要收集退出状态，任一出错即阻断后续嵌入与组装。手动独立 JAR 诊断一次运行 `clean package`，保留单测及 JaCoCo。缓存未命中时并发下载 Nginx、WinSW 和许可文件，收齐退出状态并严格校验固定摘要后才解压。候选 ZIP 对已压缩的文件直接存储，其余条目使用 Deflate 1。详见[复测记录](performance-coverage-20261230.md)、[第三轮性能复测](verification-round-three-20261230.md)与[覆盖率约定](test-coverage-contract.md)。
+
 ### Maven 缓存与 CI 故障诊断（2026-12-07）
 
 - 实际证据：Pages 修复 PR #926 的 Quality Gate 47832947807 在解析 Spring Boot Maven Plugin 4.2.0 时收到 HTTP 429，随后候选和聚合门禁连锁失败；Pages PR 冒烟和 governance 成功。main run 47829708271 中，`security / audit` 13:22:36 UTC 先保存共享 Maven 依赖缓存（约 15.7 MB），`integration / build` 13:30:22 UTC 无法占用同一不可变键；较早成功的完整缓存约 145.9 MB。缓存大小是辅助证据，不能独立证明完整性。

@@ -52,12 +52,13 @@ class ArchiveRelationLifecycleExperiment extends PostgresqlIntegrationTestSuppor
     final Map<Family,Long> ids=new EnumMap<>(Family.class);
     final List<Long> actors=new ArrayList<>();
     final Map<String,String> definitions=new TreeMap<>();
+    final Map<String,String> linkDefinitions=new TreeMap<>();
     long a,b,c,proposer,approver,third,nurse;
     boolean guarded,enabled;
     TransactionTemplate tx;
     @BeforeEach void setup(){
         assertThat(Boolean.getBoolean("mrr.test.relation.lifecycle.synthetic")).isTrue();
-        assertThat(db.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(db.queryForObject("SHOW data_directory",String.class)).matches(SyntheticPostgresLab::matches, "isolated runner data directory");
         assertThat(db.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
         for(String t:TABLES)assertThat(count(t)).isZero();
         // Earlier fixtures leave dead tuples and stale statistics even when these tables
@@ -72,6 +73,13 @@ class ArchiveRelationLifecycleExperiment extends PostgresqlIntegrationTestSuppor
         for(var e:TRIGGERS.entrySet()){
             definitions.put(e.getKey(),db.queryForObject("SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=?::regclass AND tgname=?",String.class,"app."+e.getKey(),e.getValue()));
             db.execute("ALTER TABLE app."+e.getKey()+" DISABLE TRIGGER "+e.getValue());
+            // The synthetic candidate deliberately moves statistics, which production now vetoes.
+            // Keep the new protections on the normal Flyway, writer and archive ticket tests.
+            linkDefinitions.put(e.getKey(), db.queryForObject("""
+                    SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=?::regclass
+                      AND tgname='zz_mrr_archive_link' AND tgenabled='O'
+                    """, String.class, "app."+e.getKey()));
+            db.execute("ALTER TABLE app."+e.getKey()+" DISABLE TRIGGER zz_mrr_archive_link");
         }
         db.execute("""
             CREATE TABLE app.mrr_test_relation_order(
@@ -98,6 +106,14 @@ class ArchiveRelationLifecycleExperiment extends PostgresqlIntegrationTestSuppor
             db.execute("ALTER TABLE app."+e.getKey()+" ENABLE TRIGGER "+TRIGGERS.get(e.getKey()));
             assertThat(db.queryForObject("SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=?::regclass AND tgname=? AND tgenabled='O'",String.class,"app."+e.getKey(),TRIGGERS.get(e.getKey()))).isEqualTo(e.getValue());
         }
+        for(var e:linkDefinitions.entrySet()) {
+            db.execute("ALTER TABLE app."+e.getKey()+" ENABLE TRIGGER zz_mrr_archive_link");
+            assertThat(db.queryForObject("""
+                    SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid=?::regclass
+                      AND tgname='zz_mrr_archive_link' AND tgenabled='O'
+                    """,String.class,"app."+e.getKey())).isEqualTo(e.getValue());
+        }
+
         for(long id:actors)db.update("DELETE FROM app.mr_auth_user WHERE id=?",id);
     }
     long count(String t){return db.queryForObject("SELECT count(*) FROM app."+t,Long.class);}

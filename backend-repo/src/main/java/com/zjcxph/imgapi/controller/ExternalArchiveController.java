@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.dto.req.ExternalArchiveTicketRequest;
 import com.zjcxph.imgapi.dto.resp.BAHDataResponseDTO;
@@ -160,7 +161,10 @@ public class ExternalArchiveController {
         if(!grant.allows(bah,sjh))throw new BusinessException(403,"当前外部会话无权访问该病案");
         externalArchiveAccessService.requireAuditIntent(grant,bah,sjh,"ARCHIVE_VIEW",null,IpUtil.getClientIp(request));
         List<BAHDataResponseDTO> images;
-        try { images = externalArchiveAccessService.loadImages(grant, bah, sjh); }
+        try {
+            images = externalArchiveAccessService.loadImages(grant, bah, sjh);
+            deliveryCheck(request, grant).run();
+        }
         catch (RuntimeException failure) {
             auditPreparationFailure(grant,bah,sjh,"ARCHIVE_VIEW",null,request,failure);
             throw failure;
@@ -206,9 +210,10 @@ public class ExternalArchiveController {
         String clientIp = IpUtil.getClientIp(request);
         String userAgent = request.getHeader("User-Agent");
         String currentRequestId = requestId(request);
+        Runnable recheck = deliveryCheck(request, grant);
         StreamingResponseBody body = outputStream -> {
             try {
-                archiveExportService.writeBatchZip(export, outputStream);
+                archiveExportService.writeBatchZip(export, ArchiveDelivery.checked(outputStream, recheck));
                 // SUCCESS 仅表示服务器完成输出流写入，不能证明客户端已将文件保存到磁盘。
                 externalArchiveAccessService.recordAudit(
                         grant, normalizedBah, normalizedSjh, "ARCHIVE_DOWNLOAD", null,
@@ -252,7 +257,7 @@ public class ExternalArchiveController {
         String userAgent = request.getHeader("User-Agent");
         String currentRequestId = requestId(request);
 
-        return ImageContentResponse.create(request, content,
+        return ImageContentResponse.create(request, content, deliveryCheck(request, grant),
                 () -> externalArchiveAccessService.recordAudit(
                         grant, scoped.bah(), scoped.sjh(), "IMAGE_VIEW", id,
                         clientIp, userAgent, currentRequestId, "SUCCESS", null),
@@ -304,6 +309,11 @@ public class ExternalArchiveController {
         String result=failure instanceof BusinessException business && business.getCode()==403?"DENIED":"FAILED";
         externalArchiveAccessService.recordAudit(grant,bah,sjh,action,imageId,IpUtil.getClientIp(request),
                 request.getHeader("User-Agent"),requestId(request),result,"PREPARATION_FAILED");
+    }
+
+    private Runnable deliveryCheck(HttpServletRequest request, ExternalArchiveGrant grant) {
+        String reference = externalArchiveAccessService.deliveryReference(extractSessionToken(request));
+        return () -> externalArchiveAccessService.requireDelivery(reference, grant);
     }
 
     private ExternalArchiveGrant requireGrant(HttpServletRequest request) {

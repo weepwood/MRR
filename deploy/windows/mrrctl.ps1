@@ -142,10 +142,22 @@ function Assert-RunningIdentity([object]$Manifest) {
     if (-not (Test-ObjectProperty $info 'git') -or -not (Test-ObjectProperty $info.git 'commit') -or -not (Test-ObjectProperty $info.git.commit 'id')) {
         throw 'Actuator /info 未返回 git.commit.id。'
     }
-    $runningCommit = [string]$info.git.commit.id
+    $runningCommit = $info.git.commit.id
+    if ($runningCommit -isnot [string]) {
+        if (-not (Test-ObjectProperty $runningCommit 'full') -or $runningCommit.full -isnot [string] -or
+            $runningCommit.full -notmatch '^[0-9a-fA-F]{40}$') {
+            throw 'Actuator 未返回有效的完整提交号。'
+        }
+        if ((Test-ObjectProperty $runningCommit 'abbrev') -and
+            ($runningCommit.abbrev -isnot [string] -or $runningCommit.abbrev -notmatch '^[0-9a-fA-F]{7,40}$' -or
+             -not $runningCommit.full.StartsWith($runningCommit.abbrev, [StringComparison]::OrdinalIgnoreCase))) {
+            throw 'Actuator 完整提交号与短提交号不一致。'
+        }
+        $runningCommit = $runningCommit.full
+    }
     $expectedCommit = [string]$Manifest.gitCommit
-    if (-not $expectedCommit.StartsWith($runningCommit, [StringComparison]::OrdinalIgnoreCase) -and
-        -not $runningCommit.StartsWith($expectedCommit, [StringComparison]::OrdinalIgnoreCase)) {
+    if ($expectedCommit -notmatch '^[0-9a-fA-F]{40}$' -or $runningCommit -notmatch '^[0-9a-fA-F]{7,40}$' -or
+        -not $expectedCommit.StartsWith($runningCommit, [StringComparison]::OrdinalIgnoreCase)) {
         throw "运行 Commit 不匹配：manifest=$expectedCommit，actuator=$runningCommit"
     }
 }

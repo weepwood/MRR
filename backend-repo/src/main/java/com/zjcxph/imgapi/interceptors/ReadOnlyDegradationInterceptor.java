@@ -63,6 +63,13 @@ public class ReadOnlyDegradationInterceptor implements HandlerInterceptor {
 
         boolean automaticDegradation = readinessService.isReadOnly();
         boolean maintenanceMode = maintenanceModeService.isEnabled();
+        // An admitted read can be cancelled during planned maintenance. The controller still
+        // enforces both system permissions and the current run ID. Degradation remains fail-closed.
+        if (maintenanceMode && !automaticDegradation && "POST".equals(request.getMethod())
+                && PATH_MATCHER.match("/api/v1/system/data-quality/database-check/*/cancel",
+                        request.getRequestURI().substring(request.getContextPath().length()))) {
+            return true;
+        }
         if (!automaticDegradation && !maintenanceMode) {
             return true;
         }

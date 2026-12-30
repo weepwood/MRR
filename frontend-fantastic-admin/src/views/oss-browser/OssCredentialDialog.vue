@@ -7,6 +7,7 @@ import { getBackendRestartStatus, requestBackendRestart } from '@/api/modules/ba
 import { getOssCredentialStatus, resetOssStorageDemo, saveOssCredentials } from '@/api/modules/oss-credentials'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import { useUserStore } from '@/store/modules/user'
+import { databaseCheckDrainMessage } from '@/utils/database-check-drain'
 
 const user = useUserStore()
 const demoMode = import.meta.env.VITE_APP_DEMO_MODE
@@ -17,6 +18,7 @@ const failed = ref(false)
 const status = ref<OssCredentialStatus>()
 const form = reactive({ endpoint: '', bucket: '', region: '', pathStyleAccess: true, accessKeyId: '', accessKeySecret: '', currentPassword: '' })
 const restartAvailable = ref(false)
+const checkPhase = ref<string>()
 const restartPhase = ref<'idle' | 'confirm' | 'waiting' | 'timeout'>('idle')
 const restartPassword = ref('')
 const restartMessage = ref('')
@@ -29,14 +31,20 @@ async function readRestartAvailability() {
   try {
     const response = await getBackendRestartStatus()
     if (generation === requestGeneration) {
-      restartAvailable.value = response.data?.available === true && response.data.restarting === false
+      checkPhase.value = response.data?.databaseCheck
+      restartAvailable.value = response.data?.available === true && response.data.restarting === false && checkPhase.value === 'IDLE'
       if (response.data?.restarting) {
         restartPhase.value = 'timeout'
         restartMessage.value = '已有重启请求，不能重复提交，请核对服务状态。'
       }
     }
   }
-  catch { if (generation === requestGeneration) { restartAvailable.value = false } }
+  catch {
+    if (generation === requestGeneration) {
+      checkPhase.value = undefined
+      restartAvailable.value = false
+    }
+  }
 }
 const targetDisabled = computed(() => disabled.value || !!status.value?.targetLocked)
 
@@ -51,6 +59,7 @@ async function open() {
   reset()
   Object.assign(form, { endpoint: '', bucket: '', region: '', pathStyleAccess: true })
   status.value = undefined
+  checkPhase.value = undefined
   restartAvailable.value = false
   restartPhase.value = 'idle'
   restartPassword.value = ''
@@ -123,13 +132,17 @@ async function restart() {
   let oldBootId: string
   try {
     const before = await getBackendRestartStatus()
-    if (before.data?.available !== true || before.data.restarting !== false || typeof before.data.bootId !== 'string' || !before.data.bootId.trim()) { throw new Error('restart unavailable') }
+    if (generation !== requestGeneration || !visible.value) { return }
+    checkPhase.value = before.data?.databaseCheck
+    if (checkPhase.value !== 'IDLE' || before.data?.available !== true || before.data.restarting !== false || typeof before.data.bootId !== 'string' || !before.data.bootId.trim()) { throw new Error('restart unavailable') }
     oldBootId = before.data.bootId
   }
   catch {
     if (generation !== requestGeneration || !visible.value) { return }
     restartPassword.value = ''
     restartPhase.value = 'idle'
+    restartAvailable.value = false
+    if (checkPhase.value === 'IDLE') { checkPhase.value = undefined }
     ElMessage.error('无法确认当前服务状态，未发送重启请求')
     return
   }
@@ -191,6 +204,7 @@ function close() {
   loading.value = false
   saving.value = false
   status.value = undefined
+  checkPhase.value = undefined
   restartAvailable.value = false
   restartPhase.value = 'idle'
   restartMessage.value = ''
@@ -241,7 +255,10 @@ defineExpose({ open })
         <el-alert v-else-if="!status.enabled" title="服务器尚未启用 OSS 凭据管理，请先配置凭据保护密钥。" type="warning" :closable="false" />
         <el-alert v-if="status.pendingRestart" title="凭据已保存，重启服务后生效。" type="success" :closable="false" />
         <p v-if="status.pendingRestart && !restartAvailable && restartPhase === 'idle'" class="oss-section-hint">
-          网页重启不可用时，请联系运维人员重启后端。
+          {{ checkPhase === 'IDLE' ? '网页重启不可用，请联系运维人员。' : databaseCheckDrainMessage(checkPhase) }}
+          <el-button link type="primary" @click="readRestartAvailability">
+            重新核对
+          </el-button>
         </p>
       </div>
       <div v-if="demoMode" class="oss-demo-note">

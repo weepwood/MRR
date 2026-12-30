@@ -252,3 +252,39 @@ it('当前账号正常退出仍清除自己的共享会话', async () => {
     localStorage.removeItem('mrr:auth:token')
   }
 })
+
+describe('交付前的身份复核', () => {
+  const actor = { ...user('alpha'), id: 11, permissions: ['record:read'] }
+  it('没有已验证会话时不发起交付复核', async () => {
+    expect(await useUserStore().refreshOutputPermissions()).toBe(false)
+    expect(api.permission).not.toHaveBeenCalled()
+  })
+
+  it.each([{}, { ...actor, id: 12 }, { ...actor, username: 'beta' }])('身份不完整或不符时不采纳新资料 %#', async (data) => {
+    const store = useUserStore()
+    store.setSession({ token: 'a', user: actor })
+    api.permission.mockResolvedValueOnce({ data })
+    expect(await store.refreshOutputPermissions()).toBe(false)
+    expect(storage.profile).not.toHaveBeenCalled()
+  })
+
+  it.each([['active', false, true], ['disabled', false, false], ['active', true, false]] as const)('复核账号状态 %s 和强制改密 %s', async (status, mustChangePassword, accepted) => {
+    const store = useUserStore()
+    store.setSession({ token: 'a', user: actor })
+    api.permission.mockResolvedValueOnce({ data: { ...actor, permissions: [], status, mustChangePassword } })
+    expect(await store.refreshOutputPermissions()).toBe(accepted)
+    expect(store.permissions).toEqual([])
+  })
+
+  it('交付前发生二次登录，即使回到同账号也拒绝旧响应', async () => {
+    const store = useUserStore()
+    store.setSession({ token: 'a', user: actor })
+    const old = pending<{ data: typeof actor }>()
+    api.permission.mockReturnValueOnce(old.promise)
+    const result = store.refreshOutputPermissions()
+    store.setSession({ token: 'b', user: actor })
+    old.resolve({ data: actor })
+    expect(await result).toBe(false)
+    expect(storage.profile).not.toHaveBeenCalled()
+  })
+})

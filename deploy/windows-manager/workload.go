@@ -24,12 +24,13 @@ type DrainStamp struct {
 	State  string `json:"state"`
 }
 type TaskCheck struct {
-	Previous []DrainStamp `json:"previous"`
-	State    string       `json:"state"`
-	Time     string       `json:"time"`
-	Reason   string       `json:"reason"`
-	Items    []WorkItem   `json:"items"`
-	sampled  time.Time
+	DatabaseCheck string       `json:"databaseCheck"`
+	Previous      []DrainStamp `json:"previous"`
+	State         string       `json:"state"`
+	Time          string       `json:"time"`
+	Reason        string       `json:"reason"`
+	Items         []WorkItem   `json:"items"`
+	sampled       time.Time
 }
 type workSource struct{ name, table, condition, queue, clock string }
 
@@ -46,6 +47,9 @@ var workSources = []workSource{
 	{"迁移执行锁", "migration_execution_fence", "true", "false", "acquired_at"},
 }
 
+// The shared census/check fence is in pg_catalog, never grant extra app table privileges for it.
+var workCount = len(workSources) + 1
+
 func workSQL() string {
 	var terms []string
 	for n, w := range workSources {
@@ -55,6 +59,7 @@ func workSQL() string {
 		}
 		terms = append(terms, fmt.Sprintf("SELECT %d AS id, count(*) FILTER (WHERE %s), count(*) FILTER (WHERE NOT (%s)), %s FROM app.%s WHERE %s", n, w.queue, w.queue, clock, w.table, w.condition))
 	}
+	terms = append(terms, fmt.Sprintf("SELECT %d, 0::bigint, count(*), NULL::text FROM pg_catalog.pg_locks WHERE locktype='advisory' AND classid=1297240657 AND objid=1 AND objsubid=2 AND granted AND database=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database())", len(workSources)))
 	return "SELECT * FROM (" + strings.Join(terms, " UNION ALL ") + ") AS q WHERE current_setting('server_version_num')::int/10000=16 AND NOT pg_is_in_recovery() AND current_user='mrr_ops_read' AND current_setting('transaction_read_only')='on' AND NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname=current_user) ORDER BY id"
 }
 func unknownTasks(reason string) TaskCheck {
@@ -63,7 +68,7 @@ func unknownTasks(reason string) TaskCheck {
 func parseWorkload(data string, when time.Time) TaskCheck {
 	invalid := unknownTasks("任务快照缺项或当前数据库不适用，请核查版本、权限及主库状态。")
 	lines := strings.Split(data, "\n")
-	if len(lines) != len(workSources) {
+	if len(lines) != workCount {
 		return invalid
 	}
 	s := TaskCheck{State: "clear", Time: when.Format(time.DateTime), sampled: when}
@@ -85,11 +90,49 @@ func parseWorkload(data string, when time.Time) TaskCheck {
 		if active+queue > 0 {
 			s.State = "busy"
 		}
-		s.Items = append(s.Items, WorkItem{workSources[n].name, queue, active, cols[3]})
+		name := "盘点与一键检查执行锁"
+		if n < len(workSources) {
+			name = workSources[n].name
+		}
+		s.Items = append(s.Items, WorkItem{name, queue, active, cols[3]})
 	}
 	return s
 }
+func checkPhase(m manifest, body []byte, start, end time.Time) string {
+	var data runtimeInfo
+	if json.Unmarshal(body, &data) != nil || !m.matches(data.Build.Version, string(data.Git.Commit.ID)) ||
+		data.DatabaseCheck.SampledAt < start.UnixMilli() || data.DatabaseCheck.SampledAt > end.UnixMilli() ||
+		end.Sub(start) > 30*time.Second {
+		return "UNKNOWN"
+	}
+	switch data.DatabaseCheck.Phase {
+	case "PREFLIGHT", "RUNNING", "CANCELLING", "IDLE":
+		return data.DatabaseCheck.Phase
+	}
+	return "UNKNOWN"
+}
+
+func localCheckPhase(t task) string {
+	m, err := installed(t.root)
+	s := t.pc.service(backend)
+	c := readConfig(t.root)
+	if err != nil || !m.valid() || s.state != running || !same(s.root, t.root) || !c.ready() {
+		return "UNKNOWN"
+	}
+	start := time.Now()
+	code, body := probe(c.management, "/actuator/info")
+	if code != 200 {
+		return "UNKNOWN"
+	}
+	return checkPhase(m, body, start, time.Now())
+}
+
 func readWorkload(t task) TaskCheck {
+	sample := readDurableWorkload(t)
+	sample.DatabaseCheck = localCheckPhase(t)
+	return sample
+}
+func readDurableWorkload(t task) TaskCheck {
 	db, e := t.target("mrr_ops_read")
 	if e != nil {
 		return unknownTasks(e.Error())
@@ -106,16 +149,26 @@ func (t task) checkTasks() TaskCheck {
 		return unknownTasks("未取得当前实例的任务查询授权")
 	}
 	s := t.workload(t)
+	switch s.DatabaseCheck {
+	case "PREFLIGHT", "RUNNING", "CANCELLING":
+		s.State = "busy"
+		s.Reason = "一键检查尚未退出，取消后也须重新核实排空。"
+		return s
+	}
 	if s.State == "unknown" {
 		return s
 	}
-	if len(s.Items) != len(workSources) || s.sampled.IsZero() || time.Since(s.sampled) > 30*time.Second || s.sampled.After(time.Now()) {
+	if len(s.Items) != workCount || s.sampled.IsZero() || time.Since(s.sampled) > 30*time.Second || s.sampled.After(time.Now()) {
 		return unknownTasks("任务快照过期或不完整，请重新查询")
 	}
 	for _, r := range s.Items {
 		if r.InFlight > 0 || r.Queued > 0 {
 			s.State = "busy"
 		}
+	}
+	if s.State != "busy" && (s.DatabaseCheck != "IDLE" || s.State != "clear") {
+		s.State = "unknown"
+		s.Reason = "未取得当前版本的一键检查排空证据，请核实管理端口、服务版本和检查状态。"
 	}
 	return s
 }
@@ -206,11 +259,11 @@ func (t task) recordCheck(action, phase string, s TaskCheck) {
 }
 
 func (t task) drainCheck(action string, s snapshot, final bool) error {
-	t.log("只读复核后台任务与迁移执行锁")
+	t.log("只读复核后台任务、一键检查与执行锁")
 	sample := t.checkTasks()
 	t.recordCheck(action, map[bool]string{true: "维护后", false: "维护前"}[final], sample)
 	if sample.State == "busy" {
-		return errors.New("存在未完成任务或迁移执行锁，请先查看业务任务。未停服。")
+		return errors.New("存在未完成任务、一键检查或执行锁，请先查看业务任务。未停服。")
 	}
 	if sample.State == "clear" {
 		return nil
@@ -224,7 +277,7 @@ func (t task) drainCheck(action string, s snapshot, final bool) error {
 	if !t.pc.admin() || s.entry != "维护响应 503" || s.config.maintenance != "开启" || !s.belongs() {
 		return errors.New("未核实维护状态或权限")
 	}
-	if !t.confirm("人工排空确认（1/2）\n"+sample.Reason+"\n\n已在授权窗口独立核查导出、OCR、迁移、质控、外部写入、计划任务和其他操作者，确认全部排空？") ||
+	if !t.confirm("人工排空确认（1/2）\n"+sample.Reason+"\n\n已在授权窗口独立核查导出、OCR、迁移、质控、一键检查及执行锁、外部写入、计划任务和其他操作者，确认全部排空？") ||
 		!t.confirm("例外授权（2/2）\n操作    "+action+"\n\n将记录本机管理员身份、时间、操作和人工核实结果。确认承担此次例外并继续？") {
 		return errDrainCancelled
 	}

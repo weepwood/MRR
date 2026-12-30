@@ -25,10 +25,16 @@ public abstract class PostgresqlIntegrationTestSupport {
 
     static {
         String forkPort = System.getProperty("mrr.ci.port");
-        if (forkPort != null && (!forkPort.matches("[0-9]{1,4}[12]")
-                || !("jdbc:postgresql://localhost:" + forkPort + "/imgapi").equals(EXTERNAL_URL))) {
+        if (forkPort != null && !ownsDatabase(forkPort, System.getProperty("mrr.ci.forks", "2"), EXTERNAL_URL)) {
             throw new IllegalStateException("PostgreSQL test fork does not own its assigned database");
         }
+    }
+
+    public static boolean ownsDatabase(String port, String count, String url) {
+        return count != null && count.matches("[2-4]") && port != null
+                && port.matches("[1-9][0-9]{0,3}[1-4]") && Integer.parseInt(port) <= 65535
+                && port.charAt(port.length() - 1) <= count.charAt(0)
+                && ("jdbc:postgresql://127.0.0.1:" + port + "/imgapi").equals(url);
     }
 
     private static final class LocalContainerHolder {

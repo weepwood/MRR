@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -199,6 +200,40 @@ foreach ($target in @($private, $file)) {
         self.assertIn('cp -a frontend-fantastic-admin/dist/. "${PACKAGE_DIR}/frontend/"', workflow)
         self.assertIn('cp -a deploy/windows/. "${PACKAGE_DIR}/deploy/windows/"', workflow)
         self.assertIn('find backend frontend docs deploy runtime', workflow)
+
+    @unittest.skipUnless(shutil.which('powershell.exe') or shutil.which('pwsh'), 'PowerShell required')
+    def test_identity_accepts_boot_full_mode_but_never_a_conflicting_commit(self):
+        # Load only the two pure functions. No entry point, service or network is invoked.
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$errors = $null
+$tree = [System.Management.Automation.Language.Parser]::ParseFile(
+    (Resolve-Path 'deploy/windows/mrrctl.ps1').Path, [ref]$null, [ref]$errors)
+if ($errors.Count) { throw $errors[0] }
+foreach ($name in @('Test-ObjectProperty', 'Assert-RunningIdentity')) {
+    $node = $tree.Find({param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $name}, $true)
+    . ([scriptblock]::Create($node.Extent.Text))
+}
+function Get-RunningInfo { return $script:reply }
+$sha = 'b' * 40
+$manifest = [pscustomobject]@{productVersion='1.2.20'; gitCommit=$sha}
+foreach ($case in @(
+    @{id='bbbbbbb'; ok=$true},
+    @{id=[pscustomobject]@{full=$sha; abbrev='bbbbbbb'}; ok=$true},
+    @{id=[pscustomobject]@{full=$sha; abbrev='aaaaaaa'}; ok=$false},
+    @{id=[pscustomobject]@{abbrev='bbbbbbb'}; ok=$false},
+    @{id=''; ok=$false},
+    @{id='bbbb'; ok=$false},
+    @{id=('a' * 40); ok=$false}
+)) {
+    $script:reply = [pscustomobject]@{build=[pscustomobject]@{version='1.2.20'}; git=[pscustomobject]@{commit=[pscustomobject]@{id=$case.id}}}
+    $accepted = $true
+    try { Assert-RunningIdentity $manifest } catch { $accepted = $false }
+    if ($accepted -ne $case.ok) { throw 'unexpected identity verdict' }
+}
+"""
+        subprocess.run([shutil.which('powershell.exe') or shutil.which('pwsh'),
+                        '-NoProfile', '-NonInteractive', '-Command', script], cwd=ROOT, check=True, timeout=30)
 
     def test_start_all_restores_access(self):
         controller = (WINDOWS_DEPLOY / 'mrrctl.ps1').read_text(encoding='utf-8-sig')

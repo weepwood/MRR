@@ -110,6 +110,14 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend-fantastic-admin/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # Never restore build output, test results, or an unrelated TypeScript project.
+      - name: Reuse exact type analysis
+        uses: actions/cache@v6
+        with:
+          path: |
+            frontend-fantastic-admin/node_modules/.tmp/tsconfig.app.tsbuildinfo
+            frontend-fantastic-admin/node_modules/.tmp/tsconfig.node.tsbuildinfo
+          key: type-analysis-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend-fantastic-admin/.node-version', 'frontend-fantastic-admin/pnpm*.yaml', 'frontend-fantastic-admin/package.json', 'frontend-fantastic-admin/tsconfig*.json', 'frontend-fantastic-admin/vite.config.ts', 'frontend-fantastic-admin/vite/**', 'frontend-fantastic-admin/src/**') }}
       - name: Lint changed sources
         env:
           LINT_BASE_SHA: ${{ needs.scope.outputs.base }}
@@ -144,11 +152,45 @@ jobs:
   backend:
     needs: scope
     if: needs.scope.outputs.backend == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.scope.outputs.postgres == 'true' && '["unit","postgres"]' || '["unit"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
+      postgres-first:
+        image: ${{ matrix.shard == 'postgres' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5431:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-fourth:
+        image: ${{ matrix.shard == 'postgres' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres-third:
+        image: ${{ matrix.shard == 'postgres' && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_DB: imgapi
+          POSTGRES_USER: imgapi
+          POSTGRES_PASSWORD: imgapi
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U imgapi -d imgapi"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
-        image: ${{ needs.scope.outputs.postgres == 'true' && 'postgres:16-alpine' || '' }}
+        image: ${{ matrix.shard == 'postgres' && 'postgres:16-alpine' || '' }}
         env:
           POSTGRES_DB: imgapi
           POSTGRES_USER: imgapi
@@ -157,32 +199,38 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U imgapi -d imgapi"
           --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      MRR_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/imgapi
-      MRR_TEST_POSTGRES_USERNAME: imgapi
-      MRR_TEST_POSTGRES_PASSWORD: imgapi
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-maven
         with:
-          role: ${{ needs.scope.outputs.postgres == 'true' && 'verify-fast' || (needs.scope.outputs.recovery == 'true' && 'unit-package' || 'unit') }}
+          role: ${{ matrix.shard == 'postgres' && 'postgres-tests' || ((needs.scope.outputs.postgres == 'true' || needs.scope.outputs.recovery == 'true') && 'unit-package' || 'unit') }}
       # PR 与 main 集成不比较覆盖率（只在完整发布验收中阻断回退），这里关闭 JaCoCo 插桩以节省时间。
       - name: Unit tests and optional recovery package
-        if: needs.scope.outputs.postgres != 'true'
+        if: matrix.shard == 'unit'
         env:
-          GOAL: ${{ needs.scope.outputs.recovery == 'true' && 'package' || 'test' }}
-        run: bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true
-      - name: Unit and actual PostgreSQL tests
-        if: needs.scope.outputs.postgres == 'true'
+          GOAL: ${{ (needs.scope.outputs.postgres == 'true' || needs.scope.outputs.recovery == 'true') && 'package' || 'test' }}
+          FORKS: ${{ needs.scope.outputs.postgres == 'true' && '4' || '2' }}
         run: |
-          bash backend-repo/mvnw -B -ntp -f backend-repo/pom.xml verify -Dlocal.config.exclude=true -Djacoco.skip=true
-          python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports
+          set -euo pipefail
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp --ignore-transitive-repositories -f backend-repo/pom.xml clean "$GOAL" -Dlocal.config.exclude=true -Djacoco.skip=true -DforkCount="$FORKS" -Dsurefire.runOrder=alphabetical
+          python scripts/check_unit_execution.py --reports backend-repo/target/surefire-reports
+      - name: Actual PostgreSQL shard
+        if: matrix.shard == 'postgres'
+        env:
+          MRR_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/imgapi
+          MRR_TEST_POSTGRES_USERNAME: imgapi
+          MRR_TEST_POSTGRES_PASSWORD: imgapi
+        run: |
+          set -euo pipefail
+          MAVEN_OPTS="${MAVEN_OPTS:-} -XX:TieredStopAtLevel=1" bash backend-repo/mvnw -B -ntp --ignore-transitive-repositories -f backend-repo/pom.xml -Dlocal.config.exclude=true -Djacoco.skip=true -Pci-isolated-it -Dmrr.ci.portPrefix=543 -Dmrr.ci.forks=4 clean test-compile failsafe:integration-test failsafe:verify
+          python scripts/check_test_execution.py --reports backend-repo/target/failsafe-reports --isolated-forks --fork-count 4
       - name: Share the same backend JAR
-        if: needs.scope.outputs.recovery == 'true'
+        if: matrix.shard == 'unit' && needs.scope.outputs.recovery == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: backend-${{ github.run_id }}-${{ github.sha }}
           path: backend-repo/target/*.jar
+          compression-level: 0
           retention-days: 1
           if-no-files-found: error
       - name: Failed test diagnostics
@@ -190,7 +238,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
-          name: backend-failure-${{ github.run_id }}
+          name: backend-failure-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             backend-repo/target/surefire-reports
             backend-repo/target/failsafe-reports
@@ -232,6 +280,11 @@ jobs:
         with:
           path: deploy/windows-manager/build/MicrosoftEdgeWebView2RuntimeInstallerX64.exe
           key: webview2-x64-${{ hashFiles('deploy/windows-manager/internal/webview2/pin.go') }}
+      - name: Cache pinned PostgreSQL 16 offline payload
+        uses: actions/cache@v6
+        with:
+          path: deploy/windows-manager/build/pg16.zip
+          key: mrr-pg16-x64-v1-${{ hashFiles('deploy/windows-manager/internal/pgdist/pin.go', 'deploy/windows-manager/build.go') }}
       - name: Build the Windows manager frontend from the lockfile
         working-directory: deploy/windows-manager
         shell: bash

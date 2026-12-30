@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.controller;
 
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.service.ImageContentService.ImageContent;
 import com.zjcxph.imgapi.storage.ImageReadStream;
 import com.zjcxph.imgapi.utils.HttpByteRange;
@@ -20,6 +21,12 @@ final class ImageContentResponse {
 
     static ResponseEntity<StreamingResponseBody> create(HttpServletRequest request, ImageContent content,
                                                         Runnable successAudit, Runnable failureAudit) {
+        return create(request, content, ArchiveDelivery.capture(request, "record:read"),
+                successAudit, failureAudit);
+    }
+
+    static ResponseEntity<StreamingResponseBody> create(HttpServletRequest request, ImageContent content,
+                                                        Runnable recheck, Runnable successAudit, Runnable failureAudit) {
         HttpHeaders headers = new HttpHeaders();
         headers.setCacheControl("private, no-store");
         headers.setPragma("no-cache");
@@ -59,8 +66,9 @@ final class ImageContentResponse {
 
         HttpByteRange selected = range;
         long deadline = System.nanoTime() + budgetNanos(content.transferBudget());
-        StreamingResponseBody body = output -> {
+        StreamingResponseBody body = target -> {
             try (content) {
+                var output = ArchiveDelivery.checked(target, recheck);
                 checkBudget(deadline);
                 if (selected != null) {
                     opened.seek(selected.start());

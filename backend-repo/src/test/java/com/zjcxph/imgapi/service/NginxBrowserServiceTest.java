@@ -207,6 +207,73 @@ class NginxBrowserServiceTest {
         assertEquals(1, closed.get());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"401,需要认证", "403,拒绝访问", "404,不存在", "302,重定向", "502,状态码 502"})
+    void translatesUpstreamStatusWithoutLeakingTheResponse(int status, String explanation) {
+        server.createContext("/images/status", exchange ->
+                send(exchange, status, "text/plain", "private-content".getBytes(StandardCharsets.UTF_8)));
+        var directory = assertThrows(NginxBrowserService.NginxBrowserException.class,
+                () -> service.browse("default", "status", 0, 10));
+        var file = assertThrows(NginxBrowserService.NginxBrowserException.class,
+                () -> service.openFile("default", "status"));
+        for (var error : java.util.List.of(directory, file)) {
+            assertTrue(error.getMessage().contains(explanation));
+            assertFalse(error.getMessage().contains("private-content"));
+        }
+    }
+
+    @Test
+    void rejectsMalformedIndexesAndFiltersNonChildJsonEntries() {
+        server.createContext("/images/invalid", exchange ->
+                send(exchange, 200, "application/json", "{".getBytes(StandardCharsets.UTF_8)));
+        server.createContext("/images/object", exchange ->
+                send(exchange, 200, "application/json", "{}".getBytes(StandardCharsets.UTF_8)));
+        server.createContext("/images/login", exchange ->
+                send(exchange, 200, "text/html", "<html>Login</html>".getBytes(StandardCharsets.UTF_8)));
+        for (var path : java.util.List.of("invalid", "object", "login")) {
+            assertThrows(NginxBrowserService.NginxBrowserException.class, () -> service.browse("default", path, 0, 10));
+        }
+        server.createContext("/images/list", exchange -> send(exchange, 200, "application/json", """
+                [{"name":"../"},{"name":"a/b"},{"name":"."},{"name":"ok/","type":"directory"},
+                 {"name":"valid.jpg","size":-4,"mtime":"2026-03-01T09:30:00+08:00"}]
+                """.getBytes(StandardCharsets.UTF_8)));
+        var entries = service.browse("default", "/list", 0, 10).entries();
+        assertEquals(2, entries.size());
+        assertEquals("list/ok/", entries.getFirst().path());
+        assertEquals(0L, entries.getLast().size());
+        assertEquals(java.time.Instant.parse("2026-03-01T01:30:00Z"), entries.getLast().lastModified());
+    }
+
+    @Test
+    void htmlIndexRetainsOnlyDirectChildrenUnderConfiguredOriginAndRoot() {
+        server.createContext("/images/root", exchange -> send(exchange, 200, "text/html", """
+                <html><a href="?sort">sort</a><a href="#top">top</a>
+                <a href="https://other.invalid/file">external</a><a href="/outside/">other</a>
+                <a href="./">self</a><a href="broken%zz">bad</a><a href="ok.jpg">image</a></html>
+                """.getBytes(StandardCharsets.UTF_8)));
+        var entries = service.browse("default", "root", 0, 10).entries();
+        assertEquals(1, entries.size());
+        assertEquals("root/ok.jpg", entries.getFirst().path());
+    }
+
+    @Test
+    void invalidNodeAndPathAreRejectedBeforeNetworkAccess() {
+        assertThrows(IllegalStateException.class, () -> service.browse("ba01", "", 0, 10));
+        for (var path : java.util.List.of("/", "f?bad", "f#bad", "a\\b")) {
+            assertThrows(IllegalArgumentException.class, () -> service.openFile("default", path));
+        }
+        for (var url : java.util.List.of("file:///tmp", "https://example.invalid?q=test", "http://bad url")) {
+            var properties = new ImageProperties();
+            properties.setServerUrlDefault(url);
+            var browser = new NginxBrowserService(properties, new ArchiveImageSourceProperties(), new ObjectMapper());
+            try {
+                assertThrows(IllegalStateException.class, browser::listServers);
+            } finally {
+                browser.shutdown();
+            }
+        }
+    }
+
     private void handleRequest(HttpExchange exchange) throws IOException {
         if (!"Basic cmVhZGVyOnNlY3JldA==".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
             send(exchange, 401, "text/plain", "unauthorized".getBytes(StandardCharsets.UTF_8));

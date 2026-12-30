@@ -14,6 +14,9 @@ public interface ScanService {
     ArchiveExportSummary getLinkedArchiveExportSummaryByCode(
             String normalizedBah, String bahSearchCode, String normalizedSjh, String sjhSearchCode);
 
+    /** Opaque creation/delivery check. A missing revision is never a valid match. */
+    String archiveExportRevision(String bah, String sjh, List<Integer> selected, int expectedCount);
+
     ArchiveLookupResult getImageLookupByBAH(String normalizedCode, String searchCode);
 
     ArchiveLookupResult getImageLookupByCode(

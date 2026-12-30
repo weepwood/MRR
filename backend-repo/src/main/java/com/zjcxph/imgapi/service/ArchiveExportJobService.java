@@ -167,6 +167,7 @@ public class ArchiveExportJobService {
         job.setSjh(sjh);
         job.setScanIds(scanIds);
         job.setPlannedCount(summary.itemCount());
+        archiveExportService.bindSource(job);
         job.setEstimatedBytes(estimatedBytes);
         job.setSourceSummary(ids.isEmpty() ? "" : String.join(",", selected.sourceSummary()));
         job.setFileName(buildFileName(job));
@@ -225,7 +226,26 @@ public class ArchiveExportJobService {
     }
 
     public Path requireDownloadFile(AuthSession session, String id) throws IOException {
-        return requireDownloadFile(session, requireOwned(session, id));
+        ArchiveExportJob job = requireOwned(session, id);
+        Path file = requireDownloadFile(session, job);
+        requireDelivery(job);
+        return file;
+    }
+
+    public void recheckDownload(AuthSession session, ArchiveExportJob opened) {
+        var current = requireOwned(session, opened.getId());
+        if (!"SUCCESS".equals(current.getStatus()) || !java.util.Objects.equals(current.getSha256(), opened.getSha256())
+                || !java.util.Objects.equals(current.getSourceRevision(), opened.getSourceRevision())
+                || !java.util.Objects.equals(current.getFormat(), opened.getFormat())
+                || current.getExpiresAt() == null || !current.getExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new BusinessException(409, "导出文件已失效，请重新核实");
+        }
+        requireDelivery(current);
+    }
+
+    private void requireDelivery(ArchiveExportJob job) {
+        executionAccess.require(job);
+        archiveExportService.requireCurrentSource(job);
     }
 
     private Path requireDownloadFile(AuthSession session, ArchiveExportJob job) throws IOException {
@@ -257,6 +277,8 @@ public class ArchiveExportJobService {
                     || !lease.matchesSha256(job.getSha256())) {
                 throw new BusinessException(409, "导出文件与完成记录不一致，请重新导出");
             }
+            // Digesting a large file can take time. Recheck after it, including HEAD and Range.
+            requireDelivery(job);
             return lease;
         } catch (IOException | RuntimeException failure) {
             try {
@@ -484,9 +506,10 @@ public class ArchiveExportJobService {
             }
             executionAccess.require(job);
             ArchiveExportService.BatchZipExport export = prepare(job);
-            if (export.itemCount() == 0) {
-                throw new IOException("病案已没有可导出的影像");
+            if (export.itemCount() == 0 || !Integer.valueOf(export.itemCount()).equals(job.getPlannedCount())) {
+                throw ArchiveImageReadGuard.staleExport();
             }
+            archiveExportService.requireCurrentSource(job);
             requireWorkerWrite(id, repository.updatePlan(id, export.itemCount(), estimateBytes(export),
                     String.join(",", export.sourceSummary())));
             if (!tempFileManager.deleteManagedFile(job.getFilePath())) {
@@ -549,8 +572,10 @@ public class ArchiveExportJobService {
             if (cancellation.get() || Thread.currentThread().isInterrupted() || repository.isCancelRequested(id)) {
                 throw new ArchiveExportCancelledException();
             }
-            requireWorkerWrite(id, executionAccess.publish(job,
-                    () -> repository.markSuccess(id, outputBytes, sha256, LocalDateTime.now())));
+            requireWorkerWrite(id, executionAccess.publish(job, () -> {
+                archiveExportService.requireCurrentSource(job);
+                return repository.markSuccess(id, outputBytes, sha256, LocalDateTime.now());
+            }));
             success = true;
             return true;
         } catch (ArchiveExportCancelledException exception) {
@@ -582,6 +607,10 @@ public class ArchiveExportJobService {
             return ArchiveExportExecutionAccess.MESSAGE;
         }
         if (cause instanceof BusinessException business
+                && ArchiveImageReadGuard.EXPORT_SOURCE_CHANGED.equals(business.getReasonCode())) {
+            return ArchiveImageReadGuard.EXPORT_SOURCE_MESSAGE;
+        }
+        if (cause instanceof BusinessException business
                 && ArchiveImageReadGuard.EXPORT_ITEM_LIMIT.equals(business.getReasonCode())) {
             return ArchiveImageReadGuard.EXPORT_ITEM_LIMIT_MESSAGE;
         }
@@ -611,12 +640,14 @@ public class ArchiveExportJobService {
                     || !Integer.valueOf(ids.size()).equals(job.getPlannedCount())) {
                 throw new IllegalStateException("选页记录与导出计划不一致");
             }
+            archiveExportService.requireCurrentSource(job);
             return archiveExportService.prepareSelectedArchive(ids);
         }
         if (!"WHOLE_ARCHIVE".equals(job.getScope())
                 || (job.getScanIds() != null && !job.getScanIds().isBlank())) {
             throw new IllegalStateException("导出范围与影像记录不一致");
         }
+        archiveExportService.requireCurrentSource(job);
         return archiveExportService.prepareArchive(job.getBah(), job.getSjh());
     }
 

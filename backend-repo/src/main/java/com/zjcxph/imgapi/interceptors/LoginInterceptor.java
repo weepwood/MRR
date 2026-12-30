@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.interceptors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.common.AuthSession;
 import com.zjcxph.imgapi.common.Permissions;
 import com.zjcxph.imgapi.entity.AuthUser;
@@ -141,6 +142,7 @@ public class LoginInterceptor implements AsyncHandlerInterceptor {
         AuthSession session = toCurrentSession(currentUser);
         applyDeveloperPermissionBypass(request, response, session);
         installSession(request, session, tokenHash);
+        bindDelivery(request, session, tokenHash, tokenExpiresAtMillis);
         imageAccessCookieService.issueIfApplicable(request, response, session, tokenHash, tokenExpiresAtMillis);
         return true;
     }
@@ -174,7 +176,9 @@ public class LoginInterceptor implements AsyncHandlerInterceptor {
             return false;
         }
 
-        installSession(request, toCurrentSession(currentUser), grant.tokenHash());
+        AuthSession session = toCurrentSession(currentUser);
+        installSession(request, session, grant.tokenHash());
+        bindDelivery(request, session, grant.tokenHash(), grant.expiresAtEpochSeconds() * 1000L);
         request.setAttribute(ACCESS_MODE_ATTRIBUTE, ImageAccessCookieService.ACCESS_MODE);
         return true;
     }
@@ -271,6 +275,25 @@ public class LoginInterceptor implements AsyncHandlerInterceptor {
         response.setHeader("X-MRR-Access-Mode", accessMode);
         logger.warn("Developer mode access: mode={}, method={}, path={}, remoteIp={}",
                 accessMode, request.getMethod(), LogInterceptor.endpointTemplate(request), IpUtil.getRemoteIp(request));
+    }
+
+    private void bindDelivery(HttpServletRequest request, AuthSession actor, String hash, long expiresAt) {
+        Long id = actor.getId();
+        String username = actor.getUsername();
+        int version = actor.effectivePasswordVersion();
+        ArchiveDelivery.bind(request, permission -> {
+            var current = authUserMapper.observeSession(id, hash);
+            if (current == null || !Boolean.FALSE.equals(current.getTokenRevoked())
+                    || !id.equals(current.getId()) || !username.equals(current.getUsername())
+                    || !"active".equalsIgnoreCase(current.getStatus()) || current.isPasswordChangeRequired()
+                    || current.effectivePasswordVersion() != version || System.currentTimeMillis() >= expiresAt) {
+                throw new IllegalStateException("Archive session is no longer active");
+            }
+            var session = toCurrentSession(current);
+            if (!session.hasPermission("record:read") || !session.hasPermission(permission)) {
+                throw new IllegalStateException("Archive permission withdrawn");
+            }
+        });
     }
 
     private void installSession(HttpServletRequest request, AuthSession session) {

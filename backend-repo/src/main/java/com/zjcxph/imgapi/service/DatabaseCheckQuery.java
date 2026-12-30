@@ -47,10 +47,14 @@ public class DatabaseCheckQuery {
             jdbc.execute("SET LOCAL max_parallel_workers_per_gather = 0");
             gate.acquire();
             var checks = new LinkedHashMap<String,String>();
-            jdbc.query(preflight, (RowCallbackHandler) rs -> {
-                if (checks.put(rs.getString(1), rs.getString(2)) != null)
-                    throw new IllegalStateException("预检项重复");
-            });
+            try {
+                jdbc.query(preflight, run::bind, (RowCallbackHandler) rs -> {
+                    if (checks.put(rs.getString(1), rs.getString(2)) != null)
+                        throw new IllegalStateException("预检项重复");
+                });
+            } finally {
+                run.unbind();
+            }
             run.checked(DatabaseCheckReport.guards(checks), checks.containsValue("STOP"));
             // A single statement sees a single snapshot across all five sources.
             jdbc.execute("SET LOCAL statement_timeout = '" + budgetSeconds + "s'");
@@ -58,7 +62,7 @@ public class DatabaseCheckQuery {
             try {
                 jdbc.query(summary, run::bind, (RowCallbackHandler) rs -> {
                     long count = rs.getLong("row_count");
-                    if (rs.wasNull() || rows.size() >= 512) throw new IllegalStateException("汇总格式不正确");
+                    if (rs.wasNull() || rows.size() >= 512) throw new DatabaseCheckReport.Incomplete();
                     rows.add(new DatabaseCheckReport.Observation(rs.getString("source"), rs.getString("scope"),
                             rs.getString("link_state"), rs.getString("finding"), count));
                 });

@@ -146,6 +146,45 @@ public interface ScanMapper extends ArchiveClaimGuard {
             + "</where>"
             + " ORDER BY pages, id";
 
+    // xmin covers same-count replacements, edits and a committed change followed by a revert.
+    // Keep the linked fast path and the legacy selector identical to the worker. No paths leave SQL.
+    @Select("""
+            <script>
+            WITH picked AS MATERIALIZED (
+                SELECT id, xmin::text AS revision, archive_id, bah, sjh FROM app.mr_scan
+                <choose>
+                    <when test="!selected.isEmpty()">
+                        WHERE uploadflag != 0 AND id IN
+                        <foreach collection="selected" item="id" open="(" separator="," close=")">#{id}</foreach>
+                    </when>
+                    <when test="archiveId != null">
+                        WHERE uploadflag != 0 AND archive_id = #{archiveId}
+                    </when>
+                    <otherwise>
+            """ + ACTIVE_BY_CODE + """
+                    </otherwise>
+                </choose>
+                LIMIT (#{expectedCount}::bigint + 1)
+            )
+            SELECT encode(sha256(convert_to(string_agg(
+                concat_ws(':', s.id, s.revision, coalesce(s.archive_id, 0), coalesce(a.xmin::text, '-'),
+                          coalesce(p.id, 0), coalesce(p.xmin::text, '-')), ',' ORDER BY s.id), 'UTF8')), 'hex')
+            FROM picked s
+            LEFT JOIN app.mr_archive a ON a.id = s.archive_id
+            LEFT JOIN app.mr_patient p ON p.archive_id = a.id
+            HAVING count(*) = #{expectedCount}
+               AND count(DISTINCT coalesce(s.archive_id, 0)) = 1
+               AND bool_and(s.archive_id IS NULL OR a.id IS NOT NULL)
+               AND bool_and(#{bahSearchCode} = '' OR app.numeric_code_key(s.bah) IS NOT DISTINCT FROM #{bahSearchCode})
+               AND bool_and(#{sjhSearchCode} = '' OR app.numeric_code_key(s.sjh) IS NOT DISTINCT FROM #{sjhSearchCode})
+            </script>
+            """)
+    @Options(timeout = 3, useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    String archiveExportRevision(@Param("archiveId") Long archiveId,
+                                 @Param("normalizedBah") String normalizedBah, @Param("bahSearchCode") String bahSearchCode,
+                                 @Param("normalizedSjh") String normalizedSjh, @Param("sjhSearchCode") String sjhSearchCode,
+                                 @Param("selected") List<Integer> selected, @Param("expectedCount") int expectedCount);
+
     // Only fields used by encounter validation, stable ordering and PathDO. A zero probe
     // is the compatibility setting: PostgreSQL LIMIT NULL does not truncate the archive.
     String EXPORT_COLUMNS = "id, archive_id, bah, sjh, pages, brxh, folder, filename, "

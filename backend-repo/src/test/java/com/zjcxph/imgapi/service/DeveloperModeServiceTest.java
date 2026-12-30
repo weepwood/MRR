@@ -229,6 +229,42 @@ class DeveloperModeServiceTest {
         assertThat(service.isEnabled()).isFalse();
     }
 
+    @Test
+    void trustedProxyUsesRealIpOnlyWhenForwardedChainIsAbsentAndEnforcesPartialNetworkMask() {
+        var service = createService(true, List.of("127.0.0.1"));
+        service.refreshFromValue("true");
+        service.refreshAllowedSourcesFromValue("192.0.2.128/25");
+        var request = new MockHttpServletRequest("GET", "/api/v1/img/search");
+        request.setRemoteAddr("127.0.0.1");
+        assertThat(service.isArchiveLegacyRequestAllowed(request)).isFalse();
+        request.addHeader("X-Real-IP", "192.0.2.128");
+        assertThat(service.isArchiveLegacyRequestAllowed(request)).isTrue();
+        request.addHeader("X-Forwarded-For", "192.0.2.127, 192.0.2.129");
+        assertThat(service.isArchiveLegacyRequestAllowed(request)).isFalse();
+    }
+
+    @Test
+    void validatesNumericSourcesAndRefusesMalformedTrustedProxyConfiguration() {
+        var service = createService(true, List.of("127.0.0.1"));
+        service.validateAllowedSourcesValue("192.0.2.1,2001:db8::/48");
+        service.validateAllowedSourcesValue("");
+        for (String bad : List.of("bad.invalid", "1.2.3.4/no", "1.2.3", "1..2.3", "1.2.3.1234")) {
+            assertThatThrownBy(() -> service.validateAllowedSourcesValue(bad)).isInstanceOf(BusinessException.class);
+        }
+        assertThatThrownBy(() -> createService(true, List.of("invalid.proxy"))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void unsupportedProxyAndClientFormatsNeverGrantLegacyAccess() {
+        var service = createService(true, List.of("127.0.0.1"));
+        service.refreshFromValue("true");
+        service.refreshAllowedSourcesFromValue("2001:db8::/48");
+        assertThat(service.isArchiveLegacyRequestAllowed(proxiedRequest("GET", "/api/v1/img/search",
+                "127.0.0.1", "[2001:db8::1]"))).isTrue();
+        assertThat(service.isArchiveLegacyRequestAllowed(proxiedRequest("GET", "/api/v1/img/search",
+                "127.0.0.1", "not-an-ip"))).isFalse();
+    }
+
     private DeveloperModeService createService(boolean startupAllowed, List<String> trustedProxyAddresses) {
         return new DeveloperModeService(systemSettingMapper, startupAllowed, String.join(",", trustedProxyAddresses),
                 new ImageDeliveryProperties());

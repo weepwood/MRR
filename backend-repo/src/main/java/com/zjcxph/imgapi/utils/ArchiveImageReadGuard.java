@@ -24,6 +24,13 @@ public final class ArchiveImageReadGuard {
         if (!valid) throw new BusinessException(400,"请输入有效的病案号或上架号");
     }
 
+    public static final String EXPORT_SOURCE_CHANGED = "EXPORT_SOURCE_CHANGED";
+    public static final String EXPORT_SOURCE_MESSAGE = "影像归属或内容可能已变化，请核实后重新导出";
+
+    public static BusinessException staleExport() {
+        return new BusinessException(409, EXPORT_SOURCE_MESSAGE, EXPORT_SOURCE_CHANGED);
+    }
+
     public static final String EXPORT_ITEM_LIMIT = "WHOLE_ARCHIVE_ITEM_LIMIT";
     public static final String EXPORT_ITEM_LIMIT_MESSAGE = "整档影像数量超过导出上限，请选页分批导出或联系管理员";
 

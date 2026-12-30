@@ -20,6 +20,7 @@ interface Vm {
   visible: boolean
   close: () => void
   restart: () => Promise<void>
+  restartAvailable: boolean
   restartPhase: string
   restartPassword: string
   saving: boolean
@@ -118,7 +119,7 @@ it.each([
 ])('服务重启后不能将未保存或不完整回执报告为生效 %#', async (receipt) => {
   vi.useFakeTimers()
   const { vm, wrapper } = setup()
-  const before = { data: { available: true, restarting: false, bootId: 'before' } }
+  const before = { data: { available: true, databaseCheck: 'IDLE', restarting: false, bootId: 'before' } }
   vi.mocked(getBackendRestartStatus).mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValueOnce({ data: { ...before.data, bootId: 'after' } })
   vi.mocked(getOssCredentialStatus).mockResolvedValueOnce({ data: { enabled: true, saved: true, pendingRestart: true } }).mockResolvedValueOnce({ data: receipt } as Awaited<ReturnType<typeof getOssCredentialStatus>>)
   try {
@@ -138,7 +139,7 @@ it.each([
 
 it('重启预检期间切换会话不能派发重启或清空新会话的输入', async () => {
   const { vm, wrapper } = setup()
-  const before = { data: { available: true, restarting: false, bootId: 'before' } }
+  const before = { data: { available: true, databaseCheck: 'IDLE', restarting: false, bootId: 'before' } }
   let release!: () => void
   vi.mocked(getBackendRestartStatus).mockResolvedValueOnce(before).mockImplementationOnce(() => new Promise((resolve) => {
     release = () => resolve(before)
@@ -158,6 +159,26 @@ it('重启预检期间切换会话不能派发重启或清空新会话的输入'
     expect(vm.form.accessKeyId).toBe('synthetic-next')
     expect(vm.restartPassword).toBe('')
     expect(vm.restartPhase).toBe('idle')
+  }
+  finally { wrapper.unmount() }
+})
+
+it.each(['PREFLIGHT', 'RUNNING', 'CANCELLING', 'UNKNOWN', undefined])('确认时一键检查状态为 %s 时拦截重启并清空密码', async (databaseCheck) => {
+  const { vm, wrapper } = setup()
+  const service = { available: true, restarting: false, bootId: 'before' }
+  vi.mocked(getBackendRestartStatus)
+    .mockResolvedValueOnce({ data: { ...service, databaseCheck: 'IDLE' } })
+    .mockResolvedValueOnce({ data: { ...service, databaseCheck } })
+  vi.mocked(getOssCredentialStatus).mockResolvedValueOnce({ data: { enabled: true, saved: true, pendingRestart: true } })
+  try {
+    await vm.open()
+    expect(vm.restartAvailable).toBe(true)
+    vm.restartPhase = 'confirm'
+    vm.restartPassword = 'synthetic-password'
+    await vm.restart()
+    expect(requestBackendRestart).not.toHaveBeenCalled()
+    expect(vm.restartAvailable).toBe(false)
+    expect(vm.restartPassword).toBe('')
   }
   finally { wrapper.unmount() }
 })

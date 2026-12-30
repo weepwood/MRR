@@ -7,6 +7,7 @@ existing data directory. This is a developer-run entry point, not a service.
 from __future__ import annotations
 
 import argparse
+import errno
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -28,14 +29,21 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend-repo"
 SCOPES = {
     "all": (),
+    "ci-postgres": ("-Djacoco.skip=true",),
     "database-check": (
-        "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
+        "-Dtest=DatabaseCheckServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest,BackendRestartServiceTest,BackendRestartGateTest,ReadOnlyDegradationInterceptorTest,DiagnosticEndpointPermissionsTest",
         "-Dit.test=DatabaseCheckPostgresqlIT",
     ),
     "archive-governance": (
-        "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest",
-        "-Dit.test=DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
+        "-Dtest=DataQualityServiceImplTest,DataRelationServiceImplTest,ExternalArchiveAccessServiceTest,GlobalExceptionHandlerTest",
+        "-Dit.test=ArchiveGovernancePostgresqlIT,FlywayFreshDatabasePostgresqlIT,DatabaseCheckPostgresqlIT,"
+        "DataExchangeValidationPostgresqlIT,DataQualitySamplePostgresqlIT,ArchiveHistoryTicketPostgresqlIT,"
         "DataQualityRepairOrderPostgresqlIT,QualityCaseReviewPostgresqlIT,DataRelationOverviewPostgresqlIT",
+    ),
+    "database-check-load": (
+        "-Dtest=DatabaseCheckServiceTest",
+        "-Dit.test=DatabaseCheckCapacityExperiment",
+        "-Djacoco.skip=true",
     ),
     "query-throughput": (
         "-Dtest=PatientServiceTest",
@@ -45,6 +53,12 @@ SCOPES = {
     "native-backup": (
         "-Dtest=FlywayMigrationChecksumTest,FlywayConfigurationDefaultsTest",
         "-Dit.test=FlywayNativeBackupRehearsal",
+    ),
+    "registration-dates": (
+        "-Dtest=StatisticsDataExchangeServiceTest,DatabaseCheckServiceTest,PatientServiceTest",
+        "-Dit.test=CoreDataExchangePostgresqlIT,DataExchangeValidationPostgresqlIT,"
+        "PatientAnalyticsServicePostgresqlIT,DatabaseCheckPostgresqlIT,MedicalImportAuthorizationPostgresqlIT,"
+        "ScanImportCacheInvalidationPostgresqlIT",
     ),
     "scan-csv": (
         "-Dtest=ScanDataExchangeServiceTest,ControllerAccessPolicyTest,AuthorizationInterceptorTest",
@@ -56,6 +70,12 @@ SCOPES = {
         "MigrationSourceResolverTest,NginxOnlyMigrationSourceResolverTest,MigrationTempFilesTest,"
         "OssMigrationRoutePolicyTest,OssServiceImplTest",
         "-Dit.test=OssMigrationManagementMapperPostgresqlIT",
+    ),
+    # Exercise the application startup heartbeat before both availability suites.
+    "availability-order": (
+        "-Dtest=DeploymentReadinessServiceTest",
+        "-Dit.test=OssCredentialApplicationPostgresqlIT,AvailabilityRetentionPostgresqlIT,AvailabilityHeartbeatPostgresqlIT",
+        "-Dfailsafe.runOrder=reversealphabetical",
     ),
     "lifecycle-acceptance": (
         "-Dtest=ControllerAccessPolicyTest,AuthorizationInterceptorTest,DiagnosticEndpointPermissionsTest,"
@@ -122,7 +142,7 @@ SCOPES = {
     ),
     "ld-export-fence": (
         "-Dtest=ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest",
-        "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT",
+        "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT,ArchiveExportSummaryPostgresqlIT",
         "-Dmrr.test.relation.lifecycle.synthetic=true",
         "-Dmrr.test.master.lifecycle.synthetic=true",
         "-Dmrr.test.external.fence.synthetic=true",
@@ -262,6 +282,23 @@ SCOPES = {
         "-Dit.test=ArchiveCustomAuthHttpExperiment",
         "-Dmrr.test.http.custom.synthetic=true",
     ),
+    "stage3-preacceptance": (
+        "-Dtest=ImageContentTomcatTest,ImageContentControllerTest,ExternalArchiveControllerImageTest,"
+        "ArchiveExportJobDownloadTest,HttpByteRangeTest,ExternalArchiveAccessServiceTest,"
+        "ExternalArchiveControllerDownloadAuditTest,DocumentationAccessServiceTest,AuthorizationInterceptorTest",
+        "-Dit.test=ArchiveCustomAuthHttpExperiment",
+        "-Dmrr.test.http.custom.synthetic=true",
+        "-Dmrr.test.http.delivery.performance.synthetic=true",
+        "-Dmrr.test.http.revoke.synthetic=true",
+        "-Dmrr.test.http.disconnect.synthetic=true",
+        "-Dmrr.test.http.range.synthetic=true",
+    ),
+    "http-revoke-window": (
+        "-Dtest=ImageContentTomcatTest,ExternalArchiveControllerImageTest,ExternalArchiveAccessServiceTest",
+        "-Dit.test=ArchiveCustomAuthHttpExperiment",
+        "-Dmrr.test.http.custom.synthetic=true",
+        "-Dmrr.test.http.revoke.synthetic=true",
+    ),
     "http-entry-fence": (
         "-Dtest=AuthorizationInterceptorTest,ArchiveReadModelTest",
         "-Dit.test=ArchiveHttpEntryFenceExperiment",
@@ -397,13 +434,16 @@ def version_check(pg: Path, java: Path, env: dict[str, str]) -> None:
 
 def maven_command(scope: str) -> list[str]:
     # No arbitrary Maven arguments, profiles, skip flags or URL overrides.
-    return [str(BACKEND / "mvnw"), "-B", "-ntp", "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", "verify"]
+    # Resolve with the project's configured repositories, not feeds injected by dependency POMs.
+    goals = ("test-compile", "failsafe:integration-test", "failsafe:verify") if scope == "ci-postgres" else ("verify",)
+    return [str(BACKEND / "mvnw"), "-B", "-ntp", "--ignore-transitive-repositories",
+            "-Dlocal.config.exclude=true", *SCOPES[scope], "clean", *goals]
 
 
 def expected_integrations(scope: str) -> set[str]:
-    if scope == "all":
-        source = BACKEND / "src/test/java/com/zjcxph/imgapi/integration"
-        return {path.stem for path in source.rglob("*PostgresqlIT.java")}
+    if scope in ("all", "ci-postgres"):
+        source = BACKEND / "src/test/java"
+        return {path.stem for path in source.rglob("*IT.java")}
     return set(SCOPES[scope][1].removeprefix("-Dit.test=").split(","))
 
 
@@ -413,7 +453,46 @@ def local_port() -> int:
         return probe.getsockname()[1]
 
 
-def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
+def fork_ports(count: int = 2) -> tuple[int, ...]:
+    """Reserve every candidate port together while checking a loopback prefix."""
+    if count not in (2, 3, 4):
+        raise ValueError("Expected two to four isolated forks")
+    for _ in range(32):
+        prefix = local_port() // 10
+        ports = tuple(prefix * 10 + n for n in range(1, count + 1))
+        try:
+            with ExitStack() as bindings:
+                for port in ports:
+                    bindings.enter_context(socket.socket()).bind(("127.0.0.1", port))
+                return ports
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+    raise RuntimeError("No free PostgreSQL port group for isolated forks")
+
+
+def _remove_stopped_data(data: Path) -> None:
+    try:
+        shutil.rmtree(data)
+    except OSError as failure:
+        # Finder can recreate .DS_Store between the final unlink and rmdir.
+        # Retry only this final directory removal, never recurse into unexpected leftovers.
+        metadata = data / ".DS_Store"
+        if (failure.errno != errno.ENOTEMPTY or data.is_symlink() or
+                list(data.iterdir()) != [metadata] or metadata.is_symlink() or not metadata.is_file()):
+            raise
+        metadata.unlink()
+        data.rmdir()
+
+
+def run_lab(pg: Path, env: dict[str, str], scope: str, *, parallel: bool = False, forks: int = 2) -> int:
+    if parallel and scope not in ("all", "ci-postgres"):
+        raise ValueError("--parallel requires --scope all or ci-postgres")
+    if scope == "ci-postgres" and not parallel:
+        raise ValueError("ci-postgres is only the isolated database shard and requires --parallel")
+    if forks not in (2, 3, 4) or (not parallel and forks != 2):
+        raise ValueError("Extra forks require --parallel and two to four isolated services")
+    ports = fork_ports(forks) if parallel else None
     # A short, private path also avoids macOS UNIX socket path length limits.
     parent = postgres_temp_parent()
     if shutil.disk_usage(parent).free < MIN_FREE_BYTES:
@@ -440,7 +519,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
             raise RuntimeError(f"{Path(args[0]).name} failed ({completed.returncode}); see private lab logs")
         return completed.stdout.strip()
 
-    def start_instance(data, prefix):
+    def start_instance(data, prefix, port=None):
         started = False
 
         def stop():
@@ -455,13 +534,18 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
 
         command([pg / "initdb", "-D", data, "-U", "imgapi", "--auth=scram-sha-256",
                  "--pwfile", pwfile, "--no-locale", "-E", "UTF8"], log=prefix + "init.log")
+        if scope == "database-check-load":
+            # Duration records for this invocation's synthetic statements only.
+            with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
+                config.write("\nlog_line_prefix = 'T12|%d|'\nlog_min_duration_statement = 100\n"
+                             "log_parameter_max_length = 0\nlog_timezone = 'UTC'\n")
         if scope == "w4-bypass":
             # Private synthetic log only. Do not log rejected SQL statements or bind values.
             with (data / "postgresql.conf").open("a", encoding="utf-8") as config:
                 config.write("\nlog_line_prefix = 'MRR_BYPASS|%p|%u|%c|%e| '\n"
                              "log_min_error_statement = panic\nlog_error_verbosity = terse\n"
                              "log_statement = 'none'\nlog_min_messages = error\n")
-        port = local_port()
+        port = port or local_port()
         servers.callback(stop)
         command([pg / "pg_ctl", "-D", data, "-l", lab / (prefix + "postgres.log"), "-w", "-t", "30",
                  "-o", f"-h 127.0.0.1 -p {port} -k {shlex.quote(str(sock))}", "start"],
@@ -477,9 +561,28 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         return f"jdbc:postgresql://127.0.0.1:{port}/imgapi"
 
     second = lab / "data2"
+    siblings = []
     try:
-        test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, ""),
+        mvn = maven_command(scope)
+        test_env = dict(env, MRR_TEST_POSTGRES_URL=start_instance(data, "", ports[0] if ports else None),
+                        MRR_TEST_POSTGRES_DATA=str(data.resolve()),
                         MRR_TEST_POSTGRES_USERNAME="imgapi", MRR_TEST_POSTGRES_PASSWORD=password)
+        if ports:
+            # Keep data2 dedicated to the independent cross-cluster identity test.
+            for number, port in enumerate(ports[1:], 2):
+                sibling = lab / f"fork{number}"
+                siblings.append(sibling)
+                start_instance(sibling, f"fork{number}-", port)
+            options = ["-Pci-isolated-it", f"-Dmrr.ci.portPrefix={ports[0] // 10}"]
+            if forks != 2:
+                options.append(f"-Dmrr.ci.forks={forks}")
+            start = mvn.index("clean")
+            mvn[start:start] = options
+            test_env["MAVEN_OPTS"] = (test_env.get("MAVEN_OPTS", "") + " -XX:TieredStopAtLevel=1").strip()
+            # No single data directory represents all forks. Never authorize a restart here.
+            del test_env["MRR_TEST_POSTGRES_DATA"]
+        if scope == "database-check-load":
+            test_env["MRR_CHECK_LOAD_LAB"] = "synthetic"
         if scope == "query-throughput":
             test_env["MRR_QUERY_THROUGHPUT_LAB"] = "synthetic"
         if scope == "native-backup":
@@ -496,7 +599,7 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                             MRR_W5_RESTART_PG_CTL=str((pg / "pg_ctl").resolve()))
         print(f"Running Maven scope {scope}; logs: {lab / 'maven.log'}", flush=True)
         with (lab / "maven.log").open("w", encoding="utf-8") as log:
-            result = subprocess.run(maven_command(scope), cwd=BACKEND, env=test_env,
+            result = subprocess.run(mvn, cwd=BACKEND, env=test_env,
                                     stdout=log, stderr=subprocess.STDOUT).returncode
         if result == 0 and scope == "route04-soak":
             # Same private cluster, actual server restart plus fresh Maven/JVM/pool.
@@ -523,7 +626,14 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
                 from .check_test_execution import validate
             else:
                 from check_test_execution import validate
-            problems = validate(BACKEND / "target/failsafe-reports", expected_integrations(scope))
+            problems = validate(BACKEND / "target/failsafe-reports", expected_integrations(scope),
+                                local_fork_ports=ports)
+            if scope == "all":
+                if __package__:
+                    from .check_unit_execution import validate_units
+                else:
+                    from check_unit_execution import validate_units
+                problems.extend(validate_units(BACKEND / "target/surefire-reports", BACKEND / "src/test/java"))
             if problems:
                 result = 1
                 print("\n".join(problems), file=sys.stderr)
@@ -532,9 +642,11 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
         servers.close()
         # Retain failed labs for diagnosis; delete only our new data directory on success.
         if result == 0:
-            shutil.rmtree(data)
+            _remove_stopped_data(data)
+            for sibling in siblings:
+                _remove_stopped_data(sibling)
             if second.exists():
-                shutil.rmtree(second)
+                _remove_stopped_data(second)
             print("PASS Maven verify; isolated cluster stopped; logs retained", flush=True)
         else:
             print(f"FAIL or interrupted; private synthetic lab retained: {lab}", flush=True)
@@ -544,6 +656,8 @@ def run_lab(pg: Path, env: dict[str, str], scope: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scope", choices=SCOPES, default="all")
+    parser.add_argument("--parallel", action="store_true", help="Use independent forks for all or ci-postgres")
+    parser.add_argument("--forks", type=int, default=2, choices=(2, 3, 4), help="Number of isolated test clusters")
     parser.add_argument("--pg-bin", type=Path)
     parser.add_argument("--java-home", type=Path)
     parser.add_argument("--check", action="store_true", help="Check prerequisites only; no database startup")
@@ -560,7 +674,7 @@ def main() -> int:
             print("PASS native tool prerequisites; no database started or contacted")
             print("Maven scope:", args.scope)
             return 0
-        return run_lab(pg, env, args.scope)
+        return run_lab(pg, env, args.scope, parallel=args.parallel, forks=args.forks)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

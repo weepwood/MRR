@@ -106,7 +106,12 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
     })
   }
 
-  async function printSelected(images: GalleryImage[], confirmedPlan?: PrintPlan, stillAllowed: () => boolean = () => true): Promise<void> {
+  async function printSelected(
+    images: GalleryImage[],
+    confirmedPlan?: PrintPlan,
+    stillAllowed: () => boolean = () => true,
+    revalidate?: () => Promise<boolean>,
+  ): Promise<void> {
     if (disposed || printing.value || cleanupPrint || !stillAllowed()) { return }
     if (!images.length) {
       ElMessage.warning('请先选择要打印的影像')
@@ -158,6 +163,12 @@ export function useArchivePrint(selectedImages?: Readonly<Ref<readonly GalleryIm
       const current = () => !disposed && cleanupPrint === cleanup && iframe.isConnected && stillAllowed()
       await waitForImages(pages, plan.images.length)
       if (!current()) { cleanup(); return }
+      // An image may have loaded under an earlier role. Check again before opening the native dialog.
+      if (revalidate) {
+        const valid = await revalidate()
+        if (!current()) { cleanup(); return }
+        if (!valid) { throw new Error('当前打印授权未确认') }
+      }
       preparePrintImages(doc, plan)
       win.addEventListener('afterprint', cleanup, { once: true })
       win.focus()

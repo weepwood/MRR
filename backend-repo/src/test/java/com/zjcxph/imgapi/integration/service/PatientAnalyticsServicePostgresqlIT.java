@@ -54,6 +54,40 @@ class PatientAnalyticsServicePostgresqlIT extends PostgresqlIntegrationTestSuppo
     }
 
     @Test
+    void usesTheWholeLegacyDayAcrossCountsGroupsAndMissingRecordPages() {
+        jdbcTemplate.execute("truncate app.mr_patient");
+        jdbcTemplate.update("""
+                insert into app.mr_patient(bah,name,ruyuan,admissiontime,department) values
+                ('1','test',null,'2024-2-9 09:08:07','A'),
+                ('2','test',null,'2024-02-09 09:08:07','A'),
+                ('3','test',null,' 2024/2/29T21:08:07 ','B'),
+                ('4','test',date '2023-12-31','2024-1-1 00:01','C'),
+                ('5','test',null,'2023-2-29 10:00','C'),
+                ('6','test',null,'09:08','C'),
+                ('7','test',null,'2024-02-291','C'),
+                ('8','test',null,'2024-13-01','C')
+                """);
+        var summary = patientAnalyticsService.getSummary(2024);
+        assertThat(summary.yearArchives()).isEqualTo(3);
+        assertThat(summary.dateCounts()).filteredOn(day -> day.count() > 0).containsExactly(
+                new PatientAnalyticsSummary.DateCount("2024-02-09", 2),
+                new PatientAnalyticsSummary.DateCount("2024-02-29", 1));
+        assertThat(summary.departmentCounts()).containsExactly(
+                new PatientAnalyticsSummary.DepartmentCount("A", 2),
+                new PatientAnalyticsSummary.DepartmentCount("B", 1));
+        assertThat(patientAnalyticsService.getSummary(2023).yearArchives()).isOne();
+        assertThat(patientAnalyticsService.findMissingIdCardRecords(1, 2))
+                .extracting(Patient::getBah).containsExactly("3", "2");
+        assertThat(patientAnalyticsService.findMissingIdCardRecords(2, 2))
+                .extracting(Patient::getBah).containsExactly("1", "4");
+        var group = patientAnalyticsService.findMultiRecordGroups(1, 10, true).getFirst();
+        assertThat(group.firstAdmissionDate()).hasToString("2023-12-31");
+        assertThat(group.lastAdmissionDate()).hasToString("2024-02-29");
+        assertThat(jdbcTemplate.queryForObject("select admissiontime from app.mr_patient where bah='4'",String.class))
+                .isEqualTo("2024-1-1 00:01");
+    }
+
+    @Test
     void repeatedAdmissionsWithOneTrimmedBahAreNotMultipleArchives() {
         jdbcTemplate.update("""
                 insert into app.mr_patient(bah,name,idcard) values
@@ -114,6 +148,35 @@ class PatientAnalyticsServicePostgresqlIT extends PostgresqlIntegrationTestSuppo
             assertThat(group.patientName()).isEqualTo("李四");
             assertThat(group.archiveNumbers()).containsExactly("00000003", "00000004");
         });
+    }
+
+    @Test
+    void groupDetailsIncludeRepeatedVisitsWithoutMixingCardsOrUnconfirmedNames() {
+        jdbcTemplate.execute("truncate app.mr_patient");
+        jdbcTemplate.update("""
+                insert into app.mr_patient(bah,name,idcard,ruyuan,admissiontime)
+                values ('B','beta',' SYNTHETIC-001 ',date '2026-04-01','1999-01-01'),
+                       ('A','alpha','SYNTHETIC-001',null,'2026-03-01T17:00:00'),
+                       ('A ','alpha','SYNTHETIC-001',null,'bad'),
+                       ('C','alpha',null,null,'2025-03-01'),
+                       ('D','ALPHA',' ',null,'2025-03-02'),
+                       ('X','alpha','SYNTHETIC-002',null,'2020-01-01'),
+                       ('X','alpha','SYNTHETIC-002',null,'2020-01-02')
+                """);
+        var result = patientAnalyticsService.getMultiRecordPage(1, 1, true);
+        assertThat(result.getTotal()).isEqualTo(2);
+        assertThat(result.getList()).singleElement().satisfies(group -> {
+            assertThat(group.archiveNumbers()).containsExactly("A", "B");
+            assertThat(group.archiveCount()).isEqualTo(2);
+            assertThat(group.recordCount()).isEqualTo(3);
+            assertThat(group.patientName()).isEqualTo("alpha / beta");
+            assertThat(group.firstAdmissionDate()).isEqualTo(java.time.LocalDate.of(2026, 3, 1));
+            assertThat(group.lastAdmissionDate()).isEqualTo(java.time.LocalDate.of(2026, 4, 1));
+        });
+        var suspected = patientAnalyticsService.getMultiRecordPage(2, 1, true).getList().getFirst();
+        assertThat(suspected.archiveNumbers()).containsExactly("C", "D");
+        assertThat(suspected.maskedIdCard()).isNull();
+        assertThat(patientAnalyticsService.getMultiRecordPage(1, 1, false).getTotal()).isOne();
     }
 
     @Test

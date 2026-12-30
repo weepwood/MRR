@@ -20,6 +20,19 @@ class MavenCacheContract(unittest.TestCase):
         self.assertIn('restore-keys:', action)
         self.assertNotIn('setup-java-Linux', action)
 
+    def test_cross_role_restore_is_limited_to_same_full_build_inputs(self):
+        action = (ROOT / '.github/actions/setup-maven/action.yml').read_text()
+        lines = action.split('restore-keys: |', 1)[1].split('- name:', 1)[0].strip().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn('-temurin21-verify-full-', lines[0])
+        self.assertIn("hashFiles('backend-repo/pom.xml')", lines[0])
+        self.assertIn('inputs.role', lines[1])
+        for key in lines:
+            self.assertIn('runner.arch', key)
+            self.assertIn('runner.os', key)
+            self.assertIn("hashFiles('backend-repo/.mvn/wrapper/maven-wrapper.properties')", key)
+        self.assertNotIn('target/', action)
+
     def test_retries_are_limited_to_resolver_transport(self):
         action = ACTION.read_text()
         self.assertIn('MAVEN_ARGS=%s%s', action)
@@ -33,7 +46,7 @@ class MavenCacheContract(unittest.TestCase):
         roles = {
             'dependency-security.yml': 'inventory',
             'windows-release-package.yml': "${{ inputs.full && 'verify-full' || 'verify-fast' }}",
-            'quality-gate.yml': "${{ needs.scope.outputs.postgres == 'true' && 'verify-fast' || (needs.scope.outputs.recovery == 'true' && 'unit-package' || 'unit') }}",
+            'quality-gate.yml': "${{ matrix.shard == 'postgres' && 'postgres-tests' || ((needs.scope.outputs.postgres == 'true' || needs.scope.outputs.recovery == 'true') && 'unit-package' || 'unit') }}",
             'backend-normalization-check.yml': 'normalization',
             'standalone-jar-release.yml': 'standalone',
             'version-build.yml': 'package',

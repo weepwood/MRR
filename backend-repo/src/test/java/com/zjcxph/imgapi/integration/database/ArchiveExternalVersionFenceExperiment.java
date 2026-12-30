@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.ExternalScopeFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zjcxph.imgapi.config.ImageProperties;
 import com.zjcxph.imgapi.config.IntegrationProperties;
@@ -71,7 +72,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             """);
         var settings=new ImageProperties();settings.setBasePath(root.toString());
         images=new ImageContentServiceImpl(contentMapper,new LocalImageStorage(settings));
-        external=new ExternalArchiveAccessService(new IntegrationProperties(),mock(ScanService.class),externalMapper,json,
+        external=new ExternalArchiveAccessService(ExternalScopeFixture.enabled(client),ExternalScopeFixture.stableScans(),externalMapper,json,
                 org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         ReflectionTestUtils.setField(external,"strictIntent",true);
         var req=new MockHttpServletRequest();
@@ -128,7 +129,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
             }
             String token=UUID.randomUUID().toString();
             try{
-                String payload=json.writeValueAsString(Map.of("version",2,"cases",cases));
+                String payload=json.writeValueAsString(ExternalScopeFixture.scope(cases));
                 if(externalMapper.insertTicket(hash(token),client,"synthetic",false,payload,LocalDateTime.now().plusMinutes(2),"127.0.0.1")!=1)throw denied();
             }catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new IllegalStateException(ex);}
             bind("TICKET",token,bindings);
@@ -405,7 +406,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         String validTicket=issueTicket(a),session=exchange(validTicket);
         reject(()->exchange(validTicket)); // Actual mapper one-use fence.
         String raw=UUID.randomUUID().toString();
-        String payload=json.writeValueAsString(Map.of("version",2,"cases",List.of(new ExternalArchiveCaseDTO(BAH,A,null,null,null))));
+        String payload=json.writeValueAsString(ExternalScopeFixture.scope(List.of(new ExternalArchiveCaseDTO(BAH,A,null,null,null))));
         externalMapper.insertSession(hash(raw),client,"synthetic",false,payload,LocalDateTime.now().plusMinutes(2),"127.0.0.1");
         reject(()->open(raw,scan));reject(()->sessionCheck(raw));
         String rawTicket=UUID.randomUUID().toString();
@@ -416,7 +417,7 @@ class ArchiveExternalVersionFenceExperiment extends ArchiveMasterLifecycleExperi
         reject(()->exchange(expired));assertThat(ticketUnused(expired)).isEqualTo(1L);
         String tampered=issueTicket(a);
         db.update("UPDATE app.mr_external_archive_ticket SET grant_json=CAST(? AS jsonb) WHERE ticket_hash=?",
-            json.writeValueAsString(Map.of("version",2,"cases",List.of(new ExternalArchiveCaseDTO(BAH,B,null,null,null)))),hash(tampered));
+            json.writeValueAsString(ExternalScopeFixture.scope(List.of(new ExternalArchiveCaseDTO(BAH,B,null,null,null)))),hash(tampered));
         long before=db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client);
         reject(()->exchange(tampered));assertThat(ticketUnused(tampered)).isEqualTo(1L);
         assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isEqualTo(before);

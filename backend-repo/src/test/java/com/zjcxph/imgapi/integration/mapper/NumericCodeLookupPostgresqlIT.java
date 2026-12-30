@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.mapper;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.entity.Patient;
 import com.zjcxph.imgapi.entity.Statistics;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
@@ -40,9 +41,9 @@ class NumericCodeLookupPostgresqlIT extends PostgresqlIntegrationTestSupport {
         jdbc.update("INSERT INTO app.mr_patient(bah,name) VALUES (?,?), (?,?), (?,?)",
                 "00062731", "synthetic-key-a", " 62731 ", "synthetic-key-b",
                 "627310", "synthetic-key-unrelated");
-        jdbc.update("INSERT INTO app.mr_statistics(bah,date,pages) VALUES (?, ?, 1), (?, ?, 2), (?, ?, 3)",
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_statistics(bah,date,pages) VALUES (?, ?, 1), (?, ?, 2), (?, ?, 3)",
                 "00062731", "2026-01-01", " 62731 ", "2026-01-02", "627310", "2026-01-03");
-        jdbc.update("INSERT INTO app.mr_scan(bah,sjh,filename,folder,uploadflag) VALUES (?, ?, ?, ?, 1), (?, ?, ?, ?, 1)",
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_scan(bah,sjh,filename,folder,uploadflag) VALUES (?, ?, ?, ?, 1), (?, ?, ?, ?, 1)",
                 "00062731", "62731-A", "synthetic-key-a.jpg", "synthetic-key",
                 " 62731 ", "62731-B", "synthetic-key-b.jpg", "synthetic-key");
 

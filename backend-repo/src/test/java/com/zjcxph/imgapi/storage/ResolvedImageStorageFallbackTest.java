@@ -19,6 +19,45 @@ import static org.mockito.Mockito.when;
 class ResolvedImageStorageFallbackTest {
 
     @Test
+    void sizeFallsBackInOrderAndRetainsAllFailuresWithoutLeakingObjectKeys() throws Exception {
+        var image = new PathDO();
+        var first = mock(ArchiveImageSource.class);
+        var second = mock(ArchiveImageSource.class);
+        when(first.supports(image)).thenReturn(true);
+        when(second.supports(image)).thenReturn(true);
+        when(first.describeSource(image)).thenReturn("OSS");
+        when(second.describeSource(image)).thenReturn("LOCAL");
+        when(first.size(image)).thenThrow(new IOException("private-key"));
+        when(second.size(image)).thenReturn(321L).thenThrow(new IOException("影像文件不存在或不可读: private-path"));
+        var registry = new SimpleMeterRegistry();
+        var storage = new ResolvedImageStorage(new ArchiveImageSourceResolver(List.of(first, second)), registry);
+        assertThat(storage.size(image)).isEqualTo(321L);
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> storage.size(image));
+        assertThat(failure.getSuppressed()).hasSize(2);
+        assertThat(failure.getMessage()).contains("OSS", "LOCAL").doesNotContain("private-key", "private-path");
+        assertThat(registry.find("mrr.archive.image.source.size").counters()).hasSize(3);
+    }
+
+    @Test
+    void noSourceIsNotMistakenForAnEmptyFile() {
+        var storage = new ResolvedImageStorage(new ArchiveImageSourceResolver(List.of()), new SimpleMeterRegistry());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> storage.size(new PathDO()))
+                .isInstanceOf(IOException.class).hasMessageContaining("没有可用");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"429,SOURCE_BUSY", "307,REDIRECT_REJECTED", "500,HTTP_ERROR"})
+    void probeClassifiesUpstreamStatusWithoutExposingPath(int status, String reason) throws Exception {
+        var image = new PathDO();
+        var source = mock(ArchiveImageSource.class);
+        when(source.supports(image)).thenReturn(true);
+        when(source.describeSource(image)).thenReturn("NGINX");
+        when(source.open(image)).thenThrow(new SourceHttpStatusException("private-key", status));
+        var storage = new ResolvedImageStorage(new ArchiveImageSourceResolver(List.of(source)), new SimpleMeterRegistry());
+        assertThat(storage.probe(image).attempts()).containsExactly(new ResolvedImageStorage.SourceAttempt("NGINX", false, reason));
+    }
+
+    @Test
     void diagnosticClassifiesOssStatusAndDoesNotExposeObjectKey() throws Exception {
         PathDO image = new PathDO();
         image.setSourceType("OSS");

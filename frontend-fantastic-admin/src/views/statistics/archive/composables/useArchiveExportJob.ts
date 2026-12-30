@@ -94,8 +94,9 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
   function matchesJob(next: ArchiveExportJob | undefined, expected: Pick<ArchiveExportJob, 'format' | 'scope'> & { plannedCount?: number }) {
     return next && next.format === expected.format && next.scope === expected.scope
       && Number.isSafeInteger(next.plannedCount) && next.plannedCount > 0
-      // 整档预检只提供估算值，后台准备完成后会按实际影像更新计划。
-      && (expected.scope === 'WHOLE_ARCHIVE' || next.plannedCount === expected.plannedCount)
+      // 整档建单可能只返回预估页数，后台准备完成后可按实际影像修正计划。
+      // 选中影像的页数来自固定 ID 集合，必须始终与建单一致。
+      && (expected.scope === 'WHOLE_ARCHIVE' || expected.plannedCount === undefined || next.plannedCount === expected.plannedCount)
       && (next.status === 'PENDING' || next.status === 'PROCESSING' || isTerminal(next.status))
   }
 
@@ -110,6 +111,11 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
   function handleUnavailableDownload(error: unknown) {
     if (dismissDenied(error)) { return true }
     const status = getRequestErrorStatus(error)
+    if (status === 409) {
+      dismiss()
+      ElMessage.warning('导出文件与当前病案无法核对，请核实后重新导出')
+      return true
+    }
     if (status === 410 && job.value) {
       job.value.status = 'EXPIRED'
       ElMessage.warning('导出文件已过期，请重新导出')
@@ -150,7 +156,7 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
           downloading.value = true
           const completedJob = job.value
           try {
-            await downloadExportJobToBrowser(completedJob, () => isCurrent(id, token))
+            await downloadExportJobToBrowser(completedJob, () => isCurrent(id, token), ownsSession.revalidate)
             if (!isCurrent(id, token)) { return }
             ElMessage.success('病案导出文件已生成，已开始下载')
           }
@@ -342,7 +348,7 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
     autoDownloadGeneration = token
     downloading.value = true
     try {
-      const mode = await downloadExportJobWithResume(current, () => isCurrent(current.id, token))
+      const mode = await downloadExportJobWithResume(current, () => isCurrent(current.id, token), ownsSession.revalidate)
       if (!isCurrent(current.id, token)) { return }
       ElMessage.success(mode === 'resumable' ? '导出文件已写入磁盘' : '导出文件已开始下载')
     }

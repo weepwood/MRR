@@ -74,6 +74,44 @@ describe('resumable archive export download', () => {
     expect(api.downloadArchiveExportJob).toHaveBeenCalledExactlyOnceWith(job(bytes).id, 'bytes=0-16777215', { bytes, sha256: undefined })
   })
 
+  it.each(['撤权', '换档'])('下载文件已返回但复核期间%s，不创建浏览器下载', async (change) => {
+    mockBlobDownloadDom()
+    let current = true
+    api.downloadArchiveExportJob.mockResolvedValue(new Blob([new Uint8Array(10)]))
+    const check = vi.fn(async () => {
+      if (change === '撤权') { throw new Error('无权限') }
+      current = false
+    })
+    await expect(downloadExportJobToBrowser(job(), () => current, check)).rejects.toThrow()
+    expect(check).toHaveBeenCalledOnce()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it.each(['撤权', '换档', '正常'])('断点下载写入后、提交前%s，复核失败回滚且不重复下载', async (change) => {
+    mockBlobDownloadDom()
+    const stream = { write: vi.fn(), truncate: vi.fn(), close: vi.fn(), abort: vi.fn() }
+    ;(window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker = vi.fn().mockResolvedValue({
+      getFile: vi.fn().mockResolvedValue(new File([], 'empty.zip')),
+      createWritable: async () => stream,
+    })
+    let current = true
+    api.downloadArchiveExportJob.mockResolvedValue(new Blob([new Uint8Array(10)]))
+    const check = vi.fn(async () => {
+      expect(stream.write).toHaveBeenCalledOnce()
+      expect(stream.close).not.toHaveBeenCalled()
+      if (change === '撤权') { throw new Error('无权限') }
+      if (change === '换档') { current = false }
+    })
+    const task = downloadExportJobWithResume(job(), () => current, check)
+    if (change === '正常') { await expect(task).resolves.toBe('resumable') }
+    else { await expect(task).rejects.toThrow() }
+    expect(check).toHaveBeenCalledOnce()
+    expect(stream.abort).toHaveBeenCalledTimes(change === '正常' ? 0 : 1)
+    expect(stream.close).toHaveBeenCalledTimes(change === '正常' ? 1 : 0)
+    expect(api.downloadArchiveExportJob).toHaveBeenCalledOnce()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
   it('keeps small downloads usable without the file system API', async () => {
     mockBlobDownloadDom()
     api.downloadArchiveExportJob.mockResolvedValue(new Blob([new Uint8Array(10)]))

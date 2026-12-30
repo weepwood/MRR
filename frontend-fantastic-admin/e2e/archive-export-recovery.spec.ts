@@ -33,7 +33,7 @@ async function interceptJobs(page: Page, offline = false) {
       format,
       scope: ids ? 'SELECTED_IMAGES' : 'WHOLE_ARCHIVE',
       status: 'PENDING',
-      plannedCount: ids ? 1 : 7,
+      plannedCount: ids ? 1 : 6,
       processedCount: 0,
       failedCount: 0,
       cancelRequested: false,

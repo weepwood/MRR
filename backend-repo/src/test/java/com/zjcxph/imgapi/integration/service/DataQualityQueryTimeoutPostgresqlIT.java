@@ -240,6 +240,7 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
         String trigger = "synthetic-write-budget";
         var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
         var locked = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
         try {
             var holder = executor.submit(() -> {
                 try (var connection = jdbc.getDataSource().getConnection()) {
@@ -247,7 +248,9 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
                     try (var statement = connection.createStatement()) {
                         statement.execute("LOCK TABLE app.mrr_data_quality_issue IN ACCESS EXCLUSIVE MODE");
                         locked.countDown();
-                        Thread.sleep(3000);
+                        if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                            throw new AssertionError("write must time out while the table is still locked");
+                        }
                     } finally {
                         connection.rollback();
                     }
@@ -255,8 +258,13 @@ class DataQualityQueryTimeoutPostgresqlIT extends PostgresqlIntegrationTestSuppo
                 return null;
             });
             assertThat(locked.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-            assertThatThrownBy(() -> service.runChecks(trigger)).isInstanceOf(IllegalStateException.class)
-                    .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+            try {
+                assertThatThrownBy(() -> service.runChecks(trigger)).isInstanceOf(IllegalStateException.class)
+                        .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+                assertThat(holder.isDone()).isFalse();
+            } finally {
+                release.countDown();
+            }
             holder.get(5, java.util.concurrent.TimeUnit.SECONDS);
             var failed = jdbc.queryForMap("SELECT id,status FROM app.mrr_data_quality_run WHERE triggered_by=? ORDER BY id DESC LIMIT 1", trigger);
             assertThat(failed.get("status")).isEqualTo("FAILED");

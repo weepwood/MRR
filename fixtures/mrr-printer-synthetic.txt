@@ -1,0 +1,4 @@
+MRR FIELD ACCEPTANCE SYNTHETIC PRINT PAGE
+Marker: MRR-STAGE4-20261231-PRINT-001
+This page contains no patient or production data.
+Verify printer routing, page orientation, page count, queue identity, and physical output manually.

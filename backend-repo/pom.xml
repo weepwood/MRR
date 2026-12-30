@@ -19,7 +19,7 @@
 
     <properties>
         <!-- Must match the repository root VERSION file; scripts/release_baseline.py enforces it. -->
-        <revision>1.2.20</revision>
+        <revision>1.2.21</revision>
         <java.version>21</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -254,10 +254,11 @@
                 </resources>
             </build>
         </profile>
-        <!-- CI supplies two independent, disposable PostgreSQL services. -->
+        <!-- CI and the local parallel runner supply independent, disposable PostgreSQL services. -->
         <profile>
             <id>ci-isolated-it</id>
             <properties>
+                <mrr.ci.forks>2</mrr.ci.forks>
                 <!-- JaCoCo sets argLine late unless coverage is disabled. -->
                 <argLine></argLine>
             </properties>
@@ -267,7 +268,9 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
-                            <argLine>@{argLine} -XX:TieredStopAtLevel=1</argLine>
+                            <forkCount>${mrr.ci.forks}</forkCount>
+                            <reuseForks>true</reuseForks>
+                            <runOrder>alphabetical</runOrder>
                         </configuration>
                     </plugin>
                     <plugin>
@@ -275,14 +278,17 @@
                         <artifactId>maven-failsafe-plugin</artifactId>
                         <configuration>
                             <argLine>@{argLine} -XX:TieredStopAtLevel=1</argLine>
-                            <forkCount>2</forkCount>
+                            <forkCount>${mrr.ci.forks}</forkCount>
                             <reuseForks>true</reuseForks>
-                            <runOrder>alphabetical</runOrder>
+                            <!-- Seeded after sorting class names. Start the two longest real waits in separate forks. -->
+                            <runOrder>random</runOrder>
+                            <runOrderRandomSeed>178570</runOrderRandomSeed>
                             <systemPropertyVariables>
+                                <mrr.ci.forks>${mrr.ci.forks}</mrr.ci.forks>
                                 <mrr.ci.port>${mrr.ci.portPrefix}${surefire.forkNumber}</mrr.ci.port>
                             </systemPropertyVariables>
                             <environmentVariables>
-                                <MRR_TEST_POSTGRES_URL>jdbc:postgresql://localhost:${mrr.ci.portPrefix}${surefire.forkNumber}/imgapi</MRR_TEST_POSTGRES_URL>
+                                <MRR_TEST_POSTGRES_URL>jdbc:postgresql://127.0.0.1:${mrr.ci.portPrefix}${surefire.forkNumber}/imgapi</MRR_TEST_POSTGRES_URL>
                             </environmentVariables>
                         </configuration>
                     </plugin>
@@ -374,6 +380,8 @@
                     <skipTests>${skipTests}</skipTests>
                     <excludes>
                         <exclude>**/integration/**</exclude>
+                        <!-- Discover @Nested through its enclosing class only (also with multiple forks). -->
+                        <exclude>**/*$*</exclude>
                     </excludes>
                     <environmentVariables>
                         <JWT_SECRET_KEY>test-jwt-secret-key-for-automated-tests</JWT_SECRET_KEY>
@@ -405,6 +413,10 @@
                         <goals>
                             <goal>prepare-agent</goal>
                         </goals>
+                        <!-- Instrument application bytecode only. Both reports still examine all project classes. -->
+                        <configuration>
+                            <includes><include>com.zjcxph.imgapi.*</include></includes>
+                        </configuration>
                     </execution>
                     <execution>
                         <id>report</id>

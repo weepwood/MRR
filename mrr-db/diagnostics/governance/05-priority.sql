@@ -29,12 +29,19 @@ sources(kind, activity, target, bah, sjh, n, first_id) AS MATERIALIZED (
     ) grouped_scan
 ), resolved AS MATERIALIZED (
     -- Resolve each normalized pair once, never build a second set of ownership rules.
-    SELECT pairs.bah, pairs.sjh, r.archive_id, r.effective_sjh, r.resolution_state, r.rule_version
+    SELECT pairs.bah, pairs.sjh, r.archive_id, r.effective_sjh, r.resolution_state, r.rule_version, r.matches
     FROM (SELECT DISTINCT bah,sjh FROM sources) pairs
-    CROSS JOIN LATERAL app.resolve_archive_identity_v1(pairs.bah,pairs.sjh) r
+    -- A missing and a duplicated resolution can cancel each other in an overall count.
+    LEFT JOIN LATERAL (
+        SELECT x.archive_id,x.effective_sjh,x.resolution_state,x.rule_version,count(*) OVER () AS matches
+        FROM app.resolve_archive_identity_v1(pairs.bah,pairs.sjh) x
+    ) r ON true
 ), observed AS (
     SELECT s.kind, s.activity, s.n, s.first_id, s.target, r.archive_id AS candidate, r.resolution_state AS reason,
-       CASE WHEN r.rule_version IS DISTINCT FROM 1 OR r.resolution_state IS NULL THEN 'STOP'
+       CASE WHEN r.matches IS DISTINCT FROM 1 OR r.rule_version IS DISTINCT FROM 1
+                 OR r.resolution_state IS NULL OR r.resolution_state NOT IN
+                    ('UNIQUE_MATCH','SHELF_ONLY_CANDIDATE','AMBIGUOUS','CODE_CONFLICT',
+                     'NO_MATCH','INVALID_CODE','IDENTITY_INSUFFICIENT') THEN 'STOP'
             WHEN s.kind='主档' THEN
                 CASE WHEN r.archive_id=s.target AND r.resolution_state='UNIQUE_MATCH' THEN 'MASTER_UNIQUE'
                      ELSE 'MASTER_REVIEW' END

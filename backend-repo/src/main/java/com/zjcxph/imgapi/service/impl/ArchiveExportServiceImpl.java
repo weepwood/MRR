@@ -8,6 +8,7 @@ import com.itextpdf.kernel.pdf.PdfDocument;
 import com.itextpdf.kernel.pdf.PdfPage;
 import com.itextpdf.kernel.pdf.PdfWriter;
 import com.itextpdf.kernel.pdf.canvas.PdfCanvas;
+import com.zjcxph.imgapi.entity.ArchiveExportJob;
 import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.dto.resp.ArchiveExportSummary;
 import com.zjcxph.imgapi.config.ArchiveExportProperties;
@@ -69,6 +70,38 @@ public class ArchiveExportServiceImpl implements ArchiveExportService {
     public ArchiveExportServiceImpl(ScanService scanService, ImageStorage imageStorage) {
         this.scanService = scanService;
         this.imageStorage = imageStorage;
+    }
+
+    @Override
+    public void bindSource(ArchiveExportJob job) {
+        if (job.getSourceRevision() != null) throw ArchiveImageReadGuard.staleExport();
+        job.setSourceRevision(currentRevision(job));
+    }
+
+    @Override
+    public void requireCurrentSource(ArchiveExportJob job) {
+        if (job.getSourceRevision() == null || !job.getSourceRevision().equals(currentRevision(job))) {
+            throw ArchiveImageReadGuard.staleExport();
+        }
+    }
+
+    private String currentRevision(ArchiveExportJob job) {
+        List<Integer> ids;
+        if ("SELECTED_IMAGES".equals(job.getScope()) && job.getScanIds() != null) {
+            try {
+                ids = java.util.Arrays.stream(job.getScanIds().split(",", -1)).map(Integer::valueOf).toList();
+            } catch (NumberFormatException invalid) {
+                throw ArchiveImageReadGuard.staleExport();
+            }
+        } else if ("WHOLE_ARCHIVE".equals(job.getScope()) && job.getScanIds() == null) {
+            ids = List.of();
+        } else {
+            throw ArchiveImageReadGuard.staleExport();
+        }
+        if (job.getPlannedCount() == null) throw ArchiveImageReadGuard.staleExport();
+        String revision = scanService.archiveExportRevision(job.getBah(), job.getSjh(), ids, job.getPlannedCount());
+        if (revision == null || revision.isBlank()) throw ArchiveImageReadGuard.staleExport();
+        return revision;
     }
 
     @Override

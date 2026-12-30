@@ -309,3 +309,49 @@ test('历史目录超限保留本次影像，只显示简短提示', async ({ pa
   await expect(page.locator('.patient-card')).toContainText('普外科')
   await expect(page.locator('.preview-image').first()).toBeVisible()
 })
+
+test('换账号后旧住院目录迟到也不能恢复患者、选页、影像和输出入口', async ({ page }) => {
+  const gate = holdRequest()
+  const pending = holdRequest()
+  const delivered = holdRequest()
+  let requests = 0
+  await page.route('**/api/v1/search/archive-history**', async (route) => {
+    if (++requests === 1) { await route.continue(); return }
+    const response = await route.fetch()
+    pending.release()
+    await gate.ready
+    try {
+      await route.fulfill({ response })
+    }
+    finally {
+      delivered.release()
+    }
+  })
+  try {
+    await page.goto('/archive?sjh=88003002')
+    await expect(page.locator('.case-item')).toHaveCount(3)
+    await expect(page.locator('.patient-card')).toContainText('普外科')
+    await expect(page.locator('.preview-image.is-loaded')).toBeVisible()
+    await page.locator('.thumb-check').first().click()
+    await expect(page.locator('.archive-selection-count')).toContainText('已选 1 张')
+    await page.locator('.case-item').filter({ hasText: '88003003' }).click()
+    await pending.ready
+    await expect(page.locator('.preview-image, .thumb-item')).toHaveCount(0)
+    await page.evaluate(async () => {
+      const path = '/src/store/modules/user.ts'
+      const { useUserStore } = await import(path)
+      useUserStore().setSession({
+        token: 'synthetic-reader-replacement',
+        user: { id: 91002, username: 'synthetic-reader', permissions: ['search:read', 'record:read', 'record:download'] },
+      })
+    })
+    await expect(page.locator('.preview-image, .thumb-item, .patient-card')).toHaveCount(0)
+  }
+  finally {
+    gate.release()
+  }
+  await delivered.ready
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect(page.locator('.case-item, .preview-image, .thumb-item, .patient-card, .archive-download-all, .archive-selection-count')).toHaveCount(0)
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('MRR-ADMIN:archive-selection:')))).toEqual([])
+})

@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.controller;
 
 import com.zjcxph.imgapi.annotation.RequirePermissions;
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.dto.req.BatchDownloadRequest;
 import com.zjcxph.imgapi.dto.resp.ArchiveExportPlanResponse;
@@ -144,8 +145,9 @@ public class ArchiveExportController {
             @RequestParam(required = false) String bah,
             @RequestParam(required = false) String sjh) {
         PreparedArchive prepared = prepareArchive(bah, sjh);
+        Runnable recheck = ArchiveDelivery.capture("record:download");
         StreamingResponseBody body = outputStream ->
-                archiveExportService.writeBatchZip(prepared.export(), outputStream);
+                archiveExportService.writeBatchZip(prepared.export(), ArchiveDelivery.checked(outputStream, recheck));
         return attachment(body, prepared.fileStem() + ".zip", MediaType.APPLICATION_OCTET_STREAM);
     }
 
@@ -156,8 +158,9 @@ public class ArchiveExportController {
             @RequestParam(required = false) String bah,
             @RequestParam(required = false) String sjh) {
         PreparedArchive prepared = prepareArchive(bah, sjh);
+        Runnable recheck = ArchiveDelivery.capture("record:pdf:export");
         StreamingResponseBody body = outputStream ->
-                archiveExportService.writeBatchPdf(prepared.export(), outputStream);
+                archiveExportService.writeBatchPdf(prepared.export(), ArchiveDelivery.checked(outputStream, recheck));
         return attachment(body, prepared.fileStem() + ".pdf", MediaType.APPLICATION_PDF);
     }
 
@@ -172,8 +175,9 @@ public class ArchiveExportController {
             throw new BusinessException(404, "未找到可导出的影像");
         }
 
+        Runnable recheck = ArchiveDelivery.capture("record:pdf:export");
         StreamingResponseBody body = outputStream ->
-                archiveExportService.writeBatchPdf(export, outputStream);
+                archiveExportService.writeBatchPdf(export, ArchiveDelivery.checked(outputStream, recheck));
         return attachment(
                 body,
                 "archive-selected-" + System.currentTimeMillis() + ".pdf",

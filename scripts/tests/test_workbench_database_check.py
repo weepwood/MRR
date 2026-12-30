@@ -20,3 +20,15 @@ class WorkbenchDatabaseCheckTest(unittest.TestCase):
                            ("SELECT 'fk.'", "ORDER BY 2 DESC,1")):
             self.assertEqual(single[single.index(begin):single.index(end)],
                              runtime[runtime.index(begin):runtime.index(end)])
+
+    def test_same_resolution_and_priority_rules_on_the_bounded_page_and_queue(self):
+        kit = Path(__file__).resolve().parents[2] / "mrr-db/diagnostics/governance"
+        summary = (kit / "02-summary.sql").read_text(encoding="utf-8")
+        # Each file runs standalone in a read-only query window. Keep the summary rule identical.
+        for name in ("03-review-page.sql", "05-priority.sql"):
+            page = (kit / name).read_text(encoding="utf-8")
+            for start, end in (("), resolved AS MATERIALIZED", "), observed AS ("),
+                               ("CASE WHEN r.matches", "app.archive_identity_key_v1(a.bah,a.sjh) k")):
+                with self.subTest(script=name, fragment=start):
+                    self.assertEqual(summary[summary.index(start):summary.index(end)],
+                                     page[page.index(start):page.index(end)])

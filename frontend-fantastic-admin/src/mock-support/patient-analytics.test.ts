@@ -40,6 +40,22 @@ describe('演示患者数据质量', () => {
     expect(all.list.every(group => group.archiveCount === group.archiveNumbers.length)).toBe(true)
   })
 
+  it('仅在没有登记日期时取时间中的完整日期段，拒绝非法日期', () => {
+    const { patients } = createDemoRecords(clock)
+    const source = [
+      { ...patients[0]!, ruyuan: '2023-12-31', admissiontime: '2024-1-1 00:01' },
+      { ...patients[1]!, admissiontime: '2024-2-9 09:08' },
+      { ...patients[2]!, admissiontime: '2024/2/29T12:01' },
+      { ...patients[3]!, admissiontime: '2024-02-291' },
+      { ...patients[4]!, admissiontime: '2024-2-30' },
+    ]
+    const analytics = createDemoPatientAnalytics(source, clock)
+    expect(analytics.summary(2023).data!.yearArchives).toBe(1)
+    const summary = analytics.summary(2024).data!
+    expect(summary.yearArchives).toBe(2)
+    expect(summary.dateCounts.filter(d => d.count > 0).map(d => d.date)).toEqual(['2024-02-09', '2024-02-29'])
+  })
+
   it('数据变化立即反映到统计，不维护第二套计数', () => {
     const { patients } = createDemoRecords(clock)
     const analytics = createDemoPatientAnalytics(patients, clock)

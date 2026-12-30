@@ -261,7 +261,7 @@ class ArchiveMasterLifecycleExperiment extends ArchiveRelationLifecycleExperimen
         for(Family f:Family.values())link(f,b);
         assertThat(db.queryForObject("SELECT count(*) FROM "+H+" WHERE operation=?",Long.class,p.id)).isEqualTo(2L);
     }
-    @Test void ld01And02LegacyCredentialGapIsObservableWithRealLocalBytes(
+    @Test void ld01And02StaleScopesAreRejectedWithRealLocalBytes(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path root)throws Exception{
         initialize();int moved=Math.toIntExact(ids.get(Family.SCAN));
         int existing=Math.toIntExact(source(Family.SCAN,B,b));
@@ -272,11 +272,18 @@ class ArchiveMasterLifecycleExperiment extends ArchiveRelationLifecycleExperimen
         var properties=new com.zjcxph.imgapi.config.ImageProperties();properties.setBasePath(root.toString());
         var images=new com.zjcxph.imgapi.service.impl.ImageContentServiceImpl(contentMapper,new com.zjcxph.imgapi.storage.LocalImageStorage(properties));
         var json=new com.fasterxml.jackson.databind.ObjectMapper();
-        var ext=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(new com.zjcxph.imgapi.config.IntegrationProperties(),
-            org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ScanService.class),externalMapper,json,
-                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
         String client="synthetic-master-ld-"+UUID.randomUUID(),session=UUID.randomUUID().toString(),ticket=UUID.randomUUID().toString();
-        var cases=json.writeValueAsString(Map.of("version",2,"cases",List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO(BAH,B,null,null,null))));
+        var scans=new com.zjcxph.imgapi.service.impl.ScanServiceImpl(scanMapper,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ImageTypeService.class),access,
+                org.mockito.Mockito.mock(org.springframework.cache.CacheManager.class));
+        var ext=new com.zjcxph.imgapi.service.ExternalArchiveAccessService(
+                com.zjcxph.imgapi.integration.ExternalScopeFixture.enabled(client),scans,externalMapper,json,
+                org.mockito.Mockito.mock(com.zjcxph.imgapi.service.ArchiveHistoryService.class));
+        var revision=scans.archiveExportRevision(BAH,B,List.of(),1);
+        assertThat(revision).matches("[0-9a-f]{64}");
+        var cases=json.writeValueAsString(Map.of("version",4,
+                "cases",List.of(new com.zjcxph.imgapi.dto.resp.ExternalArchiveCaseDTO(BAH,B,null,null,null)),
+                "sources",List.of(Map.of("key",BAH+":"+B,"count",1,"revision",revision))));
         var request=new org.springframework.mock.web.MockHttpServletRequest();
         request.setAttribute("requestId","synthetic-master-ld-"+UUID.randomUUID());
         org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(new org.springframework.web.context.request.ServletRequestAttributes(request));
@@ -290,16 +297,15 @@ class ArchiveMasterLifecycleExperiment extends ArchiveRelationLifecycleExperimen
                 runMaster(merge());
                 assertThat(opened.inputStream().readAllBytes()).containsExactly((byte)8,(byte)9);
             }
-            var reused=ext.requireSession(session);
-            try(var opened=images.openExternal(moved,reused).content()){
-                assertThat(opened.inputStream().readAllBytes()).containsExactly((byte)1,(byte)2,(byte)3);
-            }
-            var exchanged=tx.execute(t->ext.consumeTicket(ticket,"127.0.0.1"));
-            assertThat(exchanged).isNotNull();
-            try(var opened=images.openExternal(moved,exchanged.grant()).content()){
-                assertThat(opened.inputStream().readAllBytes()).containsExactly((byte)1,(byte)2,(byte)3);
-            }
-            System.out.println("LD01_LD02 LEGACY_GAP old_session_new_member=1 old_ticket_exchange=1 open_stream_not_drained=1; NOT_GATE_PASS");
+            assertThatThrownBy(()->ext.requireSession(session))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+            assertThatThrownBy(()->ext.requireDelivery(ext.deliveryReference(session),old))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+            assertThatThrownBy(()->tx.execute(t->ext.consumeTicket(ticket,"127.0.0.1")))
+                .isInstanceOfSatisfying(com.zjcxph.imgapi.exception.BusinessException.class,e->assertThat(e.getCode()).isEqualTo(401));
+            assertThat(db.queryForObject("SELECT count(*) FROM app.mr_external_archive_session WHERE client_id=?",Long.class,client)).isOne();
+            assertThat(db.queryForObject("SELECT used_at IS NULL FROM app.mr_external_archive_ticket WHERE ticket_hash=?",Boolean.class,hash(ticket))).isTrue();
+            System.out.println("LD01_LD02 DENIED old_session_new_member=0 old_ticket_exchange=0 old_delivery=0 raw_handle_not_drained=1");
         }finally{
             org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
             db.update("DELETE FROM app.mr_external_archive_access_log WHERE client_id=?",client);

@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.controller;
 
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.audit.ExportTransferAudit;
 import com.zjcxph.imgapi.annotation.AuthenticatedOnly;
 import com.zjcxph.imgapi.annotation.RequirePermissions;
@@ -142,7 +143,13 @@ public class ArchiveExportJobController {
                     : jobService.recordDownloadAttempt(id) ? ExportTransferAudit.Count.RECORDED
                     : ExportTransferAudit.Count.UNCONFIRMED;
             var transfer = new ExportTransferAudit(request, job.getId(), offset, length, count);
-            StreamingResponseBody body = output -> {
+            Runnable check = ArchiveDelivery.capture(request,
+                    "PDF".equals(job.getFormat()) ? "record:pdf:export" : "record:download");
+            StreamingResponseBody body = target -> {
+                var output = ArchiveDelivery.checked(target, () -> {
+                    check.run();
+                    jobService.recheckDownload(session, job);
+                });
                 transfer.start();
                 long started = System.nanoTime();
                 try (lease) {

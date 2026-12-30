@@ -100,7 +100,8 @@ async function execute(){
    <div class="row">
     <span :class="['signal',color(taskState)]"><ListChecks/></span>
     <div><h2>{{titles[taskState]}}</h2>
-     <p>{{sample?.reason||({busy:'请等待任务结束，暂停的 OCR 也需处理。不要强制停止服务。',clear:'停机前会再次查询。仍需确认外部写入和计划任务已结束。',stale:'下方为历史结果，请重新核对后再判断。',none:'查询后台任务和迁移执行锁，结果在 30 秒内有效。'})[taskState]}}</p>
+     <p v-if="sample && !stale">一键检查 · {{({IDLE:'本次采样空闲',PREFLIGHT:'预检中',RUNNING:'运行中',CANCELLING:'取消中，等待查询退出'})[sample.databaseCheck]||'状态未知，需独立核实'}}</p>
+     <p>{{(!stale && sample?.reason)||({busy:'请等待任务结束，暂停的 OCR 也需处理。不要强制停止服务。',clear:'停机前会再次查询。仍需确认外部写入和计划任务已结束。',stale:'下方为历史结果，请重新核对后再判断。',none:'查询后台任务、一键检查和执行锁，结果在 30 秒内有效。'})[taskState]}}</p>
     </div><span class="spacer"/><button class="btn primary probe" :disabled="local" @click="reload(true)"><RefreshCw/>检查任务</button>
    </div>
   </article>

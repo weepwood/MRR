@@ -65,6 +65,21 @@ public class ScanServiceImpl implements ScanService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public String archiveExportRevision(String bah, String sjh, List<Integer> selected, int expectedCount) {
+        if (expectedCount <= 0 || (!selected.isEmpty() && selected.size() != expectedCount)) return null;
+        String bahKey = MedicalRecordCodeUtils.toSearchTerm(bah);
+        String shelfKey = MedicalRecordCodeUtils.toSearchTerm(sjh);
+        Long master = null;
+        if (selected.isEmpty()) {
+            ArchiveImageReadGuard.requireValidSelector(bah, sjh);
+            master = resolveArchiveId(bah, bahKey, sjh, shelfKey).archiveId();
+            if (master != null) requireCompleteLinks(master, bah, sjh);
+        }
+        return scanMapper.archiveExportRevision(master, bah, bahKey, sjh, shelfKey, selected, expectedCount);
+    }
+
+    @Override
     @Cacheable(
             value = "scanLookupByBah", cacheResolver = "scanQueryCacheResolver",
             key = "#normalizedCode + ':' + #searchCode",

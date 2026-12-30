@@ -112,7 +112,7 @@ func TestPortGuardRails(t *testing.T) {
 	attempt()
 	pc.occupied = false
 	l.job.workload = func(task) TaskCheck {
-		return TaskCheck{State: "busy", Items: make([]WorkItem, len(workSources)), sampled: time.Now()}
+		return TaskCheck{State: "busy", DatabaseCheck: "IDLE", Items: make([]WorkItem, workCount), sampled: time.Now()}
 	}
 	attempt()
 	l.job.workload = q.workload

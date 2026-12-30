@@ -73,16 +73,35 @@ export function localMean(gray: Uint8Array, width: number, height: number, radiu
       if (x + radius + 1 < width) { sum += sample(y * width + x + radius + 1) }
     }
   }
-  const column = new Float32Array(height)
-  for (let x = 0; x < width; x++) {
-    let sum = 0
-    for (let y = 0; y <= Math.min(radius, height - 1); y++) { sum += out[y * width + x] }
-    for (let y = 0; y < height; y++) {
-      column[y] = sum / (Math.min(height - 1, y + radius) - Math.max(0, y - radius) + 1)
-      if (y - radius >= 0) { sum -= out[(y - radius) * width + x] }
-      if (y + radius + 1 < height) { sum += out[(y + radius + 1) * width + x] }
+  // Walk adjacent columns together. Keep the horizontal means until they leave
+  // the window, preserving the original Float32 rounding and accumulation order.
+  const strip = Math.min(width, 1024)
+  const rows = Math.min(height, radius + 1)
+  const history = new Float32Array(rows * strip)
+  const sums = new Float64Array(strip)
+  for (let left = 0; left < width; left += strip) {
+    const length = Math.min(strip, width - left)
+    sums.fill(0)
+    for (let y = 0; y < rows; y++) {
+      const src = y * width + left
+      for (let x = 0; x < length; x++) { sums[x] += out[src + x] }
     }
-    for (let y = 0; y < height; y++) { out[y * width + x] = column[y] }
+    for (let y = 0; y < height; y++) {
+      const slot = (y % rows) * strip
+      const incoming = (y + radius) * width + left
+      const current = y * width + left
+      const n = Math.min(height - 1, y + radius) - Math.max(0, y - radius) + 1
+      if (y > radius) {
+        for (let x = 0; x < length; x++) { sums[x] -= history[slot + x] }
+      }
+      if (y > 0 && y + radius < height) {
+        for (let x = 0; x < length; x++) { sums[x] += out[incoming + x] }
+      }
+      for (let x = 0; x < length; x++) {
+        history[slot + x] = out[current + x]
+        out[current + x] = sums[x] / n
+      }
+    }
   }
   return out
 }
@@ -170,6 +189,27 @@ function normalizeBackground(data: Uint8ClampedArray, gray: Uint8Array, width: n
   }
 }
 
+/** Point operations need neither a full gray plane nor a color-protection mask. */
+function applyGlobalTone(data: Uint8ClampedArray, tone: Uint8ClampedArray, { mode, preserveColor, threshold }: PrintEnhancement) {
+  const output = mode === 'binary' ? Uint8Array.from({ length: 256 }, (_, i) => i < threshold ? 0 : 255) : null
+  for (let p = 0; p < data.length; p += 4) {
+    const r = data[p]
+    const g = data[p + 1]
+    const b = data[p + 2]
+    if (mode === 'color') {
+      if (preserveColor && Math.max(r, g, b) - Math.min(r, g, b) >= 30) { continue }
+      data[p] = tone[r]
+      data[p + 1] = tone[g]
+      data[p + 2] = tone[b]
+    }
+    else {
+      // Match truncation in the Uint8Array gray plane, including threshold ties.
+      const gray = Math.trunc(luminance(tone[r], tone[g], tone[b]))
+      data[p] = data[p + 1] = data[p + 2] = output ? output[gray] : gray
+    }
+  }
+}
+
 /** Non-destructive output only. Operates on one bounded image, never on source bytes. */
 export function enhancePixels(data: Uint8ClampedArray, width: number, height: number, s: PrintEnhancement) {
   validateEnhancement(s)
@@ -177,6 +217,11 @@ export function enhancePixels(data: Uint8ClampedArray, width: number, height: nu
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || !Number.isSafeInteger(count) || count > MAX_ENHANCE_PIXELS || data.length !== count * 4) { throw new Error('影像尺寸超出增强预算') }
   if (!enhancementActive(s)) { return }
   const tone = Uint8ClampedArray.from({ length: 256 }, (_, value) => toneMapping(value, s))
+  if ((s.mode === 'gray' || s.mode === 'binary' || s.mode === 'color')
+    && !(s.textDarken || s.cleanBackground || s.sharpness || s.illumination || s.denoise || s.backgroundNormalize || s.localContrast)) {
+    applyGlobalTone(data, tone, s)
+    return
+  }
   const gray = new Uint8Array(count)
   const protectedPixels = s.mode === 'color' && s.preserveColor ? new Uint8Array(count) : null
   for (let i = 0; i < count; i++) {

@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.mapper;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.dto.req.ScanRequest;
 import com.zjcxph.imgapi.entity.MigrationJob;
 import com.zjcxph.imgapi.entity.Scan;
@@ -189,7 +190,7 @@ class ScanMapperPostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Test
     @DisplayName("同一精确编号的游标与 OFFSET 页一致，兼容包含查询仍保留原语义")
     void comparesEquivalentCursorAndOffsetWithoutConflatingLegacyContainsSearch() {
-        jdbcTemplate.update("""
+        LegacyArchiveRows.update(jdbcTemplate, """
                 INSERT INTO app.mr_scan(bah,sjh,filename,folder,uploadflag,pages)
                 VALUES ('000654321','00043210','plan-a.jpg','synthetic',1,1),
                        ('654321','43210','plan-b.jpg','synthetic',1,2),
@@ -222,7 +223,7 @@ class ScanMapperPostgresqlIT extends PostgresqlIntegrationTestSupport {
 
     @Test
     void actualPlanScriptVerifiesEquivalentNonemptyPagesForBothIdentifierKinds() throws Exception {
-        jdbcTemplate.update("""
+        LegacyArchiveRows.update(jdbcTemplate, """
                 INSERT INTO app.mr_scan(bah,sjh,filename,folder,uploadflag,pages)
                 VALUES ('000765432','00054321','plan-proof-a.jpg','synthetic',1,1),
                        ('7654329','543219','plan-proof-unrelated.jpg','synthetic',1,2),

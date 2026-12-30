@@ -100,6 +100,7 @@ describe('患者统计请求归属', () => {
     expect(cards).toHaveLength(4)
     expect(cards[1]!.attributes('label')).toContain('不同病案号')
     expect(cards[1]!.attributes('note')).toContain('非住院份数')
+    expect(cards[1]!.attributes('note')).toContain('优先入院日期')
     expect(cards[3]!.attributes('label')).toBe('同证件多病案号组')
     expect(cards[3]!.attributes('note')).toContain('同一身份证号对应多个病案号。另有仅姓名相同的疑似分组 0 组。')
   })

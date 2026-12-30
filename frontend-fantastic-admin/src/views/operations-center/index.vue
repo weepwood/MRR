@@ -37,6 +37,7 @@ import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
 import { actionDialog } from '@/ui/components/ActionDialog'
+import { databaseCheckDrainMessage } from '@/utils/database-check-drain'
 import { formatDurationSeconds, formatFileSize, formatDateTime as formatTime } from '@/utils/display-format'
 import { hasAnyPermission, hasPermission } from '@/utils/session'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
@@ -1266,6 +1267,7 @@ onMounted(() => loadTab(activeTab.value))
           show-icon
         >
           <template #default>
+            <p>{{ loading.maintenance || operationPending ? '正在核对一键检查状态，请勿停机。' : databaseCheckDrainMessage(maintenance.databaseCheck) }}</p>
             <p v-if="maintenance?.enabled">
               原因：{{ maintenance.reason || '计划维护' }}；操作人：{{ maintenance.updatedBy || '-' }}；时间：{{ formatTime(maintenance.updatedAt) }}
             </p>

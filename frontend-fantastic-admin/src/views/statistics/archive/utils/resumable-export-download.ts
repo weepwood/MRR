@@ -95,7 +95,7 @@ async function hasMatchingPrefix(job: ArchiveExportJob, existingFile: File, isCu
   return true
 }
 
-async function downloadAsBlob(job: ArchiveExportJob, fileName: string, isCurrent: () => boolean): Promise<'blob'> {
+async function downloadAsBlob(job: ArchiveExportJob, fileName: string, isCurrent: () => boolean, revalidate?: () => Promise<void>): Promise<'blob'> {
   assertCurrent(isCurrent)
   const expectedBytes = requireArchiveExportSize(job.outputBytes)
   const blob = await downloadArchiveExportJob(job.id, undefined, representation(job))
@@ -106,24 +106,28 @@ async function downloadAsBlob(job: ArchiveExportJob, fileName: string, isCurrent
   if (blob.size !== expectedBytes) {
     throw new Error(`导出文件长度不一致：期望 ${expectedBytes}，实际 ${blob.size}`)
   }
+  if (revalidate) {
+    await revalidate()
+    assertCurrent(isCurrent)
+  }
   downloadBlob(blob, fileName, 1000)
   return 'blob'
 }
 
 /** 后台任务完成后直接交给浏览器下载，避免额外弹出文件保存对话框。 */
-export function downloadExportJobToBrowser(job: ArchiveExportJob, isCurrent: () => boolean = () => true): Promise<'blob'> {
+export function downloadExportJobToBrowser(job: ArchiveExportJob, isCurrent: () => boolean = () => true, revalidate?: () => Promise<void>): Promise<'blob'> {
   const snapshot = { ...job }
-  return downloadAsBlob(snapshot, uniqueFileName(snapshot), isCurrent)
+  return downloadAsBlob(snapshot, uniqueFileName(snapshot), isCurrent, revalidate)
 }
 
-export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurrent: () => boolean = () => true): Promise<'resumable' | 'blob'> {
+export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurrent: () => boolean = () => true, revalidate?: () => Promise<void>): Promise<'resumable' | 'blob'> {
   assertCurrent(isCurrent)
   job = { ...job }
   const fileName = uniqueFileName(job)
   const totalBytes = requireArchiveExportSize(job.outputBytes)
   const picker = (window as FilePickerWindow).showSaveFilePicker
   if (!picker) {
-    return downloadAsBlob(job, fileName, isCurrent)
+    return downloadAsBlob(job, fileName, isCurrent, revalidate)
   }
 
   let writable: FileSystemWritableFileStreamLike | undefined
@@ -185,7 +189,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     // 文件不是当前任务的有效前缀时，不修改用户选择的原文件，直接走普通下载。
     rangeRequested = originalSize > 0 && originalSize <= totalBytes
     if (originalSize > totalBytes || !(await hasMatchingPrefix(job, existingFile, isCurrent))) {
-      return downloadAsBlob(job, fileName, isCurrent)
+      return downloadAsBlob(job, fileName, isCurrent, revalidate)
     }
 
     assertCurrent(isCurrent)
@@ -217,6 +221,11 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
     }
     await writable.truncate(totalBytes)
     assertCurrent(isCurrent)
+    // 文件先暂存。等待权限复核期间仍可能撤权、切换病案或任务。
+    if (revalidate) {
+      await revalidate()
+      assertCurrent(isCurrent)
+    }
     closeStarted = true
     await writable.close()
     writable = undefined
@@ -236,7 +245,7 @@ export async function downloadExportJobWithResume(job: ArchiveExportJob, isCurre
       || (error as { response?: { status?: number } })?.response?.status !== undefined) {
       throw error
     }
-    return downloadAsBlob(job, fileName, isCurrent)
+    return downloadAsBlob(job, fileName, isCurrent, revalidate)
   }
   finally {
     await restoreWritable()

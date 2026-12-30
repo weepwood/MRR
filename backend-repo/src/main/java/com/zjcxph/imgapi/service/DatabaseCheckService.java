@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.service;
 
 import com.zjcxph.imgapi.exception.BusinessException;
+import com.zjcxph.imgapi.security.BackendRestartGate;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,23 +29,26 @@ public class DatabaseCheckService {
     private final MaintenanceModeService maintenance;
     private final int seconds;
     private final boolean enabled;
+    private final BackendRestartGate restartGate;
+    private volatile boolean closing;
     // One transient, aggregate-only report for the current application instance. No patient rows or job table.
     private Run current;
 
     public DatabaseCheckService(DatabaseCheckQuery query, @Qualifier("databaseCheckExecutor") Executor executor,
-                                DeploymentReadinessService readiness, MaintenanceModeService maintenance,
+                                DeploymentReadinessService readiness, MaintenanceModeService maintenance, BackendRestartGate restartGate,
                                 @Value("${app.data-quality.run-budget-seconds:180}") int seconds,
                                 @Value("${app.data-quality.async-enabled:true}") boolean enabled) {
         this.query = query;
         this.executor = executor;
         this.readiness = readiness;
         this.maintenance = maintenance;
+        this.restartGate = restartGate;
         this.seconds = Math.clamp(seconds, 1, 600);
         this.enabled = enabled;
     }
 
     private boolean available() {
-        return enabled && !readiness.isReadOnly() && !maintenance.isEnabled();
+        return enabled && !closing && !readiness.isReadOnly() && !maintenance.isEnabled();
     }
 
     public synchronized Snapshot latest() {
@@ -52,8 +56,14 @@ public class DatabaseCheckService {
         return current == null ? EMPTY : current.snapshot();
     }
 
+    /** A cancellation request is not a completed transaction. Only the worker can finish a run. */
+    public synchronized String drainState() {
+        if (closing) return "UNKNOWN";
+        return current == null ? "IDLE" : current.drainState();
+    }
+
     public synchronized Snapshot start() {
-        if (!available()) throw new BusinessException(503,"数据检查已暂停");
+        if (!available() || restartGate.isRestarting()) throw new BusinessException(503,"数据检查已暂停");
         if (current != null && current.active()) return current.snapshot();
         Run task = new Run();
         try {
@@ -70,7 +80,10 @@ public class DatabaseCheckService {
             if (!available()) throw new BusinessException(503,"检查暂停");
             run.ensureActive();
             var findings = query.execute(run, seconds);
+            if (findings == null || findings.isEmpty()) throw new DatabaseCheckReport.Incomplete();
             run.finish("SUCCESS", "", findings);
+        } catch (DatabaseCheckReport.Incomplete ex) {
+            run.finish("FAILED","汇总核对失败，请核查来源计数、编号解析和结果完整性",List.of());
         } catch (CancellationException ex) {
             run.finish("CANCELLED","检查已取消",List.of());
         } catch (QueryTimeoutException | TransactionTimedOutException ex) {
@@ -102,7 +115,8 @@ public class DatabaseCheckService {
 
     @PreDestroy
     synchronized void shutdown() {
-        if (current != null && current.active()) current.cancel();
+        closing = true;
+        if (current != null) current.cancelIfActive();
     }
 
     static final class Run {
@@ -117,6 +131,16 @@ public class DatabaseCheckService {
         private boolean cancelled;
 
         synchronized boolean active() { return completed == null; }
+        synchronized String drainState() {
+            if (!active()) return "IDLE";
+            return switch (status) {
+                case "PREFLIGHT", "RUNNING", "CANCELLING" -> status;
+                default -> "UNKNOWN";
+            };
+        }
+        synchronized void cancelIfActive() {
+            if (active()) cancel();
+        }
         synchronized boolean expired() { return completed != null && completed.isBefore(Instant.now().minusSeconds(86400)); }
         synchronized Snapshot snapshot() { return new Snapshot(id,status,started,completed,message,guards,findings); }
         synchronized void ensureActive() {

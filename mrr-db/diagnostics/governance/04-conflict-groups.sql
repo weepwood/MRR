@@ -16,7 +16,7 @@ WITH params AS (
     FROM app.mr_patient p WHERE app.numeric_code_key(p.bah) ~ '^[1-9][0-9]{0,6}$'
       AND app.numeric_code_key(p.bah) IS DISTINCT FROM app.numeric_code_key(p.sjh)
 ), conflicts AS (
-    SELECT row_number() OVER (ORDER BY shelf_key COLLATE "C") AS group_no, shelf_key
+    SELECT row_number() OVER (ORDER BY shelf_key COLLATE "C") AS group_no, count(*) OVER () AS total_groups, shelf_key
     FROM claims WHERE nullif(btrim(document),'') IS NOT NULL
     GROUP BY shelf_key HAVING min(document)<>max(document)
 ), selected AS (
@@ -24,7 +24,8 @@ WITH params AS (
     ORDER BY group_no LIMIT (SELECT page_size FROM params)
 )
 SELECT s.group_no,c.id::text AS patient_source_id,c.archive_id::text AS current_archive_id,
-       CASE WHEN nullif(btrim(c.document),'') IS NULL THEN 'MISSING' ELSE 'PRESENT' END AS document_state
+       CASE WHEN nullif(btrim(c.document),'') IS NULL THEN 'MISSING' ELSE 'PRESENT' END AS document_state,
+       s.total_groups, count(*) OVER (PARTITION BY s.group_no) AS group_rows
 FROM selected s JOIN claims c USING(shelf_key)
 ORDER BY s.group_no,c.id;
 COMMIT;

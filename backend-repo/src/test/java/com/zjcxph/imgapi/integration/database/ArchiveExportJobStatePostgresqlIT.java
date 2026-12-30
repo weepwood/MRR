@@ -134,6 +134,10 @@ class ArchiveExportJobStatePostgresqlIT extends PostgresqlIntegrationTestSupport
         scan.setFileSize(image.size() + 1L);
         var scans = mock(com.zjcxph.imgapi.service.ScanService.class);
         when(scans.findActiveByIds(List.of(1))).thenReturn(List.of(scan));
+        String revision = "a".repeat(64);
+        jdbc.update("UPDATE app.archive_export_job SET source_revision=? WHERE id=CAST(? AS UUID)", revision, id);
+        when(scans.archiveExportRevision(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(List.of(1)), org.mockito.ArgumentMatchers.eq(1))).thenReturn(revision);
         var storage = mock(com.zjcxph.imgapi.storage.ImageStorage.class);
         when(storage.open(any(PathDO.class))).thenReturn(new java.io.ByteArrayInputStream(image.toByteArray()));
         var exporter = new com.zjcxph.imgapi.service.impl.ArchiveExportServiceImpl(scans, storage);

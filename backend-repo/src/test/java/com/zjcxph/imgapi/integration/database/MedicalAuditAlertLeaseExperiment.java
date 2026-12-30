@@ -38,7 +38,7 @@ class MedicalAuditAlertLeaseExperiment extends PostgresqlIntegrationTestSupport 
     @BeforeEach void setup(){
         assertThat(Boolean.getBoolean("mrr.test.g04.lease.synthetic")).isTrue();
         String directory=db.queryForObject("SHOW data_directory",String.class);
-        assertThat(directory).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(directory).matches(SyntheticPostgresLab::matches, "isolated runner data directory");
         assertThat(db.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
         assertThat(n("SELECT count(*) FROM app.medical_audit_gap")).isZero();
         assertThat(n("SELECT count(*) FROM app.medical_audit_event")).isZero();

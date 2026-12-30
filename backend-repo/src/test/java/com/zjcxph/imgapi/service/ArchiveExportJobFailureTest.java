@@ -42,6 +42,7 @@ class ArchiveExportJobFailureTest {
         job.setFormat(format);
         job.setScope("WHOLE_ARCHIVE"); job.setBah("123"); job.setSjh("");
         var image = new PathDO("synthetic", "page.jpg", "1", "123");
+        job.setPlannedCount(1);
         image.setFileSize(1L);
         when(exporter.prepareArchive("123", "")).thenReturn(new ArchiveExportService.BatchZipExport(List.of(image)));
         when(repository.findById(job.getId())).thenReturn(Optional.of(job));
@@ -94,6 +95,7 @@ class ArchiveExportJobFailureTest {
         var job = cancellableJob("PENDING");
         job.setScope("WHOLE_ARCHIVE"); job.setBah("123"); job.setSjh("");
         var image = new PathDO("synthetic", "page.jpg", "1", "123");
+        job.setPlannedCount(1);
         image.setFileSize(11L);
         when(exporter.prepareArchive("123", "")).thenReturn(new ArchiveExportService.BatchZipExport(List.of(image)));
         when(repository.findById(job.getId())).thenReturn(Optional.of(job));

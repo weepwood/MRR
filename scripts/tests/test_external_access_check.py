@@ -21,6 +21,22 @@ def event(uri, status=200, method='GET'):
 
 @unittest.skipUnless(JAVA, 'JDK required')
 class ExternalCheckTest(unittest.TestCase):
+    source_launcher = [JAVA, '--source', '21', str(SOURCE)]
+
+    @classmethod
+    def setUpClass(cls):
+        # Compile once per suite, still launch a new JVM for every invocation.
+        # Exercise the shipping source launcher separately for path and template resolution.
+        cls.launcher = cls.source_launcher
+        javac = Path(JAVA).with_name('javac.exe' if os.name == 'nt' else 'javac')
+        if not javac.is_file():
+            return
+        classes = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(classes.cleanup)
+        subprocess.run([javac, '--release', '21', '-proc:none', '-encoding', 'UTF-8',
+                        '-d', classes.name, str(SOURCE)], timeout=25, check=True)
+        cls.launcher = [JAVA, f'-Djdk.launcher.sourcefile={SOURCE}', '-cp', classes.name, SOURCE.stem]
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -43,9 +59,10 @@ class ExternalCheckTest(unittest.TestCase):
         (self.logs / 'access.log').write_text('192.0.2.4 "GET /api/v1/search/getBAHByEncryptIDLegacy HTTP/1.1" 410\n')
         (self.logs / 'error.log').touch()
 
-    def check_report(self, *extra):
+    def check_report(self, *extra, source_launch=False):
         before = {f: (f.stat().st_size, f.stat().st_mtime_ns) for f in self.root.rglob('*') if f.is_file()}
-        run = subprocess.run([JAVA, '--source', '21', str(SOURCE), str(self.root), *extra],
+        launcher = self.source_launcher if source_launch else self.launcher
+        run = subprocess.run([*launcher, str(self.root), *extra],
                              capture_output=True, text=True, timeout=25)
         self.assertEqual(run.returncode, 0, run.stderr[:300])
         for secret in (MARKER, '192.0.2.4', str(self.root)):
@@ -55,7 +72,10 @@ class ExternalCheckTest(unittest.TestCase):
         return json.loads(run.stdout)
 
     def test_disk_is_not_runtime_and_access_does_not_double_count(self):
-        data = self.check_report()
+        data = self.check_report(source_launch=True)
+        compiled = self.check_report()
+        for field in ('nginxTemplate', 'gatewayArguments', 'startupAllowed', 'auditRows', 'legacyEncrypted_4xx'):
+            self.assertEqual(compiled[field], data[field], field)
         self.assertEqual(data['nginxTemplate'], 'MATCH')
         self.assertEqual(data['gatewayArguments'], 'MATCH')
         self.assertEqual(data['liveProcess'], 'UNKNOWN')
@@ -138,8 +158,12 @@ class ExternalCheckTest(unittest.TestCase):
         binaries = Path(os.environ['MRR_CHECK_PG16_BIN']).resolve()
         self.assertIn(' 16.', subprocess.check_output([binaries / 'postgres', '--version'], text=True))
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith('PG')}
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, env, clear=True):
-            cluster = Path(folder) / 'pg'
+        # Finder may recreate .DS_Store during the final rmdir. Reuse the strict lab cleanup.
+        from scripts.local_backend_verify import _remove_stopped_data
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(_remove_stopped_data, folder)
+        with patch.dict(os.environ, env, clear=True):
+            cluster = folder / 'pg'
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1', 0))
                 port = str(sock.getsockname()[1])
@@ -220,7 +244,7 @@ class ExternalCheckTest(unittest.TestCase):
         text = data if isinstance(data, str) else json.dumps(data, indent=2)
         source.write_text(text, encoding='utf-8-sig')
         before = set(directory.iterdir())
-        result = subprocess.run([JAVA, '--source', '21', str(SOURCE), '--analyze', str(source), str(directory)],
+        result = subprocess.run([*self.launcher, '--analyze', str(source), str(directory)],
                                 capture_output=True, timeout=20)
         self.assertNotIn(MARKER.encode(), result.stderr + result.stdout)
         self.assertEqual(source.read_text(encoding='utf-8-sig'), text)
@@ -285,7 +309,8 @@ class ExternalCheckTest(unittest.TestCase):
     def test_run_creates_separate_reports_and_preserves_prior_output(self):
         directory = self.root.parent
         for index in range(2):
-            subprocess.run([JAVA, '--source', '21', str(SOURCE), '--run', str(self.root), str(directory)],
+            launcher = self.launcher if index else self.source_launcher
+            subprocess.run([*launcher, '--run', str(self.root), str(directory)],
                            capture_output=True, check=True, timeout=20)
             folders = list(directory.glob('MRR-check-*'))
             self.assertEqual(len(folders), index+1)

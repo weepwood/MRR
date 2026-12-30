@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.service;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.controller.DataExchangeController;
 import com.zjcxph.imgapi.dto.req.PatientUpdateRequest;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
@@ -669,7 +670,7 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         long other = jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000001','7000001') RETURNING id",Long.class);
         jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('10000002','7000002')");
         jdbc.update("INSERT INTO app.mr_archive_box_record(bah,sjh,box_no) VALUES ('10000002','7000002','A')");
-        jdbc.update("UPDATE app.mr_archive_box_record SET archive_id=?",other);
+        LegacyArchiveRows.update(jdbc, "UPDATE app.mr_archive_box_record SET archive_id=?",other);
         var result = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n"
                 +"10000003,7000003,C,C,NORMAL,\n10000002,7000002,B,B,NORMAL,\n"),dryRun);
         assertThat(result.canImport()).isFalse();
@@ -705,7 +706,7 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void implicitShelfCollisionAlsoStopsRowsWithoutAnExactLegacyTarget(boolean dryRun) throws Exception {
-        jdbc.update("insert into app.mr_archive(bah,sjh) values ('10007426','00007426'),('10007427','7427'),('07427',null)");
+        LegacyArchiveRows.update(jdbc, "insert into app.mr_archive(bah,sjh) values ('10007426','00007426'),('10007427','7427'),('07427',null)");
         var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n,7426,,synthetic,1.jpg,0,10\n"), dryRun);
         var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n7427,,A,A,NORMAL,\n"), dryRun);
         for (var result : java.util.List.of(scan, box)) {
@@ -719,7 +720,7 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void implicitLowShelfMustAgreeWithCanonicalResolution(boolean dryRun) throws Exception {
-        jdbc.update("INSERT INTO app.mr_archive(bah,sjh) VALUES ('7421',NULL),('10000421','00007421')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah,sjh) VALUES ('7421',NULL),('10000421','00007421')");
         var scan = scans.importScans(csv("sjh,bah,brxh,folder,filename,btype,filesize\n,7421,,synthetic,1.jpg,0,10\n"),dryRun);
         var box = boxes.importArchiveBoxes(csv("bah,sjh,box_no,expected_box_no,status,remark\n7421,,A,A,NORMAL,\n"),dryRun);
         for (var result : java.util.List.of(scan,box)) {
@@ -791,6 +792,48 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
     }
 
     @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void statisticsCommitRechecksCompetingMasterChangeAfterPreview(
+            @Autowired PlatformTransactionManager transactions) throws Exception {
+        var upload = csv(STATISTICS_HEADERS
+                + "891,C01,U01,2024.2.29,synthetic,11,891,first,,,\n"
+                + "892,C01,U01,2024.2.29,synthetic,12,892,new,,,\n");
+        jdbc.update("""
+                insert into app.mr_statistics(bah,cid,openerno,date,type,pages,sjh,patientname)
+                values ('891','C01','U01','2024.2.29','synthetic',10,'891','first')
+                """);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var preview = statistics.importStatistics(upload, true);
+            assertThat(preview.changedRows()).isOne();
+            assertThat(preview.insertedRows()).isOne();
+            var owner = transactions.getTransaction(null);
+            try {
+                jdbc.update("update app.mr_archive set patient_name='reviewed' where sjh='891'");
+                var waiting = pool.submit(() -> statistics.importStatistics(upload, false));
+                org.awaitility.Awaitility.await().pollInSameThread().atMost(5, TimeUnit.SECONDS)
+                        .until(() -> waiting.isDone() || jdbc.queryForObject("""
+                                select exists(select from pg_locks where not granted
+                                    and pg_backend_pid() = any(pg_blocking_pids(pid)))
+                                """, Boolean.class));
+                assertThat(waiting.isDone()).isFalse();
+                transactions.commit(owner);
+                var result = waiting.get(10, TimeUnit.SECONDS);
+                assertThat(result.canImport()).isFalse();
+                assertThat(result.errors()).extracting("rowNumber").containsExactly(2);
+                assertThat(count("mr_archive")).isOne();
+                assertThat(count("mr_statistics")).isOne();
+                assertThat(jdbc.queryForObject("select patient_name from mr_archive", String.class)).isEqualTo("reviewed");
+                assertThat(jdbc.queryForObject("select pages from mr_statistics", Integer.class)).isEqualTo(10);
+            } finally {
+                if (!owner.isCompleted()) transactions.rollback(owner);
+            }
+        } finally {
+            jdbc.update("delete from mr_statistics where sjh in ('891','892')");
+            jdbc.update("delete from mr_archive where sjh in ('891','892')");
+        }
+    }
+
+    @Test
     void mixedStatisticsReplayDoesNotTreatUnparseableDatesAsBlank() throws Exception {
         String noShelf = "941,C01,U01,,synthetic,12,,first,,,\n";
         String shelf = "942,C02,U02,,synthetic,13,942,second,,,\n";
@@ -802,7 +845,7 @@ class DataExchangeValidationPostgresqlIT extends PostgresqlIntegrationTestSuppor
         assertThat(replay.matchedRows()).isOne();
         assertThat(replay.changedRows()).isZero();
         // One clean and one damaged historical anchor match the same input without a shelf.
-        jdbc.update("insert into app.mr_statistics(bah,cid,openerno,date,type,pages,patientname) "
+        LegacyArchiveRows.update(jdbc, "insert into app.mr_statistics(bah,cid,openerno,date,type,pages,patientname) "
                 + "values ('941','C01','U01','2026-02-30','synthetic',12,'first')");
         jdbc.update("update app.mr_statistics set dischargedate='unreadable' where sjh='942'");
         var before = jdbc.queryForList("select * from app.mr_statistics order by id");

@@ -27,6 +27,7 @@ function priority(row: DatabaseCheck['findings'][number]) {
     || ['同一上架号不同证件', '同一主档多条登记'].includes(row.detail))
 }
 const findings = computed(() => [...(report.value?.findings || [])].sort((a, b) => Number(priority(b)) - Number(priority(a))))
+const hasPriority = computed(() => findings.value.some(priority))
 const labels = { IDLE: '未检查', PREFLIGHT: '正在预检', RUNNING: '正在核对五张表', CANCELLING: '正在取消', CANCELLED: '已取消', FAILED: '检查未完成', SUCCESS: '检查完成' }
 const tone = computed(() => {
   if (error.value || status.value === 'FAILED') { return 'danger' }
@@ -56,6 +57,33 @@ function failed(reason: unknown) {
   error.value = isSessionAccessDenied(reason) ? '检查权限已变化' : '未取得最新结果，请刷新'
 }
 
+// The database validates the independent source counts. Check the received report for truncation.
+function completeReport(rows: DatabaseCheck['findings']) {
+  const sources = ['主档', '住院', '扫描', '装箱', '统计']
+  const totals = new Map<string, number>()
+  const parts = new Map<string, number>()
+  const cross = new Set<string>()
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = JSON.stringify([row.source, row.scope, row.item, row.detail])
+    if (!Number.isSafeInteger(row.count) || row.count < 0 || seen.has(key)) { return false }
+    seen.add(key)
+    if (row.item === '交叉检查') {
+      cross.add(row.detail)
+      continue
+    }
+    if (!sources.includes(row.source)) { return false }
+    if (row.item === '总行数') {
+      if (totals.has(row.source) || row.scope !== '全部' || row.detail !== '合计') { return false }
+      totals.set(row.source, row.count)
+    }
+    else {
+      parts.set(row.source, (parts.get(row.source) ?? 0) + row.count)
+    }
+  }
+  return cross.size === 5 && sources.every(source => totals.get(source) === (parts.get(source) ?? 0))
+}
+
 async function check(action: 'read' | 'start' | 'cancel') {
   if (!current(generation) || busy.value || exporting.value) { return }
   if (action === 'start' && pending.value) { return }
@@ -75,8 +103,13 @@ async function check(action: 'read' | 'start' | 'cancel') {
     if (!current(version)) { return }
     const data = response.data
     if (!data || !Object.keys(labels).includes(data.status) || !Array.isArray(data.guards) || !Array.isArray(data.findings)
-      || (data.status !== 'IDLE' && !data.id) || (data.status === 'SUCCESS' && (!data.findings.length || !data.guards.length))) {
+      || (data.status !== 'IDLE' && !data.id) || (data.status === 'SUCCESS' && (!data.guards.length || !completeReport(data.findings)))) {
       throw new Error('检查响应不完整')
+    }
+    if (pending.value && id && data.id !== id) {
+      reset()
+      error.value = '检查批次已变化，请刷新'
+      return
     }
     error.value = ''
     report.value = data
@@ -168,6 +201,9 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <template v-if="complete">
+        <p v-if="hasPriority" class="db-check__note">
+          优先核查标红项。请按院内流程暂停争议记录的调阅和导出。由授权人员在同一副本用 05 定位、03 对照来源，同架证件冲突查 04 全组登记。来源显示待核时仍保留原冲突。
+        </p>
         <div class="db-check__table" tabindex="0" role="region" aria-label="数据库检查分项结果">
           <table>
             <thead>

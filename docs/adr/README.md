@@ -77,3 +77,7 @@ ADR-0007 已落地，初始默认关闭；2026-11-19 起修订为默认开启（
 - [ADR-0011：病案身份核心与按需读取模型](0011-archive-identity-core.md)（Accepted；本地逐步实施，正式写入未切换）
 
 - [ADR-0012：前端跨页业务组件归属](0012-frontend-feature-boundaries.md)（Accepted，OSS 试点）
+
+- [ADR-0014 病案主档和来源写入的冲突检查](0014-archive-write-conflict-guard.md)（Proposed，本地验证）
+
+- [ADR-0015 病案范围和交付前的授权复核](0015-archive-delivery-recheck.md)（Proposed，本地验证）

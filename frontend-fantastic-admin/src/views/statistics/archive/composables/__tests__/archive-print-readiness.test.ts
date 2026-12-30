@@ -372,3 +372,28 @@ it('缺少 afterprint 时保持忙碌至兜底清理，再次确认可打印', a
   p.task.cancelPrint()
   expect(p.task.printing.value).toBe(false)
 })
+
+it.each(['revoked', 'offline', 'switch', 'approved'])('打印前最后复核 %s', async (scenario) => {
+  const p = printer([true])
+  let finish!: (allowed: boolean) => void
+  let current = true
+  const permission = new Promise<boolean>((resolve) => { finish = resolve })
+  const check = vi.fn(async () => {
+    const allowed = await permission
+    if (scenario === 'offline') { throw new Error('synthetic') }
+    return allowed
+  })
+  const pending = p.task.printSelected(p.images, undefined, () => current, check)
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(p.win.print).not.toHaveBeenCalled()
+  if (scenario === 'switch') { current = false }
+  finish(scenario !== 'revoked')
+  await pending
+  expect(check).toHaveBeenCalledOnce()
+  expect(p.win.print).toHaveBeenCalledTimes(scenario === 'approved' ? 1 : 0)
+  if (scenario !== 'approved') {
+    expect(p.task.printing.value).toBe(false)
+    expect(document.querySelector('iframe')).toBeNull()
+  }
+})

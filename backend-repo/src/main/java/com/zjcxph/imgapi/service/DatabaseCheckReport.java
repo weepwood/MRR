@@ -23,6 +23,11 @@ public final class DatabaseCheckReport {
             Map.entry("trigger.trg_mr_scan_resolve_archive","扫描触发器"),
             Map.entry("trigger.trg_mr_statistics_sync_archive","统计触发器"),
             Map.entry("trigger.trg_archive_box_resolve_archive","装箱触发器"),
+            Map.entry("trigger.trg_mrr_archive_guard_insert","主档防重建"),
+            Map.entry("trigger.trg_mrr_archive_guard_update","主档编号保护"),
+            Map.entry("trigger.mr_scan.zz_mrr_archive_link","扫描归属保护"),
+            Map.entry("trigger.mr_statistics.zz_mrr_archive_link","统计归属保护"),
+            Map.entry("trigger.mr_archive_box_record.zz_mrr_archive_link","装箱归属保护"),
             Map.entry("patient_unique_archive_id","患者关联唯一约束"));
     private static final Map<String,String> RESULTS = Map.of(
             "OK","通过", "STOP","未通过", "REVIEW_HISTORY","历史行待验证",
@@ -48,8 +53,12 @@ public final class DatabaseCheckReport {
             "扫描", Set.of("有效","失效","状态未知"), "装箱", Set.of("正常","其他状态"));
     private DatabaseCheckReport() {}
 
+    static final class Incomplete extends IllegalStateException {
+        Incomplete() { super("数据库检查核对失败"); }
+    }
+
     private static void require(boolean valid) {
-        if (!valid) throw new IllegalStateException("数据库检查汇总不完整");
+        if (!valid) throw new Incomplete();
     }
 
     public static List<Guard> guards(Map<String,String> rows) {
@@ -81,6 +90,7 @@ public final class DatabaseCheckReport {
             var reason = row.reason();
             var scope = row.scope();
             long n = row.count();
+            require(source != null && scope != null && state != null && reason != null);
             require(n >= 0 && keys.add(List.of(source,scope,state,reason)));
             if ("CROSS_CHECK".equals(state)) {
                 var cross = CROSS.get(reason);
@@ -108,7 +118,10 @@ public final class DatabaseCheckReport {
     static byte[] csv(List<Guard> guards, List<Finding> findings) {
         var hideTotals = new HashSet<String>();
         for (var row : findings) {
-            if (row.count() > 0 && row.count() < 5) hideTotals.add(row.source());
+            // Document checks are patient-derived. There is no separate document TOTAL row.
+            if (row.count() > 0 && row.count() < 5) {
+                hideTotals.add("证件".equals(row.source()) ? "住院" : row.source());
+            }
         }
         var csv = new StringBuilder("\uFEFF类别,范围,检查项,结果或原因,数量\r\n");
         for (var guard : guards) {

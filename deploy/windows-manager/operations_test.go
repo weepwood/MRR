@@ -251,7 +251,7 @@ spring.datasource.username=dummy`)
 	localClient = &http.Client{Transport: pc}
 	t.Cleanup(func() { localClient = original })
 	q := task{pc: pc, root: root, workload: func(task) TaskCheck {
-		return TaskCheck{State: "clear", sampled: time.Now(), Items: make([]WorkItem, len(workSources))}
+		return TaskCheck{State: "clear", sampled: time.Now(), DatabaseCheck: "IDLE", Items: make([]WorkItem, workCount)}
 	}, log: func(msg string) {
 		if strings.Contains(msg, "synthetic") {
 			t.Error("secret in output")

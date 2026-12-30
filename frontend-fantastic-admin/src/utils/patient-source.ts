@@ -10,10 +10,25 @@ export function admissionTimeError(date: string | null, value: string | null) {
   return '请填写有效的入院时间，如 09:30 或 2026-01-01 09:30:00'
 }
 
+// Match the legacy patient date token in SearchMapper. Never shift a source day to local time.
+export function admissionDay(value?: string | null) {
+  const token = value?.trim().split(/[ T]/, 1)[0]
+  const parts = token && /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(token)
+  if (!parts || parts[1] === '0000') { return '' }
+  const day = `${parts[1]}-${parts[2].padStart(2, '0')}-${parts[3].padStart(2, '0')}`
+  const parsed = new Date(day)
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().startsWith(day) ? day : ''
+}
+
+export function admissionDifference(date?: string | null, value?: string | null) {
+  const day = admissionDay(value)
+  if (!date || !day || day === date) { return '' }
+  return date.slice(0, 4) === day.slice(0, 4) ? '跨日' : '跨年'
+}
+
 export function patientSourceHint(date: string | null, value: string | null, shelf: string) {
-  const time = value?.trim()
   return [
-    date && time && timestamp.test(time) && !time.startsWith(`${date} `) && '入院日期与时间跨日，请核对',
+    admissionDifference(date, value) && '入院日期与时间跨日，请核对',
     shelf.trim().length > 8 && '上架号超过 8 位，仅保留来源',
   ].filter(Boolean).join(' · ')
 }

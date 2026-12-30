@@ -40,6 +40,10 @@
 4. 浏览器沿用原有一次性票据兑换流程，当前住院排首位。兑换和恢复会话的响应包含 `history: true` 和 `cases`。每次打开影像须同时符合授权编号对和主档外键。HISTORY 禁止混用病案号、其它编号列表、身份证号和下载。未声明 scope 的调用保留原有明确范围逻辑，不自动展开历史。旧客户端未打开开关时请求 HISTORY 返回 403。
 5. 无法确认入口住院或单次超过配置上限时不签发。历史会话使用版本 3，记录主档、住院来源行、版本和原始编号对。签发以后若目录成员、来源行版本、主档版本或允许状态变化，将拒绝继续使用并要求重新申请。更改授权前已传输到本机的内容无法追回。
 
+### 明确范围的凭证切换
+
+开发分支从 [ADR-0015](../adr/0015-archive-delivery-recheck.md) 起使用 v4 保存明确住院范围，旧 v2 票据和会话须重新申请。签名和接口字段不变。新增、停用或替换影像等来源变化会要求重新申请。客户端停用后不可继续兑换或读取。上线前停发旧票、排空旧节点并确认无混跑。历史 v3 仍独立检查历史授权、锚点和患者关联。
+
 ### 数据与运行边界
 
 - 同人判断仅比较 `mr_patient.idcard` 原始文本，按 15 位或 18 位格式检查，排除明显重复数字占位。末位 X 大小写不同、含空格或 15 位与 18 位不互转。格式筛选不能验证证件真伪，医院仍需排查共用占位号、录入错误及证件更正。
@@ -51,7 +55,7 @@
 
 本次为本地自审。未使用真实数据，未推送、部署、改变医院配置或修改业务数据。
 
-- 修改前用允许未知字段的合成请求回放，旧服务忽略 HISTORY，当成普通单份签票。新增测试 `signedHistoryRequiresOptInEvenForAValidShelf` 首次失败。修订后禁用客户端明确返回 403，原有无 scope 及 V2 凭证继续按明确范围工作。
+- 修改前用允许未知字段的合成请求回放，旧服务忽略 HISTORY，当成普通单份签票。新增测试 `signedHistoryRequiresOptInEvenForAValidShelf` 首次失败。修订后禁用客户端明确返回 403，当时无 scope 及 V2 凭证仍按明确范围工作。后续旧凭证处置见上文。
 - `python3 scripts/local_backend_verify.py --scope history-by-shelf` 在隔离 PostgreSQL 16 与 Java 21 通过 87 项单元与切片、71 项集成测试。首次集成发现新控制器没有进入医疗审计清单，已修复。验证了双权限、审计意图和结果、审计写入失败阻断、同名同病案号异证件、原始证件差异、重复上架号、超限与未核实住院。使用合成签名通过真实 SQL 签票、兑换、恢复会话和证件更正后拒绝访问，影像服务使用测试替身。
 - 在前端目录执行 `pnpm exec vitest run --maxWorkers=5`，263 个测试文件、2,382 项通过。另验 `pnpm exec vue-tsc -b`、改动文件 ESLint、Stylelint 及 `pnpm mock:check:strict`。
 - Chromium 在 9264 独立端口验证。第一组运行 `archive-history-by-shelf`、`archive-encounter-identity`、`external-logout`、`mock-archive-integrity`、`archive-session-privacy`、`archive-next-lookup`，Playwright 报告 29 项通过。补充测试台用例后再运行 `archive-history-by-shelf` 和 `integration-status`，10 项通过。两组均含预热且有重叠，未相加。外部浏览器场景模拟已授权会话，不能据此确认院内登录和退出联动。

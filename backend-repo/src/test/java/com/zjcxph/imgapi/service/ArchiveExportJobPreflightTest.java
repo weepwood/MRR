@@ -136,13 +136,26 @@ class ArchiveExportJobPreflightTest {
     }
 
     @Test
-    void workerPreparesOnceAndReplacesTheEarlierCountBeforePublishingSuccess() throws Exception {
+    void changedCountCannotReplaceTheOriginalPlan() throws Exception {
+        when(exporter.summarizeArchive("789508", "")).thenReturn(new ArchiveExportSummary(1000, 5000));
+        when(exporter.prepareArchive("789508", "")).thenReturn(export());
+        when(repository.markProcessing(anyString(), any(), any(), any())).thenReturn(1);
+        when(repository.markFailed(anyString(), anyString(), any())).thenReturn(1);
+        String id = service.create(session(), request()).id();
+        queue.getFirst().run();
+        verify(repository).markFailed(eq(id), eq(com.zjcxph.imgapi.utils.ArchiveImageReadGuard.EXPORT_SOURCE_MESSAGE), any());
+        verify(repository, never()).updatePlan(anyString(), anyInt(), anyLong(), any());
+        verifyNoInteractions(files);
+    }
+
+    @Test
+    void workerPreparesOnceAndRefreshesTheEstimateForAnUnchangedPlan() throws Exception {
         var properties = new ArchiveExportProperties();
         properties.setTempDirectory(directory.toString());
         var managedFiles = new ArchiveExportTempFileManager(properties);
         managedFiles.initialize();
         var workerService = new ArchiveExportJobService(exporter, repository, managedFiles, properties, queue::add, com.zjcxph.imgapi.support.ArchiveExportAccessFixtures.allow());
-        when(exporter.summarizeArchive("789508", "")).thenReturn(new ArchiveExportSummary(1000, 5000));
+        when(exporter.summarizeArchive("789508", "")).thenReturn(new ArchiveExportSummary(1, 5000));
         when(exporter.prepareArchive("789508", "")).thenReturn(export());
         when(repository.markProcessing(anyString(), any(), any(), any())).thenReturn(1);
         when(repository.updatePlan(anyString(), anyInt(), anyLong(), any())).thenAnswer(invocation -> {

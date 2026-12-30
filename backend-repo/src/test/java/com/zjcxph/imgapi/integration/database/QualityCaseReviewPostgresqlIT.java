@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.service.*;
 import org.junit.jupiter.api.Test;
@@ -89,7 +90,7 @@ class QualityCaseReviewPostgresqlIT extends PostgresqlIntegrationTestSupport {
         assertThat(observed.revision()).isEqualTo(1);
         assertThat(service.events(id,0)).hasSize(1);
         assertThat(service.list(null).reviews()).containsExactly(review);
-        jdbc.update("INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
+        LegacyArchiveRows.update(jdbc, "INSERT INTO app.mr_archive(bah) VALUES ('7654321')");
         assertThat(service.recheck(id).status()).isEqualTo("LINK_UNCONFIRMED");
         jdbc.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?",scan);
         assertThat(service.recheck(id).status()).isEqualTo("OUT_OF_SCOPE");

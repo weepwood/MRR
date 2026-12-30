@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer'
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { login as loginInBrowser } from './login'
 
 test('真实审计账号核对登录、导入预校验与拒绝访问，不返回上传内容', async ({ page, request }) => {
   const api = `${process.env.MRR_LIVE_API_PREFIX ?? '/proxy'}/api/v1`
@@ -109,7 +110,8 @@ test('真实装箱变更仅记录已提交的差异，连续拒绝可定位且�
   for (let i = 0; i < 3; i++) {
     expect((await request.get(endpoint, { headers: viewer })).status()).toBe(403)
   }
-  const auditor = await login('e2e_auditor')
+  // 同一次审计先核实接口，再查看页面。沿用真实浏览器登录，避免第二次登录挤占限流额度。
+  const auditor = { Authorization: `Bearer ${await loginInBrowser(page, 'e2e_auditor')}` }
   await expect.poll(async () => {
     const reply = await request.get(endpoint, { headers: auditor, params: { username: 'e2e_editor', action: 'BOX_EDIT' } })
     expect(reply.status()).toBe(200)
@@ -141,11 +143,6 @@ test('真实装箱变更仅记录已提交的差异，连续拒绝可定位且�
     return stats.count
   }, { timeout: 20_000 }).toBeGreaterThan(0)
 
-  await page.goto('/login')
-  await page.locator('#login-account').fill('e2e_auditor')
-  await page.locator('#login-password').fill(password)
-  await page.locator('button[type=submit]').click()
-  await expect(page).not.toHaveURL(/\/login/)
   await page.goto('/logs')
   await page.locator('.watch-trigger').click()
   const dialog = page.getByRole('dialog', { name: '用户操作审计' })

@@ -11,6 +11,11 @@ const apiPrefix = process.env.MRR_LIVE_API_PREFIX ?? '/proxy'
 
 test.describe.configure({ mode: 'serial' })
 
+// Reuse only the three synthetic sessions needed for the final cross-role check.
+// Never persist tokens. A focused run can sign in independently without preceding tests.
+const exportSessions = new Map<string, string>()
+test.afterAll(() => { exportSessions.clear() })
+
 test('real login, invalid file, dry run, commit and query', async ({ page, request }) => {
   const unauthorized = await request.get(`${apiPrefix}/api/v1/patients`)
   expect(unauthorized.status()).toBe(401)
@@ -243,7 +248,7 @@ test('导入后编辑患者时拒绝旧版本，重新查询后允许保存', as
 })
 
 test('扫描批量下载验证真实 ZIP 内容、私有响应和只读拒绝', async ({ page, browser, baseURL, request }) => {
-  await login(page, 'e2e_zip')
+  exportSessions.set('e2e_zip', await login(page, 'e2e_zip'))
   page.setDefaultTimeout(12000)
   const cursor = page.waitForResponse(r => r.url().includes('/scan/cursor/condition'), { timeout: 15000 })
   await page.goto('/records')
@@ -336,6 +341,7 @@ test('同次登记的两个上架号可并存，编辑清空一个被拒且保�
 test('统计重放在预检、正式回执及审计回查中区分匹配和变化', async ({ page, request }) => {
   const api = `${apiPrefix}/api/v1`
   const editor = await login(page, 'e2e_editor')
+  exportSessions.set('e2e_editor', editor)
   const url = `${api}/data-exchange/statistics/import`
   const file = {
     name: 'replay.csv',
@@ -360,12 +366,123 @@ test('统计重放在预检、正式回执及审计回查中区分匹配和变�
   await expect(metric('实际匹配')).toHaveText('1')
   await expect(metric('实际变化')).toHaveText('0')
 
-  const requestId = reply.headers()['x-request-id']
-  expect(requestId).toBeTruthy()
   const session = await request.post(`${api}/auth/login`, { data: { username: 'e2e_auditor', password: process.env.MRR_LIVE_PASSWORD! } })
-  const headers = { Authorization: `Bearer ${(await session.json()).data.token}` }
+  exportSessions.set('e2e_auditor', (await session.json()).data.token)
+  const auditor = { Authorization: `Bearer ${exportSessions.get('e2e_auditor')}` }
+  const expectAudit = async (requestId: string | undefined, note: string) => {
+    expect(requestId).toBeTruthy()
+    await expect.poll(async () => {
+      const audit = await request.get(`${api}/logs/audit/operations`, { headers: auditor, params: { username: 'e2e_editor', action: 'STATISTICS_IMPORT' } })
+      return (await audit.json()).data.rows.find((row: { requestId: string }) => row.requestId === requestId)?.note
+    }, { timeout: 20_000 }).toBe(note)
+  }
+  await expectAudit(reply.headers()['x-request-id'], '正式导入 新增 0 匹配 1 变化 0 重复 0')
+
+  await test.step('旧统计 CSV 原样回导两次，登记原文和主档日期均不变', async () => {
+    const editorHeaders = { Authorization: `Bearer ${editor}` }
+    const download = async (path: 'statistics' | 'archives') => {
+      const response = await request.get(`${api}/data-exchange/${path}/export/csv`, { headers: editorHeaders, params: path === 'statistics' ? { type: 'legacy-replay' } : { bah: '741292' } })
+      expect(response.ok()).toBeTruthy()
+      return response.body()
+    }
+    const exported = await download('statistics')
+    const snapshot = await download('archives')
+    expect(exported.toString()).toContain('2024.2.29')
+    expect(snapshot.toString()).toContain('741292')
+    const replayFile = { name: 'roundtrip.csv', mimeType: 'text/csv', buffer: exported }
+    for (const dryRun of [true, false, false]) {
+      const replay = await request.post(url, { headers: editorHeaders, params: { dryRun }, multipart: { file: replayFile } })
+      expect((await replay.json()).data).toMatchObject({
+        dryRun,
+        canImport: true,
+        insertedRows: 0,
+        matchedRows: 1,
+        changedRows: 0,
+        duplicateRows: 1,
+      })
+      expect((await download('statistics')).equals(exported)).toBe(true)
+      expect((await download('archives')).equals(snapshot)).toBe(true)
+      if (dryRun) { continue }
+      await expectAudit(replay.headers()['x-request-id'], '正式导入 新增 0 匹配 1 变化 0 重复 1')
+    }
+  })
+})
+
+test('异步 ZIP 建单去重，新增影像后旧文件拒绝续传且拒绝审计可追踪', async ({ request }) => {
+  const api = `${apiPrefix}/api/v1`
+  const jobs = `${api}/archive-exports/jobs`
+  let headers = await access('e2e_zip')
+  const create = async () => {
+    const response = await request.post(jobs, {
+      headers,
+      data: { bah: '7654300', format: 'ZIP', idempotencyKey: 'synthetic-same-job' },
+    })
+    expect(response.status()).toBe(200)
+    const body = await response.json()
+    expect(body.data).toMatchObject({ plannedCount: 1, scope: 'WHOLE_ARCHIVE' })
+    expect(body.data).not.toHaveProperty('sourceRevision')
+    return body.data.id as string
+  }
+  const id = await create()
+  expect(await create()).toBe(id)
+  const status = async () => {
+    const response = await request.get(`${jobs}/${id}`, { headers })
+    expect(response.status()).toBe(200)
+    return (await response.json()).data
+  }
+  await expect.poll(async () => (await status()).status).toBe('SUCCESS')
+  const file = `${jobs}/${id}/download`
+  const first = await request.get(file, { headers: { ...headers, Range: 'bytes=0-2' } })
+  expect(first.status()).toBe(206)
+  expect((await first.body()).length).toBe(3)
+  const etag = first.headers().etag
+  expect(etag).toBeTruthy()
+
+  async function access(username: 'e2e_zip' | 'e2e_editor' | 'e2e_auditor') {
+    const token = exportSessions.get(username)
+    if (token) { return { Authorization: `Bearer ${token}` } }
+    const response = await request.post(`${api}/auth/login`, { data: { username, password: process.env.MRR_LIVE_PASSWORD } })
+    expect(response.status()).toBe(200)
+    return { Authorization: `Bearer ${(await response.json()).data.token}` }
+  }
+  await test.step('退出后旧凭证不能继续下载，同账号重新登录也无法恢复旧凭证', async () => {
+    const previous = headers
+    expect((await request.post(`${api}/auth/logout`, { headers: previous })).status()).toBe(200)
+    exportSessions.delete('e2e_zip')
+    const rejected = await request.get(file, { headers: { ...previous, 'Range': 'bytes=3-', 'If-Range': etag } })
+    expect(rejected.status()).toBe(401)
+    expect(rejected.headers()['content-range']).toBeUndefined()
+    expect(rejected.headers()['content-disposition']).toBeUndefined()
+    headers = await access('e2e_zip')
+    expect((await request.head(file, { headers: previous })).status()).toBe(401)
+    const active = await request.head(file, { headers })
+    expect(active.status()).toBe(200)
+    expect(active.headers().etag).toBe(etag)
+    expect(await status()).toMatchObject({ status: 'SUCCESS', downloadCount: 1 })
+  })
+  const added = await request.post(`${api}/data-exchange/scan/import?dryRun=false`, {
+    headers: await access('e2e_editor'),
+    multipart: {
+      file: { name: 'extra.csv', mimeType: 'text/csv', buffer: Buffer.from('sjh,bah,brxh,folder,filename,btype,filesize\n7654300,7654300,,synthetic-extra,extra.jpg,1,20\n') },
+    },
+  })
+  expect(added.status()).toBe(200)
+  expect((await added.json()).data).toMatchObject({ canImport: true, insertedRows: 1 })
+  const refused = await request.get(file, { headers: { ...headers, 'Range': 'bytes=3-', 'If-Range': etag } })
+  expect(refused.status()).toBe(409)
+  expect(refused.headers()['content-disposition']).toBeUndefined()
+  expect(refused.headers()['content-range']).toBeUndefined()
+  expect((await request.head(file, { headers })).status()).toBe(409)
+  expect((await request.get(file, { headers })).status()).toBe(409)
+  expect(await status()).toMatchObject({ plannedCount: 1, downloadCount: 1 })
+  const auditor = await access('e2e_auditor')
+  const receipt = refused.headers()['x-request-id']
+  expect(receipt).toMatch(/^[a-f0-9]{16}$/)
   await expect.poll(async () => {
-    const audit = await request.get(`${api}/logs/audit/operations`, { headers, params: { username: 'e2e_editor', action: 'STATISTICS_IMPORT' } })
-    return (await audit.json()).data.rows.find((row: { requestId: string }) => row.requestId === requestId)?.note
-  }, { timeout: 20_000 }).toBe('正式导入 新增 0 匹配 1 变化 0 重复 0')
+    const review = await request.get(`${api}/logs/audit/operations`, { headers: auditor, params: { username: 'e2e_zip' } })
+    expect(review.status()).toBe(200)
+    const rows = (await review.json()).data.rows
+    return rows.filter((row: { requestId: string }) => row.requestId === receipt)
+      .map(({ status, outcome }: { status: string, outcome: string }) => [status, outcome])
+  }, { timeout: 20_000 }).toEqual([['409', 'FAILED']])
 })

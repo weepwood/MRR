@@ -97,6 +97,8 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
         clientPdfController = new AbortController()
         const pdfBlob = await createPdfFromImageUrls(imageUrls, undefined, clientPdfController.signal)
         if (!isCurrent()) { return }
+        await ownsSession.revalidate()
+        if (!isCurrent()) { return }
         saveBlob(pdfBlob, fileName)
         ElMessage.success(`浏览器已生成 ${images.length} 张影像的 PDF，已开始下载`)
         return
@@ -109,6 +111,8 @@ export function useArchivePdfExport(selectedImages?: Readonly<Ref<readonly Galle
 
       exportJob.dismiss()
       const pdfBlob = await downloadSelectedImagesPdf(ids)
+      if (!isCurrent()) { return }
+      await ownsSession.revalidate()
       if (!isCurrent()) { return }
       saveBlob(pdfBlob, fileName)
       ElMessage.success(`服务器已生成 ${images.length} 张影像的 PDF，已开始下载`)

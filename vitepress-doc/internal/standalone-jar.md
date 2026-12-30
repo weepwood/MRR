@@ -148,7 +148,7 @@ Actuator 默认只允许本机访问。
 
 ### 数据库迁移
 
-启动日志应显示 Flyway 校验和迁移成功。当前兼容迁移上限以根目录 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261230151000`）。
+启动日志应显示 Flyway 校验和迁移成功。当前兼容迁移上限以根目录 `release-baseline.json` 的 `maximumCompatibleMigration` 为准（当前为 `20261231020000`）。
 
 ### 业务抽样
 
@@ -220,7 +220,7 @@ server {
 当前基线（根目录 `release-baseline.json`）**禁止应用回滚**：`applicationRollback.allowed` 为 `false`，`backwardCompatibleWithPreviousApplication` 同样为 `false`。原因有两条，都不能绕过：
 
 - 会话撤销事实已持久化到独立表，回退到只在内存中维护撤销状态的旧应用，会让重启后已被撤销的 Token 重新有效；
-- Flyway 已推进到最高兼容迁移 `20261230151000`，旧应用不认识新增表结构（Token 撤销、日志明细、断点、错误投影、上架号证据与医疗审计等）。
+- Flyway 已推进到最高兼容迁移 `20261231020000`，旧应用不认识新增表结构（Token 撤销、日志明细、断点、错误投影、上架号证据与医疗审计等）。
 
 因此升级故障按**前向修复**处理：保留旧 JAR 仅用于排查对照，不要直接启动旧版本；确需回退时，必须同时恢复升级前的数据库备份、外部配置和完整应用目录，并重新验证 Flyway、健康检查和关键业务。OCR 与自动归类须先关闭并暂停批次，且不得撤销其后已完成的人工分类。
 

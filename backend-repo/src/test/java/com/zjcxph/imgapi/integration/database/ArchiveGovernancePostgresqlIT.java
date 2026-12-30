@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.database;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxLookupRequest;
 import com.zjcxph.imgapi.dto.req.ArchiveBoxRecordRequest;
 import com.zjcxph.imgapi.entity.ArchiveBoxRecord;
@@ -92,9 +93,9 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
     @Test
     void crossKeyCollisionRequiresReview() {
         long a = master("7551", null);
-        master("10177771","7551");
+        LegacyArchiveRows.update(db,"insert into app.mr_archive(bah,sjh) values(?,?)", "10177771","7551");
         db.update("insert into app.mr_patient(bah,idcard,archive_id) values('7551','SYN_CASE_A',?)", a);
-        db.update("insert into app.mr_scan(bah,uploadflag) values('7551', 1)");
+        LegacyArchiveRows.update(db, "insert into app.mr_scan(bah,uploadflag) values('7551', 1)");
         assertThat(m1("7551", null)).isEqualTo("AMBIGUOUS");
         assertThat(m1("10177771","7551")).isEqualTo("AMBIGUOUS");
         assertThat(state(a)).isEqualTo("REVIEW_REQUIRED");
@@ -170,7 +171,7 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
         master("10007351", "00007351");
         master("7353", null);
         master("7354", null);
-        master("10007354", "7354");
+        LegacyArchiveRows.update(db,"insert into app.mr_archive(bah,sjh) values(?,?)", "10007354", "7354");
         master("10007356", "7355");
         var form = new ArchiveBoxRecordRequest();
         form.setBah(bah);
@@ -207,7 +208,7 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
         db.update("insert into app.mr_archive_box_record(bah,sjh,box_no,status) values ('10007386','7386','SYN','NORMAL')");
         var request = new ArchiveBoxLookupRequest(java.util.List.of(new ArchiveBoxLookupRequest.Item(null,"7386")));
         assertThat(boxes.lookupBatch(request).getFirst().boxNo()).isEqualTo("SYN");
-        db.update("update app.mr_archive_box_record set archive_id=? where sjh='7386'", otherStay);
+        LegacyArchiveRows.update(db, "update app.mr_archive_box_record set archive_id=? where sjh='7386'", otherStay);
         session.clearCache();
         var result = boxes.lookupBatch(request).getFirst();
         assertThat(result.status()).isEqualTo("MISMATCH");
@@ -425,6 +426,171 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
     }
 
     @Test
+    void legacyScanAndBoxCannotCreateRawShelfAliases() {
+        long id = master("16100001", "710121");
+        String before = snapshot(id);
+        refused("insert into app.mr_scan(bah,sjh,uploadflag) values ('16100001','00710121',1)");
+        refused("insert into app.mr_archive_box_record(bah,sjh,box_no) values ('16100001','0710121','SYN')");
+        refused("insert into app.mr_archive(bah,sjh) values ('16100001','0710121')");
+        assertThat(snapshot(id)).isEqualTo(before);
+        assertThat(db.queryForObject("select count(*) from app.mr_archive where app.numeric_code_key(sjh)='710121'",
+                Integer.class)).isOne();
+    }
+
+    @Test
+    void legacyRegistrationCannotRewriteOrMoveAClaimEvenWithExplicitTarget() {
+        long id = master("16100002", "710122");
+        String before = snapshot(id);
+        refused("insert into app.mr_statistics(bah,sjh) values ('16100003','710122')");
+        refused("insert into app.mr_statistics(bah,sjh) values ('016100002','710122')");
+        refused("insert into app.mr_statistics(bah,sjh,archive_id) values ('16100002','710123',"+id+")");
+        refused("update app.mr_archive set bah='16100003' where id="+id);
+        assertThat(snapshot(id)).isEqualTo(before);
+        assertThat(db.queryForObject("select count(*) from app.mr_statistics where sjh='710122'",Integer.class)).isZero();
+    }
+
+    @Test
+    void rawConflictRollsBackTheWholeStatementAndKeepsSeparateStays() {
+        long id = master("16100004", "710124");
+        refused("insert into app.mr_scan(bah,sjh,uploadflag) values "
+                + "('16100004','710125',1),('16100004','00710124',1)");
+        assertThat(db.queryForObject("select count(*) from app.mr_archive where sjh='710125'",Integer.class)).isZero();
+        assertThat(db.queryForObject("select count(*) from app.mr_scan where sjh='710125'",Integer.class)).isZero();
+        Long next = db.queryForObject("insert into app.mr_scan(bah,sjh,uploadflag) "
+                + "values ('16100004','710125',1) returning archive_id", Long.class);
+        assertThat(next).isNotNull().isNotEqualTo(id);
+        assertThat(db.queryForObject("insert into app.mr_scan(bah,sjh,uploadflag) "
+                + "values ('016100004','710124',1) returning archive_id",Long.class)).isEqualTo(id);
+    }
+
+    @Test
+    void rawWriterCannotRaceAnotherTransactionAndCanRetryAfterRollback() throws Exception {
+        // Connections are disposable. Only this test's transaction creates a permanent-looking key,
+        // and the surrounding MyBatis test rolls it back.
+        try (var peer = db.getDataSource().getConnection(); var command = peer.createStatement()) {
+            peer.setAutoCommit(false);
+            try {
+                command.execute("insert into app.mr_archive(bah,sjh) values('16100006','710126')");
+                refused("insert into app.mr_scan(bah,sjh,uploadflag) values ('16100006','0710126',1)", "23M02");
+                peer.rollback();
+                assertThat(master("16100006", "0710126")).isPositive();
+                assertThatThrownBy(() -> command.execute("insert into app.mr_statistics(bah,sjh) "
+                        + "values ('16100006','710126')"))
+                        .isInstanceOfSatisfying(java.sql.SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23M02"));
+            } finally {
+                peer.rollback();
+            }
+        }
+        assertThat(db.queryForObject("select count(*) from app.mr_archive where app.numeric_code_key(sjh)='710126'",
+                Integer.class)).isOne();
+    }
+
+    @Test
+    void lowImplicitShelfCannotBeClaimedInEitherDirection() {
+        master("00710127", null);
+        refused("insert into app.mr_archive(bah,sjh) values ('16100007','710127')");
+        master("16100008", "0710128");
+        refused("insert into app.mr_statistics(bah) values ('710128')");
+        refused("insert into app.mr_statistics(bah) values ('710127')");
+    }
+
+    @Test
+    void oldAmbiguityRemainsVisibleButCannotReceiveNewSources() {
+        long original = master("16100009", "710129");
+        LegacyArchiveRows.update(db, "insert into app.mr_archive(bah,sjh) values ('16100009','0710129')");
+        assertThat(m1("16100009", "710129")).isEqualTo("AMBIGUOUS");
+        String before = snapshot(original);
+        refused("insert into app.mr_scan(bah,sjh,uploadflag) values ('16100009','710129',1)");
+        refused("insert into app.mr_archive_box_record(bah,sjh,box_no) values ('16100009','0710129','SYN')");
+        refused("insert into app.mr_statistics(bah,sjh,pages) values ('16100009','710129',3)");
+        assertThat(snapshot(original)).isEqualTo(before);
+        assertThat(m1("16100009", "710129")).isEqualTo("AMBIGUOUS");
+    }
+
+    @Test
+    void foreignReferencesCannotRouteAnImageOrBoxToADifferentStay() {
+        long id = master("16100010", "710130");
+        long other = master("16100010", "710131");
+        refused("insert into app.mr_scan(bah,sjh,uploadflag,archive_id) values ('16100010','710131',1,"+id+")");
+        db.update("insert into app.mr_archive_box_record(bah,sjh,box_no) values ('16100010','710130','SYN')");
+        refused("update app.mr_archive_box_record set archive_id="+other+" where sjh='710130'");
+        assertThat(db.queryForObject("select archive_id from app.mr_archive_box_record where sjh='710130'",
+                Long.class)).isEqualTo(id);
+    }
+
+    @Test
+    void changingBothNumbersMustNotTransferAnExistingRegistration() {
+        long first = master("16100011", "710132");
+        long other = master("16100012", "710133");
+        int row = db.queryForObject("insert into app.mr_statistics(bah,sjh) values ('16100011','710132') returning id",
+                Integer.class);
+        String original = snapshot(first), target = snapshot(other);
+        refused("update app.mr_statistics set bah='16100012',sjh='710133',archive_id="+other+" where id="+row);
+        assertThat(db.queryForObject("select archive_id from app.mr_statistics where id=?", Long.class, row)).isEqualTo(first);
+        assertThat(snapshot(first)).isEqualTo(original);
+        assertThat(snapshot(other)).isEqualTo(target);
+    }
+
+    @Test
+    void differentShelfCannotHideAnOccupiedShortRecordNumber() {
+        master("16100013", "710134");
+        refused("insert into app.mr_archive(bah,sjh) values ('0710134','710135')");
+        db.update("insert into app.mr_archive(bah) values ('710136')");
+        refused("insert into app.mr_statistics(bah,sjh) values ('710136','710137')");
+    }
+
+    @Test
+    void fixedSnapshotCannotUseAnOutdatedIdentityCheck() throws Exception {
+        try (var peer = db.getDataSource().getConnection(); var command = peer.createStatement()) {
+            peer.setTransactionIsolation(java.sql.Connection.TRANSACTION_REPEATABLE_READ);
+            peer.setAutoCommit(false);
+            try {
+                command.execute("select count(*) from app.mr_archive");
+                assertThatThrownBy(() -> command.execute("insert into app.mr_archive(bah,sjh) values ('16100014','710138')"))
+                        .isInstanceOfSatisfying(java.sql.SQLException.class, e -> assertThat(e.getSQLState()).isEqualTo("23M02"));
+            } finally {
+                peer.rollback();
+            }
+        }
+    }
+
+    @Test
+    void exactShelfUpsertCannotWriteMetadataFromAnotherRecord() {
+        long id = master("16100015", "710139");
+        String before = snapshot(id);
+        String sql = "insert into app.mr_archive(bah,sjh,page_count) values ('16100016','710139',7) "
+                + "on conflict (sjh) where sjh is not null do update set page_count=excluded.page_count";
+        refused(sql);
+        assertThat(snapshot(id)).isEqualTo(before);
+        assertThat(db.update(sql.replace("16100016", "16100015"))).isOne();
+        assertThat(db.queryForObject("select page_count from app.mr_archive where id=?", Integer.class, id))
+                .isEqualTo(7);
+    }
+
+    private String snapshot(long id) {
+        return db.queryForObject("select to_jsonb(a)::text from app.mr_archive a where id=?", String.class,id);
+    }
+
+    // PL/pgSQL subtransactions keep the outer test usable and require the specific guard.
+    private void refused(String statement) {
+        refused(statement, "23M01");
+    }
+
+    private void refused(String statement, String sqlState) {
+        db.execute("""
+                do $test$
+                declare rejected text;
+                begin
+                    %s;
+                    raise exception 'conflict was accepted';
+                exception when sqlstate '%s' then
+                    get stacked diagnostics rejected = constraint_name;
+                    if rejected is distinct from 'mrr_archive_write_conflict' then raise; end if;
+                end $test$;
+                """.formatted(statement, sqlState));
+    }
+
+    @Test
     void statisticsHintIsNeverTheBoxSource() {
         var form = new ArchiveBoxRecordRequest();
         form.setSjh("7674");
@@ -434,7 +600,7 @@ class ArchiveGovernancePostgresqlIT extends PostgresqlIntegrationTestSupport {
         db.update("insert into app.mr_statistics(bah, sjh) values('7674','7674')");
         assertThat(boxRow().getSuggestedBah()).isEqualTo("7674");
         assertThat(boxRow().getBah()).isNull();
-        db.update("insert into app.mr_statistics(bah, sjh) values('7675','7674')");
+        LegacyArchiveRows.update(db, "insert into app.mr_statistics(bah, sjh) values('7675','7674')");
         assertThat(boxRow().getSuggestedBah()).isNull();
         assertThat(boxRow().getBah()).isNull();
     }

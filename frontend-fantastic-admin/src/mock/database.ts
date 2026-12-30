@@ -28,7 +28,20 @@ function runInspection() {
     detail: '合计',
     count: [32, 32, 64, 31, 24][index],
   }))
-  findings.push({ source: '住院', scope: '全部', item: '未关联', detail: '无候选', count: 2 })
+  findings.push(
+    { source: '主档', scope: '全部', item: '主档编号唯一', detail: '唯一编号匹配', count: 32 },
+    { source: '住院', scope: '全部', item: '编号吻合', detail: '唯一编号匹配', count: 30 },
+    { source: '住院', scope: '全部', item: '未关联', detail: '无候选', count: 2 },
+    { source: '扫描', scope: '有效', item: '编号吻合', detail: '唯一编号匹配', count: 60 },
+    { source: '扫描', scope: '有效', item: '关联编号冲突', detail: '无候选', count: 4 },
+    { source: '统计', scope: '全部', item: '编号吻合', detail: '唯一编号匹配', count: 31 },
+    { source: '装箱', scope: '正常', item: '编号吻合', detail: '唯一编号匹配', count: 24 },
+    { source: '证件', scope: '上架号组', item: '交叉检查', detail: '同一上架号不同证件', count: 1 },
+    { source: '证件', scope: '住院行', item: '交叉检查', detail: '缺少证件', count: 5 },
+    { source: '证件', scope: '住院行', item: '交叉检查', detail: '证件格式待核', count: 0 },
+    { source: '住院', scope: '主档组', item: '交叉检查', detail: '同一主档多条登记', count: 0 },
+    { source: '统计', scope: '统计行', item: '交叉检查', detail: '已挂主档无有效扫描', count: 0 },
+  )
   inspection = {
     id: String(Date.now()),
     status: 'SUCCESS',
@@ -49,10 +62,11 @@ export default defineFakeRoute([
     url: '/api/v1/system/data-quality/database-check/:id/export',
     response: ({ params }) => {
       if (inspection.status !== 'SUCCESS' || params.id !== inspection.id) { return demoError(409, '检查批次已变化') }
+      const hidden = new Set(inspection.findings.filter(r => r.count > 0 && r.count < 5).map(r => r.source === '证件' ? '住院' : r.source))
       return demoOk({
         name: 'mrr-demo-database-check.csv',
         text: `\uFEFF类别,范围,检查项,结果或原因,数量\r\n预检,数据库,只读事务,通过,\r\n预检,数据库,扫描外键,历史行待验证,\r\n${
-          inspection.findings.map(row => [row.source, row.scope, row.item, row.detail, row.count < 5 ? '不足5' : row.source === '住院' ? '已隐藏' : row.count].join(',')).join('\r\n')}`,
+          inspection.findings.map(row => [row.source, row.scope, row.item, row.detail, row.item === '总行数' && hidden.has(row.source) ? '已隐藏' : row.count > 0 && row.count < 5 ? '不足5' : row.count].join(',')).join('\r\n')}`,
       })
     },
   },

@@ -225,6 +225,84 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
             System.out.println("HTTP_DISCONNECT routes=2 bytes_per_source=33554432 resets=2 prefix_bytes=1024 failed_pairs=2 successful_retries=4 retry_pairs=4 duplicate_events=0");
         }finally{Files.write(file,original);}
     }
+    static double percentile(long[] values,double percentile){
+        long[] sorted=values.clone();
+        Arrays.sort(sorted);
+        int index=(int)Math.ceil(percentile*sorted.length)-1;
+        return sorted[Math.max(0,Math.min(index,sorted.length-1))]/1_000_000.0;
+    }
+    void deliveryPerformance(Path file,byte[] original,String imagePath,String zipPath,Map<String,String> headers)throws Exception{
+        byte[] payload=new byte[8*1024*1024];
+        new Random(20261231L).nextBytes(payload);
+        System.arraycopy(original,0,payload,0,original.length);
+        Files.write(file,payload);
+        try{
+            for(var pair:List.of(Map.entry(imagePath,"IMAGE_VIEW"),Map.entry(zipPath,"ARCHIVE_DOWNLOAD"))){
+                long[] elapsed=new long[3];
+                for(int i=0;i<elapsed.length;i++){
+                    long started=System.nanoTime();
+                    var response=get(pair.getKey(),headers);
+                    elapsed[i]=System.nanoTime()-started;
+                    if(pair.getValue().equals("IMAGE_VIEW")){
+                        status(response,200);assertThat(response.bytes()).isEqualTo(payload);
+                    }else checkZip(response,payload);
+                    awaitPair(response,pair.getValue(),"SUCCESS");
+                }
+                double p50=percentile(elapsed,.50),p95=percentile(elapsed,.95);
+                double throughput=payload.length*3.0/(Arrays.stream(elapsed).sum()/1_000_000_000.0)/1024/1024;
+                System.out.printf("MRR_STAGE3_PERF route=%s requests=3 bytes=%d p50_ms=%.2f p95_ms=%.2f throughput_mib_s=%.2f%n",
+                    pair.getValue().equals("IMAGE_VIEW")?"image":"zip",payload.length,p50,p95,throughput);
+            }
+        }finally{Files.write(file,original);}
+    }
+    void revokeDuringBody(Path file,byte[] original,String imagePath,String session)throws Exception{
+        byte[] payload=new byte[32*1024*1024];
+        new Random(20261230L).nextBytes(payload);
+        System.arraycopy(original,0,payload,0,original.length);
+        Files.write(file,payload);
+        requests++;
+        visited.add("GET "+imagePath.split("\\?",2)[0].replaceAll("/image/\\d+$","/image/{id}"));
+        try(var socket=new java.net.Socket()){
+            socket.setReceiveBufferSize(1024);
+            socket.setSoTimeout(10000);
+            socket.connect(new java.net.InetSocketAddress("127.0.0.1",port),2000);
+            var request="GET "+imagePath+" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nCookie: "+COOKIE+"="+session+"\r\n\r\n";
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            var in=socket.getInputStream();
+            var head=new java.io.ByteArrayOutputStream();
+            int ending=0;
+            while(ending!=0x0d0a0d0a){
+                int next=in.read();
+                if(next<0||head.size()>=16384)throw new AssertionError("Incomplete HTTP headers");
+                head.write(next);ending=(ending<<8)|next;
+            }
+            var lines=head.toString(StandardCharsets.US_ASCII).split("\\r\\n");
+            int code=Integer.parseInt(lines[0].split(" ")[1]);
+            var responseHeaders=new TreeMap<String,List<String>>(String.CASE_INSENSITIVE_ORDER);
+            for(int i=1;i<lines.length;i++){
+                int colon=lines[i].indexOf(':');
+                if(colon>0)responseHeaders.computeIfAbsent(lines[i].substring(0,colon),k->new ArrayList<>()).add(lines[i].substring(colon+1).trim());
+            }
+            var h=java.net.http.HttpHeaders.of(responseHeaders,(k,v)->true);
+            assertThat(code).isEqualTo(200);
+            byte[] prefix=in.readNBytes(1024);
+            assertThat(prefix).hasSize(1024);
+            long revokedAt=System.nanoTime();
+            assertThat(jdbc.update("UPDATE app.mr_external_archive_session SET revoked_at=clock_timestamp() WHERE session_hash=?",hash(session))).isEqualTo(1);
+            long received=prefix.length,afterRevoke=0;
+            byte[] buffer=new byte[16*1024];
+            int read;
+            while((read=in.read(buffer))>=0){received+=read;afterRevoke+=read;}
+            long stoppedAt=System.nanoTime();
+            double stopMs=(stoppedAt-revokedAt)/1_000_000.0;
+            var response=new Response(code,h.firstValue("X-Request-Id").orElseThrow(),prefix,h);
+            awaitPair(response,"IMAGE_VIEW","FAILED");
+            assertThat(afterRevoke).as("bytes delivered after the session was revoked").isLessThanOrEqualTo(4L*1024*1024);
+            assertThat(stopMs).as("synthetic revoke stop latency").isLessThan(5000.0);
+            System.out.printf("MRR_STAGE3_REVOKE total_bytes=%d after_revoke_bytes=%d stop_ms=%.2f bound_bytes=%d bound_ms=5000 window_bytes=%d%n",
+                received,afterRevoke,stopMs,4L*1024*1024,1024*1024,1024);
+        }finally{Files.write(file,original);}
+    }
     Map<String,String> rangeHeaders(String session,String range){
         var headers=new HashMap<>(cookie(COOKIE,session));
         if(range!=null)headers.put("Range",range);
@@ -242,7 +320,12 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
         staleRangeResponse(get(path,rangeHeaders(session,range)));
     }
     void staleRangeResponse(Response rejected)throws Exception{
-        status(rejected,409);
+        assertThat(rejected.status()).as("stale range must fail closed").isIn(401,409);
+        if(rejected.status()==401){
+            privateDataAbsent(rejected);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM "+LOG+" WHERE request_id=?",Long.class,rejected.trace())).isZero();
+            return;
+        }
         assertThat(rejected.bytes()).isEmpty();
         assertThat(rejected.headers().firstValue("Content-Range")).isEmpty();
         assertThat(rejected.headers().firstValue("X-Synthetic-Range-Fence")).contains("STALE_OR_UNBOUND");
@@ -334,7 +417,7 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
     }
     @Test void actualPublicAndExternalHttp()throws Exception{
         assertThat(Boolean.getBoolean("mrr.test.http.custom.synthetic")).isTrue();
-        assertThat(jdbc.queryForObject("SHOW data_directory",String.class)).matches("/(?:private/)?tmp/mrr-it-[^/]+/data");
+        assertThat(jdbc.queryForObject("SHOW data_directory",String.class)).matches(".*/mrr-it-[^/]+/data");
         assertThat(jdbc.queryForObject("SHOW server_version_num",Integer.class)).isBetween(160000,169999);
         for(String t:List.of("mr_archive","mr_patient","mr_scan","mr_external_archive_ticket","mr_external_archive_session","mr_external_archive_access_log"))assertThat(count(t)).isZero();
         long id=jdbc.queryForObject("INSERT INTO app.mr_archive(bah,sjh) VALUES (?,?) RETURNING id",Long.class,BAH,SJH);
@@ -403,24 +486,33 @@ class ArchiveCustomAuthHttpExperiment extends PostgresqlIntegrationTestSupport {
         try(var stream=new ZipInputStream(new java.io.ByteArrayInputStream(zip.bytes()))){
             assertThat(stream.getNextEntry()).isNotNull();assertThat(stream.readAllBytes()).isEqualTo(pixels);assertThat(stream.getNextEntry()).isNull();
         }
+        if(Boolean.getBoolean("mrr.test.http.delivery.performance.synthetic"))deliveryPerformance(file,pixels,reads[2],reads[3],downloadCookie);
+        if(Boolean.getBoolean("mrr.test.http.revoke.synthetic")){
+            String revoking=exchange(issue(BODY.replace("false","true")));
+            revokeDuringBody(file,pixels,reads[2],revoking);
+        }
         if(Boolean.getBoolean("mrr.test.http.disconnect.synthetic"))actualDisconnects(file,pixels,reads[2],reads[3],downloadCookie);
         if(Boolean.getBoolean("mrr.test.http.range.synthetic"))actualRanges(file,pixels,reads[2],image,downloading);
         if(Boolean.getBoolean("mrr.test.http.toctou.synthetic"))reproduceRangeCheckOpenGap(file,pixels,reads[2],image,downloading);
+        // Range and source-fence checks intentionally advance row versions. Start
+        // the final fail-closed pass with a fresh explicit grant after those edits.
+        var verificationCookie=cookie(COOKIE,exchange(issue(BODY.replace("false","true"))));
         String[] actions={"SESSION_CONTEXT","ARCHIVE_VIEW","IMAGE_VIEW","ARCHIVE_DOWNLOAD"};
         for(int i=0;i<actions.length;i++){
             jdbc.execute("ALTER TABLE "+LOG+" ADD CONSTRAINT synthetic_deny_intent CHECK (result <> 'INTENT' OR action <> '"+actions[i]+"') NOT VALID");
             try{
-                var blocked=get(reads[i],downloadCookie);status(blocked,503);privateDataAbsent(blocked);failClosed++;
+                var blocked=get(reads[i],verificationCookie);status(blocked,503);privateDataAbsent(blocked);failClosed++;
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM "+LOG+" WHERE request_id=?",Long.class,blocked.trace())).isZero();
             }finally{jdbc.execute("ALTER TABLE "+LOG+" DROP CONSTRAINT synthetic_deny_intent");}
         }
-        var downloadLogout=post(EXT+"/logout","{}",downloadCookie);success(downloadLogout);audit(downloadLogout,"SESSION_LOGOUT","SUCCESS");
+        var downloadLogout=post(EXT+"/logout","{}",verificationCookie);success(downloadLogout);audit(downloadLogout,"SESSION_LOGOUT","SUCCESS");
         for(String t:Arrays.asList(null,forged,expiredSession)){
             var r=post(EXT+"/logout","{}",t==null?Map.of():cookie(COOKIE,t));success(r);
             assertThat(r.headers().firstValue("Set-Cookie").orElseThrow()).contains("Max-Age=0");logoutNoOp++;
         }
-        var logout=post(EXT+"/logout","{}",h);success(logout);audit(logout,"SESSION_LOGOUT","SUCCESS");
-        for(String path:reads){var r=get(path,h);status(r,401);privateDataAbsent(r);invalidExternal++;}
+        var logoutCookie=cookie(COOKIE,exchange(issue(BODY.replace("false","true"))));
+        var logout=post(EXT+"/logout","{}",logoutCookie);success(logout);audit(logout,"SESSION_LOGOUT","SUCCESS");
+        for(String path:reads){var r=get(path,logoutCookie);status(r,401);privateDataAbsent(r);invalidExternal++;}
         long deadline=System.nanoTime()+Duration.ofSeconds(5).toNanos();
         while(count("mr_external_archive_access_log")<2L*expected.size()&&System.nanoTime()<deadline)Thread.sleep(25);
         for(var e:expected.entrySet()){

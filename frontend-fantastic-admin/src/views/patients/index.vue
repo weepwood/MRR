@@ -27,6 +27,7 @@ import { copyText as copyToClipboard } from '@/utils/copy-text'
 import { isSessionAccessDenied } from '@/utils/session-access-denied'
 import { loadEffectiveSystemSettings, readLocalSystemSettings, SYSTEM_SETTINGS_STORAGE_KEY, SYSTEM_SETTINGS_UPDATED_EVENT } from '@/utils/system-settings'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import AdmissionDateCell from './components/AdmissionDateCell.vue'
 import PatientAnalyticsPanel from './components/PatientAnalyticsPanel.vue'
 import PatientEditDialog from './components/PatientEditDialog.vue'
 
@@ -426,7 +427,11 @@ onBeforeUnmount(() => {
             <el-table-column prop="department" label="科室" min-width="140" show-overflow-tooltip />
             <el-table-column prop="bingqu" label="病区" min-width="130" show-overflow-tooltip />
             <el-table-column prop="chuangwei" label="床位" width="90" show-overflow-tooltip />
-            <el-table-column prop="ruyuan" label="入院日期" width="120" show-overflow-tooltip />
+            <el-table-column prop="ruyuan" label="入院日期" width="168">
+              <template #default="{ row }">
+                <AdmissionDateCell :date="row.ruyuan" :time="row.admissiontime" />
+              </template>
+            </el-table-column>
             <el-table-column prop="admissiontime" label="入院时间" width="176" show-overflow-tooltip />
             <el-table-column prop="id" label="ID" width="108" show-overflow-tooltip />
             <el-table-column

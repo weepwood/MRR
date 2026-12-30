@@ -5,7 +5,7 @@ import { visitVisualRoute } from './helpers/visual-route'
 const cases = [
   { route: 'users', key: '申请信息', fixed: { 序号: 64, 用户名: 168, 显示名称: 132, 角色: 88, 凭据状态: 144, 账号状态: 96, 最后登录: 156, 操作: 96 }, elastic: { 申请信息: 176 } },
   { route: 'records', key: '文件名', fixed: { 病案号: 104, 病人序号: 88, 上架号: 96, 页数: 64 }, elastic: { 文件名: 168, 目录: 96, 迁移状态: 120 } },
-  { route: 'patients', key: '身份证号', fixed: { 病案号: 132, 姓名: 112, 身份证号: 220, 床位: 90, 入院日期: 120, 入院时间: 176, ID: 108 }, elastic: { 科室: 140, 病区: 130 } },
+  { route: 'patients', key: '身份证号', fixed: { 病案号: 132, 姓名: 112, 身份证号: 220, 床位: 90, 入院日期: 168, 入院时间: 176, ID: 108 }, elastic: { 科室: 140, 病区: 130 } },
   { route: 'logs', key: '真实请求 URI', fixed: { '访问时间': 176, '用户': 132, '客户端 IP': 148, '方法': 92, '状态码': 92 }, elastic: { 'Request ID': 200, '真实请求 URI': 280 } },
   { route: 'audit-images', key: '访问类型', fixed: { '访问时间': 176, '用户': 132, '病案号': 128, '上架号': 128, '身份证号': 190, '客户端 IP': 148, '状态码': 92 }, elastic: { 访问类型: 160 } },
   { route: 'archive-boxes', key: '实际箱号', fixed: { 病案号: 104, 上架号: 104, 状态: 140, 原计划箱号: 128, 更新时间: 160 }, elastic: { 实际箱号: 140, 备注: 160 } },

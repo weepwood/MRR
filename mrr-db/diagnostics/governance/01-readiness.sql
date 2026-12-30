@@ -56,12 +56,21 @@ WITH required(tbl, cols) AS (VALUES
         ELSE 'OK' END AS result
     FROM foreign_keys f
     UNION ALL
-    SELECT 'trigger.'||v.trg,CASE WHEN EXISTS(
+    SELECT 'trigger.'||CASE WHEN v.trg='zz_mrr_archive_link' THEN v.tbl||'.' ELSE '' END||v.trg,
+      CASE WHEN EXISTS(
         SELECT FROM pg_trigger t WHERE t.tgrelid=to_regclass('app.'||v.tbl)
            AND t.tgname=v.trg AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal
+           AND CASE v.trg
+               WHEN 'trg_mrr_archive_guard_insert' THEN t.tgtype=7 AND t.tgfoid=to_regprocedure('app.check_archive_master_write()')
+               WHEN 'trg_mrr_archive_guard_update' THEN t.tgtype=19 AND t.tgfoid=to_regprocedure('app.check_archive_master_write()')
+               WHEN 'zz_mrr_archive_link' THEN t.tgtype=23 AND t.tgfoid=to_regprocedure('app.check_archive_source_link()')
+               ELSE true END
     ) THEN 'OK' ELSE 'REVIEW_TRIGGERS' END
     FROM (VALUES ('mr_scan','trg_mr_scan_resolve_archive'),('mr_statistics','trg_mr_statistics_sync_archive'),
-                 ('mr_archive_box_record','trg_archive_box_resolve_archive')) v(tbl,trg)
+                 ('mr_archive_box_record','trg_archive_box_resolve_archive'),
+                 ('mr_archive','trg_mrr_archive_guard_insert'),('mr_archive','trg_mrr_archive_guard_update'),
+                 ('mr_scan','zz_mrr_archive_link'),('mr_statistics','zz_mrr_archive_link'),
+                 ('mr_archive_box_record','zz_mrr_archive_link')) v(tbl,trg)
     UNION ALL
     SELECT 'patient_unique_archive_id',CASE WHEN EXISTS(
         SELECT FROM pg_index i JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]

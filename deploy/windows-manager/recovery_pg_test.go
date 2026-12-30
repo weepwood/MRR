@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -71,6 +74,7 @@ func TestRecoveryFixture(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	started := time.Now()
 	r := RecoveryResult{}
 	dir := filepath.Join(d, "trial")
 	if e = v.replay(p, bnd, dir, &r, func(s string) error {
@@ -85,6 +89,12 @@ func TestRecoveryFixture(t *testing.T) {
 				return errTrial
 			}
 			t.Log("IDs restored before delete", ids)
+			row, err := v.tools.safeSQL(db, "BEGIN READ ONLY; SELECT signature || '|' || (SELECT string_agg(action,',' ORDER BY seq) FROM public.asset_event) FROM public.asset_revision WHERE id=1; COMMIT;")
+			if err != nil || !verifySyntheticAssets(d, row) {
+				t.Error("restored assets, key or audit trail did not match the recovery point")
+				return errTrial
+			}
+			t.Log("matched recovered synthetic image, configuration, key and pre-delete events")
 		}
 		return nil
 	}); e != nil {
@@ -96,7 +106,7 @@ func TestRecoveryFixture(t *testing.T) {
 	if !r.Verified || !r.Stopped || r.Last == "" {
 		t.Fatal(r)
 	}
-	t.Log("verified read-only pause and shutdown", r.Last)
+	t.Log("verified read-only pause and shutdown", r.Last, "elapsed", time.Since(started))
 	if e = checkStoppedCopy(filepath.Join(dir, "data"), bnd.System); e != nil {
 		t.Fatal("actual stopped copy", e)
 	}
@@ -112,4 +122,25 @@ func TestRecoveryFixture(t *testing.T) {
 		t.Fatal("temporary credential remained")
 	}
 	t.Log("refused wrong database identity and stopped isolated process")
+}
+
+func verifySyntheticAssets(d, row string) bool {
+	image, imageErr := os.ReadFile(filepath.Join(d, "restored", "image.bin"))
+	cfg, cfgErr := os.ReadFile(filepath.Join(d, "restored", "store.conf"))
+	key, keyErr := os.ReadFile(filepath.Join(d, "escrow", "test.key"))
+	signature, events, ok := strings.Cut(row, "|")
+	expected, err := hex.DecodeString(signature)
+	if !ok || events != "saved,verified" || err != nil || imageErr != nil || cfgErr != nil || keyErr != nil || len(key) != 32 {
+		return false
+	}
+	matches := func(secret, asset, config []byte) bool {
+		mac := hmac.New(sha256.New, secret)
+		mac.Write(asset)
+		mac.Write([]byte{0})
+		mac.Write(config)
+		return hmac.Equal(mac.Sum(nil), expected)
+	}
+	// A mismatched sidecar or wrong key must not pass a database-only recovery.
+	return matches(key, image, cfg) && !matches(make([]byte, 32), image, cfg) &&
+		!matches(key, nil, cfg) && !matches(key, image, nil)
 }

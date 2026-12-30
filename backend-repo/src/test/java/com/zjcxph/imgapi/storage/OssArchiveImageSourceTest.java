@@ -127,6 +127,45 @@ class OssArchiveImageSourceTest {
         verify(reader, org.mockito.Mockito.times(7)).open(ACTUAL_OBJECT_KEY);
     }
 
+    @Test
+    void extractsRelativeKeysFromConfiguredBaseAndPathStyleEndpoint() throws Exception {
+        var reader = mock(OssObjectReader.class);
+        var config = ossProperties();
+        config.setBaseUrl("https://cdn.invalid:9443/assets");
+        config.setEndpoint("https://objects.invalid");
+        var source = new OssArchiveImageSource(reader, new ArchiveImageSourceProperties(), config);
+        when(reader.size("folder/image.png")).thenReturn(91L);
+        when(reader.poolSnapshot()).thenReturn(java.util.Map.of("leased", 0));
+        for (String path : java.util.List.of("https://cdn.invalid:9443/assets/folder/image.png",
+                "https://objects.invalid/mrr-medical-records/folder/image.png")) {
+            var image = new PathDO();
+            image.setSourceType("OSS");
+            image.setSourceRef(path);
+            assertThat(source.supports(image)).isTrue();
+            assertThat(source.size(image)).isEqualTo(91L);
+        }
+        verify(reader, org.mockito.Mockito.times(2)).size("folder/image.png");
+        assertThat(source.runtimeSnapshot()).containsEntry("poolSample", java.util.Map.of("leased", 0));
+    }
+
+    @Test
+    void missingAndMalformedObjectReferencesNeverReachTheSdk() {
+        var reader = mock(OssObjectReader.class);
+        var config = ossProperties();
+        config.setBaseUrl("https://bad url");
+        config.setEndpoint("");
+        var source = new OssArchiveImageSource(reader, new ArchiveImageSourceProperties(), config);
+        assertThat(source.supports(null)).isFalse();
+        for (String path : java.util.List.of("", "https://bad url", "https://example.invalid/x")) {
+            var image = new PathDO();
+            image.setSourceType("OSS");
+            image.setSourceRef(path);
+            assertThat(source.supports(image)).isFalse();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> source.open(image)).isInstanceOf(java.io.IOException.class);
+        }
+        org.mockito.Mockito.verifyNoInteractions(reader);
+    }
+
     private OssProperties ossProperties() {
         OssProperties properties = new OssProperties();
         properties.setEndpoint("oss-cn-hangzhou.aliyuncs.com");

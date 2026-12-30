@@ -210,9 +210,8 @@ func main() {
 		fmt.Println("Verified Microsoft WebView2 x64 offline installer", webview2.Version, webview2.Digest)
 		return
 	}
-	pg, e := os.ReadFile("build/pg16.zip")
-	if e != nil || fmt.Sprintf("%x", sha256.Sum256(pg)) != pgdist.Payload {
-		panic("prepare verified PG16 with go run build.go --prepare-postgres")
+	if err := pgdist.CheckPayload("build/pg16.zip"); err != nil {
+		panic(fmt.Errorf("prepare verified PG16 with go run build.go --prepare-postgres: %w", err))
 	}
 	if err := webview2.Check(installer); err != nil {
 		panic(fmt.Errorf("prepare verified offline payload with go run build.go --prepare-webview2: %w", err))
@@ -256,6 +255,9 @@ func main() {
 
 // Keep the vendor's compressed bytes to make this independent of deflater versions.
 func preparePostgres() error {
+	if err := pgdist.CheckPayload("build/pg16.zip"); !os.IsNotExist(err) {
+		return err
+	}
 	path := "build/pg16-source.zip"
 	if e := os.MkdirAll("build", 0755); e != nil {
 		return e

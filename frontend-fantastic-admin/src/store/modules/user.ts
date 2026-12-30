@@ -179,7 +179,8 @@ export const useUserStore = defineStore('user', () => {
     menuStore.setActived(0)
   }
 
-  async function refreshProfile() {
+  async function refreshProfile(forOutput = false) {
+    if (forOutput && !isSessionVerified.value) { return false }
     const generation = sessionGeneration
     const request = ++profileGeneration
     const originalToken = token.value
@@ -191,9 +192,13 @@ export const useUserStore = defineStore('user', () => {
     })
     if (!res || !isCurrent()) { return false }
     const nextProfile: AuthProfile = (res.data || {}) as AuthProfile
+    if (forOutput && (!isSessionVerified.value || !profile.value.id || nextProfile.id !== profile.value.id
+      || !profile.value.username || nextProfile.username !== profile.value.username)) {
+      return false
+    }
     persistProfile(nextProfile)
     sessionStatus.value = 'verified'
-    return true
+    return !forOutput || (!mustChangePassword.value && (!nextProfile.status || nextProfile.status.toLowerCase() === 'active'))
   }
 
   async function verifySession() {
@@ -263,6 +268,7 @@ export const useUserStore = defineStore('user', () => {
     clearSession,
     verifySession,
     getPermissions,
+    refreshOutputPermissions: () => refreshProfile(true),
     markSessionVerified,
     markPasswordChangeRequired,
     editPassword,

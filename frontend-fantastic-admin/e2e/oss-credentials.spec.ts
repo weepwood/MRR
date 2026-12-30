@@ -88,7 +88,7 @@ test('重启申请仅提交一次，并等待新 bootId 和配置生效', async 
     }
     if (dispatched) { probes++ }
     const changed = dispatched && probes >= 2
-    await route.fulfill({ json: { code: 200, data: { available: true, bootId: changed ? 'new-boot' : 'old-boot', restarting: dispatched && !changed } } })
+    await route.fulfill({ json: { code: 200, data: { available: true, databaseCheck: 'IDLE', bootId: changed ? 'new-boot' : 'old-boot', restarting: dispatched && !changed } } })
   })
   await page.goto('/oss-browser')
   await page.getByRole('button', { name: '配置 OSS 存储' }).click()

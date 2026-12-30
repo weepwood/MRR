@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.mapper;
 
+import com.zjcxph.imgapi.integration.LegacyArchiveRows;
 import com.zjcxph.imgapi.entity.ImageMigrationLog;
 import com.zjcxph.imgapi.entity.Scan;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
@@ -1108,7 +1109,7 @@ class OssMigrationManagementMapperPostgresqlIT extends PostgresqlIntegrationTest
         Scan claimed = scanMapper.findById(first);
         Scan pending = scanMapper.findById(second);
         assertThat(scanMapper.claimManualArchivePage(claimed, "manual-drift")).isOne();
-        jdbcTemplate.update("UPDATE app.mr_archive SET sjh='00731543' WHERE id=?", id);
+        LegacyArchiveRows.update(jdbcTemplate, "UPDATE app.mr_archive SET sjh='00731543' WHERE id=?", id);
         assertThat(scanMapper.resolveManualMigrationArchive("731542", "")).isNull();
         assertThat(scanMapper.claimManualArchivePage(pending, "manual-stale")).isZero();
         assertThat(scanMapper.completeManualArchivePage(claimed, 1, "manual-drift", "synthetic-key", 17L, "synthetic-md5")).isZero();

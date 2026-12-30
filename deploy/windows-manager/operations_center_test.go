@@ -17,7 +17,7 @@ func TestDrainGates(t *testing.T) {
 			tries, confirmations := 0, 0
 			q.workload = func(task) TaskCheck {
 				tries++
-				check := TaskCheck{State: "clear", Items: make([]WorkItem, len(workSources)), sampled: time.Now()}
+				check := TaskCheck{State: "clear", DatabaseCheck: "IDLE", Items: make([]WorkItem, workCount), sampled: time.Now()}
 				if scenario == "busy" || scenario == "late" && tries > 1 || scenario == "becameBusy" && tries >= 3 {
 					check.Items[7].InFlight = 1
 					return check
@@ -102,7 +102,7 @@ func TestInstallIncident(t *testing.T) {
 }
 func TestTaskRowsAndArchiveSafety(t *testing.T) {
 	var lines []string
-	for i := range workSources {
+	for i := range workCount {
 		lines = append(lines, fmt.Sprintf("%d|0|0|", i))
 	}
 	lines[1] = "1|1|0|2026-12-29 09:50:36"
@@ -164,7 +164,7 @@ func TestIsolatedOperations(t *testing.T) {
 		t.Fatal("scheduled read-only evidence", d.Probes)
 	}
 	w, err := l.Workload(q.root)
-	if err != nil || w.State != "busy" || len(w.Items) != 8 || w.Items[1].Queued != 1 || w.Items[7].InFlight != 1 {
+	if err != nil || w.State != "busy" || len(w.Items) != workCount || w.Items[1].Queued != 1 || w.Items[7].InFlight != 1 {
 		t.Fatal(w, err)
 	}
 	action := func(op, id, digest string) {
@@ -335,5 +335,54 @@ func TestRejectUnsafeRecovery(t *testing.T) {
 		if _, e := l.RecoverService(q.root, gateway); e == nil || len(pc.calls) != 0 {
 			t.Fatal(condition, "unsafe service recovery")
 		}
+	}
+}
+
+func TestFreshCheckFromSameBuildRequired(t *testing.T) {
+	m := manifest{Version: "1.2.20", Commit: strings.Repeat("b", 40)}
+	now := time.Now()
+	for _, phase := range []string{"IDLE", "PREFLIGHT", "RUNNING", "CANCELLING", "UNKNOWN", "COMPLETED", ""} {
+		body := []byte(fmt.Sprintf(`{"build":{"version":"1.2.20"},"git":{"commit":{"id":"bbbbbbb"}},"databaseCheck":{"phase":%q,"sampledAt":%d}}`, phase, now.UnixMilli()))
+		full := strings.Replace(string(body), `"id":"bbbbbbb"`, `"id":{"full":"`+m.Commit+`","abbrev":"bbbbbbb"}`, 1)
+		mismatch := strings.Replace(full, `"abbrev":"bbbbbbb"`, `"abbrev":"aaaaaaa"`, 1)
+		want := phase
+		if phase == "" || phase == "COMPLETED" {
+			want = "UNKNOWN"
+		}
+		if checkPhase(m, []byte(full), now, now) != want || checkPhase(m, []byte(mismatch), now, now) != "UNKNOWN" ||
+			checkPhase(m, body, now, now) != want || checkPhase(m, body, now.Add(time.Millisecond), now.Add(time.Second)) != "UNKNOWN" ||
+			checkPhase(m, body, now.Add(-time.Second), now.Add(-time.Millisecond)) != "UNKNOWN" ||
+			checkPhase(manifest{Version: m.Version, Commit: strings.Repeat("a", 40)}, body, now, now) != "UNKNOWN" {
+			t.Fatal(phase)
+		}
+	}
+}
+func TestCheckNeverAuthorizesEarlyStop(t *testing.T) {
+	for _, phase := range []string{"PREFLIGHT", "RUNNING", "CANCELLING", "UNKNOWN", "", "IDLE"} {
+		t.Run(phase, func(t *testing.T) {
+			pc, q := installedFixture(t)
+			pc.calls = nil
+			items := make([]WorkItem, workCount)
+			q.workload = func(task) TaskCheck {
+				return TaskCheck{State: "clear", DatabaseCheck: phase, Items: items, sampled: time.Now()}
+			}
+			q.confirm = func(msg string) bool { return !strings.Contains(msg, "任务状态未知") }
+			if phase == "IDLE" {
+				if q.checkTasks().State != "clear" {
+					t.Fatal("idle")
+				}
+				items[workCount-1].InFlight = 1
+			}
+			if phase == "" || phase == "UNKNOWN" {
+				if q.checkTasks().State != "unknown" {
+					t.Fatal("missing observation")
+				}
+			} else if q.checkTasks().State != "busy" {
+				t.Fatal("in flight")
+			}
+			if q.apply(stop) == nil || len(pc.calls) > 0 {
+				t.Fatal("stopped prematurely")
+			}
+		})
 	}
 }

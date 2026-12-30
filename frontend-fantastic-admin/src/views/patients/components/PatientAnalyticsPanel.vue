@@ -26,6 +26,7 @@ import useAuth from '@/utils/composables/useAuth'
 import { isObservedCount } from '@/utils/display-format'
 import { requiresSjhForBah, toMedicalRecordCodeSearchTerm } from '@/utils/medical-record-code'
 import { tableSequenceColumn } from '@/utils/table-sequence'
+import AdmissionDateCell from './AdmissionDateCell.vue'
 
 const props = withDefaults(defineProps<{
   refreshKey?: number
@@ -219,7 +220,7 @@ onMounted(() => {
         icon="i-lucide:calendar-days"
         :label="`${summary.year ?? currentYear} 年不同病案号`"
         :value="summary.yearArchives"
-        note="按入院日期统计不同病案号，非住院份数"
+        note="优先入院日期，缺失时取入院时间中的日期。按病案号计，非住院份数"
       />
       <MrrMetricCard
         icon="i-lucide:id-card"
@@ -274,7 +275,11 @@ onMounted(() => {
             </template>
           </el-table-column>
           <el-table-column prop="name" label="姓名" min-width="100" />
-          <el-table-column prop="ruyuan" label="入院日期" min-width="120" />
+          <el-table-column prop="ruyuan" label="入院日期" min-width="168">
+            <template #default="{ row }">
+              <AdmissionDateCell :date="row.ruyuan" :time="row.admissiontime" />
+            </template>
+          </el-table-column>
           <el-table-column prop="admissiontime" label="入院时间" min-width="170" />
           <el-table-column prop="department" label="科室" min-width="140" show-overflow-tooltip />
           <el-table-column prop="bingqu" label="病区" min-width="130" show-overflow-tooltip />

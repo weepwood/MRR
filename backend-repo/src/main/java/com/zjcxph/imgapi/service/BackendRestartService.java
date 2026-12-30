@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class BackendRestartService {
     private final String bootId = UUID.randomUUID().toString();
     private final BackendRestartGate gate;
+    private final DatabaseCheckService checks;
     private final BackendRestartLauncher launcher;
     private final JdbcTemplate jdbc;
     private final MedicalAccess access;
@@ -25,14 +26,17 @@ public class BackendRestartService {
     private final TransactionTemplate transaction;
 
     public BackendRestartService(BackendRestartGate gate, BackendRestartLauncher launcher, JdbcTemplate jdbc,
-            MedicalAccess access, AuthUserMapper users, LoginRateLimiter limiter, PlatformTransactionManager manager) {
+            MedicalAccess access, AuthUserMapper users, LoginRateLimiter limiter, PlatformTransactionManager manager,
+            DatabaseCheckService checks) {
+        this.checks = checks;
         this.gate = gate; this.launcher = launcher; this.jdbc = jdbc; this.access = access;
         this.users = users; this.limiter = limiter;
         this.transaction = new TransactionTemplate(manager);
         this.transaction.setTimeout(10);
     }
     public Map<String, Object> status() {
-        return Map.of("available", launcher.available(), "bootId", bootId, "restarting", gate.isRestarting());
+        return Map.of("available", launcher.available(), "bootId", bootId, "restarting", gate.isRestarting(),
+                "databaseCheck", checks.drainState());
     }
     public Map<String, Object> request(String password) {
         if (!launcher.available()) throw new BusinessException(503, "服务器未启用网页重启");
@@ -55,8 +59,15 @@ public class BackendRestartService {
                 if (!launcher.provisioned()) throw new BusinessException(503, "运维重启任务不可用");
                 if (!gate.begin()) throw new BusinessException(409, "有写请求正在执行或已申请重启，请稍后核对");
                 acquired[0] = true;
+                // Once the request gate is closed, no further Start POST can be admitted.
+                if (!"IDLE".equals(checks.drainState())) {
+                    throw new BusinessException(409, "一键检查尚未确认结束，请等待或取消后重新核对");
+                }
                 Boolean busy = jdbc.queryForObject("""
-                    SELECT EXISTS(SELECT 1 FROM app.migration_job WHERE status IN ('pending','running','cancelling'))
+                    SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_locks
+                        WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                        AND classid=1297240657 AND objid=1 AND objsubid=2 AND granted)
+                        OR EXISTS(SELECT 1 FROM app.migration_job WHERE status IN ('pending','running','cancelling'))
                         OR EXISTS(SELECT 1 FROM app.mr_scan WHERE migration_status='migrating')
                         OR EXISTS(SELECT 1 FROM app.archive_export_job WHERE status IN ('PENDING','PROCESSING'))
                         OR EXISTS(SELECT 1 FROM app.mr_smart_classification_job WHERE status IN ('PENDING','RUNNING','CANCEL_REQUESTED'))

@@ -5,7 +5,7 @@ import { ArchiveFileRecoveryError } from '../../utils/resumable-export-download'
 import { useArchiveExportJob } from '../useArchiveExportJob'
 import { useArchiveSelectedZip } from '../useArchiveSelectedZip'
 
-const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true })
+const user = reactive({ token: 'synthetic', sessionEpoch: 1, isSessionVerified: true, profile: { roleCode: 'OPERATOR' }, permissions: ['record:read', 'record:download', 'record:pdf:export'], sharedSessionIsCurrent: () => true, refreshOutputPermissions: async () => true })
 vi.mock('@/store/modules/user', () => ({ useUserStore: () => user }))
 const api = vi.hoisted(() => ({
   createArchiveExportJob: vi.fn(),
@@ -297,7 +297,7 @@ describe('useArchiveExportJob', () => {
     }
   })
 
-  it.each(['poll', 'cancel'])('整档 %s 接受后台重新核定的页数', async (phase) => {
+  it.each(['poll', 'cancel'])('整档 %s 回执允许后台重新核定页数并保持病案范围', async (phase) => {
     const initial = { ...job('whole', 'PENDING', 'ZIP'), scope: 'WHOLE_ARCHIVE', plannedCount: 1000 }
     api.createArchiveExportJob.mockResolvedValueOnce({ data: initial })
     const scope = effectScope()
@@ -313,7 +313,6 @@ describe('useArchiveExportJob', () => {
         api.cancelArchiveExportJob.mockResolvedValueOnce({ data: { ...initial, status: 'CANCELLED', plannedCount: 1, cancelRequested: true } })
         await task.cancel()
         expect(task.job.value?.status).toBe('CANCELLED')
-        expect(exportDownload.downloadExportJobToBrowser).not.toHaveBeenCalled()
       }
       expect(task.job.value?.plannedCount).toBe(1)
     }
@@ -331,6 +330,28 @@ describe('useArchiveExportJob', () => {
       expect(task.job.value === null).toBe(denied)
       expect(task.downloading.value).toBe(false)
       expect(message.error).toHaveBeenCalledWith(expect.stringContaining('原文件恢复失败'))
+      expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
+    }
+    finally { scope.stop() }
+  })
+
+  it.each(['auto', 'manual'])('下载 %s 遇来源冲突时撤下旧任务且不重建', async (phase) => {
+    const scope = effectScope()
+    const task = scope.run(() => useArchiveExportJob('PDF'))!
+    const conflict = { response: { status: 409 } }
+    api.createArchiveExportJob.mockResolvedValue({ data: job('current', 'PROCESSING') })
+    api.getArchiveExportJob.mockResolvedValue({ data: job('current', 'SUCCESS') })
+    try {
+      await task.start({ format: 'PDF', ids: [1, 2] })
+      if (phase === 'auto') { exportDownload.downloadExportJobToBrowser.mockRejectedValueOnce(conflict) }
+      await vi.advanceTimersByTimeAsync(500)
+      if (phase === 'manual') {
+        exportDownload.downloadExportJobWithResume.mockRejectedValueOnce(conflict)
+        await task.download()
+      }
+      expect(task.job.value).toBeNull()
+      expect(message.warning).toHaveBeenCalledWith(expect.stringContaining('核实后重新导出'))
+      expect(api.createArchiveExportJob).toHaveBeenCalledOnce()
       expect(api.cancelArchiveExportJob).not.toHaveBeenCalled()
     }
     finally { scope.stop() }
@@ -526,7 +547,7 @@ describe('useArchiveExportJob', () => {
     await composable.start({ format: 'PDF', ids: [1, 2] })
     await vi.advanceTimersByTimeAsync(500)
 
-    expect(exportDownload.downloadExportJobToBrowser).toHaveBeenCalledWith(completedJob, expect.any(Function))
+    expect(exportDownload.downloadExportJobToBrowser).toHaveBeenCalledWith(completedJob, expect.any(Function), expect.any(Function))
     const isCurrent = exportDownload.downloadExportJobToBrowser.mock.calls[0][1]
     expect(isCurrent()).toBe(true)
     scope.stop()

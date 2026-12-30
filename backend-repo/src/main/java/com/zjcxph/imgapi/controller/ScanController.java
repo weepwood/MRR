@@ -1,6 +1,7 @@
 package com.zjcxph.imgapi.controller;
 
 import com.zjcxph.imgapi.annotation.RequirePermissions;
+import com.zjcxph.imgapi.common.ArchiveDelivery;
 import com.zjcxph.imgapi.common.Result;
 import com.zjcxph.imgapi.dto.req.BatchDownloadRequest;
 import com.zjcxph.imgapi.dto.req.ScanRequest;
@@ -255,7 +256,9 @@ public class ScanController {
             return ResponseEntity.badRequest().build();
         }
 
-        StreamingResponseBody body = outputStream -> archiveExportService.writeBatchZip(export, outputStream);
+        Runnable recheck = ArchiveDelivery.capture("record:download");
+        StreamingResponseBody body = outputStream ->
+                archiveExportService.writeBatchZip(export, ArchiveDelivery.checked(outputStream, recheck));
         String fileName = "scan-batch-" + System.currentTimeMillis() + ".zip";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"")

@@ -345,11 +345,16 @@ public class DataExchangeExportService {
         // Compute the page boundary before the first byte, not after the servlet has
         // committed. The window sees only the bounded N + 1 candidates, not the table.
         sql.append(" order by id limit ").append(EXPORT_LIMIT + 1);
+        // Repeated nth_value probes into a spilled window are expensive. IDs are unique and
+        // ascending, so the largest ID among the first N rows is exactly the resume cursor.
+        // The N+1 probe contributes to volume_rows only, even when IDs contain gaps.
         String page = """
-                select candidate.*, count(*) over frame as volume_rows,
-                       nth_value(id, %d) over frame as last_exported
-                from (%s) candidate
-                window frame as (order by id rows between unbounded preceding and unbounded following)
+                select numbered.*, count(*) over () as volume_rows,
+                       max(id) filter (where export_row <= %d) over () as last_exported
+                from (
+                    select candidate.*, row_number() over (order by id) as export_row
+                    from (%s) candidate
+                ) numbered
                 order by id limit %d
                 """.formatted(EXPORT_LIMIT, sql, EXPORT_LIMIT);
         try {

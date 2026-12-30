@@ -100,6 +100,23 @@ class DatabaseCheckServiceTest {
         assertThatThrownBy(() -> checks.export(id)).isInstanceOf(BusinessException.class);
     }
 
+    @Test void absentWorkerResultCannotReplaceAnEarlierSuccessWithAnEmptyDownload() {
+        when(query.execute(any(),anyInt())).thenReturn(DatabaseCheckReport.validate(data()))
+                .thenReturn(List.of()).thenReturn(null);
+        String oldId = checks.start().id();
+        job.get().run();
+        assertThat(checks.latest().status()).isEqualTo("SUCCESS");
+        for (int i=0; i<2; i++) {
+            var current = checks.start();
+            job.get().run();
+            assertThat(checks.latest().status()).isEqualTo("FAILED");
+            assertThat(checks.latest().message()).contains("核对失败");
+            assertThat(checks.latest().findings()).isEmpty();
+            assertThatThrownBy(() -> checks.export(current.id())).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> checks.export(oldId)).isInstanceOf(BusinessException.class);
+        }
+    }
+
     @Test void maintenanceAndPermissionBoundary() {
         when(maintenance.isEnabled()).thenReturn(true);
         assertThatThrownBy(checks::start).isInstanceOf(BusinessException.class);

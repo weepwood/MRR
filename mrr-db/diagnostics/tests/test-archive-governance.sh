@@ -117,6 +117,30 @@ SQL
 for file in "$dir"/*.sql; do
   sql audit_fixture --csv -f "$file" > "$work/$(basename "$file").csv"
 done
+# Mutate the statement in the private lab only. No partial ledger is usable after failure.
+python3 - "$dir/02-summary.sql" "$work" <<'PY'
+import sys
+from pathlib import Path
+sql, work = Path(sys.argv[1]).read_text(), Path(sys.argv[2])
+omit = "select * from observed where activity<>'失效'"
+extra = " union all (select * from observed where activity='有效' and n=1 limit 1)"
+for name, query in [('omit',omit),('double','select * from observed'+extra),('shift',omit+extra)]:
+    faulty = sql.replace("FROM observed GROUP BY", "FROM (" + query + ") faulty GROUP BY")
+    assert faulty != sql
+    (work / f'fault-{name}.sql').write_text(faulty)
+resolver = "app.resolve_archive_identity_v1(pairs.bah,pairs.sjh)"
+for name, suffix in [('missing',' where false'),('duplicate',' union all select * from '+resolver)]:
+    faulty = sql.replace(resolver,"(select * from "+resolver+suffix+")")
+    assert faulty != sql
+    (work / f'fault-{name}.sql').write_text(faulty)
+PY
+for fault in "$work"/fault-*.sql; do
+  sql audit_fixture --csv -f "$fault" > "$work/fault.csv"
+  test "$(wc -l < "$work/fault.csv")" -eq 2
+  grep -q '^核对,全部,STOP,INTEGRITY_FAILED,,核对失败' "$work/fault.csv"
+  if python3 "$dir/compare.py" "$work/empty.csv" "$work/fault.csv" >/dev/null 2>&1; then exit 1; fi
+done
+echo 'PASS fail closed on omitted, duplicate, shifted totals and missing or duplicate pair resolutions'
 sql fixture <<'SQL'
 BEGIN;
 SET LOCAL session_replication_role=replica;

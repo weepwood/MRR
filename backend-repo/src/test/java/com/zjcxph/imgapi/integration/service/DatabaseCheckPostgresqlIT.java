@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.integration.service;
 
+import com.zjcxph.imgapi.exception.BusinessException;
 import com.zjcxph.imgapi.integration.PostgresqlIntegrationTestSupport;
 import com.zjcxph.imgapi.service.*;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 @MybatisTest
@@ -53,47 +55,91 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
         }
     }
 
-    // T03: use an independent source oracle. A self-consistent report can still be wrong.
-    @Test
-    @Transactional
-    void comparesClassificationFaultsWithTheActualSourceByActivity() throws Exception {
-        jdbc.execute("truncate app.mr_scan cascade");
+    private String summary() throws Exception {
+        return new org.springframework.core.io.ClassPathResource("governance/summary.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    // Change only this test instance. The app never accepts a query from the client.
+    private DatabaseCheckService withSummary(String sql, int seconds, java.util.concurrent.Executor executor)
+            throws Exception {
+        var query = new DatabaseCheckQuery(jdbc, transactions, new CensusExecutionGate(jdbc,0));
+        org.springframework.test.util.ReflectionTestUtils.setField(query, "summary", sql);
+        return new DatabaseCheckService(query, executor, mock(DeploymentReadinessService.class),
+                mock(MaintenanceModeService.class), seconds, true);
+    }
+
+    private void rejected(DatabaseCheckService service, String message) {
+        var result = service.start();
+        assertThat(result.status()).as(result.message()).isEqualTo("FAILED");
+        assertThat(result.message()).contains(message);
+        assertThat(result.findings()).isEmpty();
+        assertThatThrownBy(() -> service.export(result.id())).isInstanceOf(BusinessException.class);
+    }
+
+    @Test void comparesClassificationFaultsWithTheActualSourceByActivity() throws Exception {
+        // The worker requires its own read-only transaction. Isolate these two committed fixtures.
         jdbc.update("""
                 insert into app.mr_scan(bah,sjh,uploadflag,filename) values
-                ('19103001','907001',1,'one.jpg'), ('19103001','907001',0,'two.jpg')
+                ('19103001','907001',1,'t06-one.jpg'), ('19103001','907001',0,'t06-two.jpg')
                 """);
-        var source = jdbc.queryForObject("""
-                select count(*), count(*) filter(where uploadflag<>0), count(*) filter(where uploadflag=0)
-                from app.mr_scan
-                """, (rs, n) -> new ScanCounts(rs.getLong(1), rs.getLong(2), rs.getLong(3)));
-        assertThat(source).isEqualTo(new ScanCounts(2,1,1));
-        var sql = new org.springframework.core.io.ClassPathResource("governance/summary.sql")
-                .getContentAsString(StandardCharsets.UTF_8);
-        assertThat(scanCounts(sql)).isEqualTo(source);
-        var faults = java.util.Map.of(
-                "select * from observed where activity<>'失效'", new ScanCounts(1,1,0),
-                "select * from observed union all select * from observed where activity='有效'", new ScanCounts(3,2,1),
-                "select * from observed where activity<>'失效' union all select * from observed where activity='有效'",
-                new ScanCounts(2,2,0));
-        for (var fault : faults.entrySet()) {
-            String mutated = sql.replace("FROM observed GROUP BY", "FROM (" + fault.getKey() + ") faulty GROUP BY");
-            assertThat(mutated).isNotEqualTo(sql);
-            var result = scanCounts(mutated);
-            assertThat(result).isEqualTo(fault.getValue()).isNotEqualTo(source);
+        try {
+            String filter = " where filename in ('t06-one.jpg','t06-two.jpg')";
+            var source = jdbc.queryForMap("""
+                    select count(*) n,count(*) filter(where uploadflag<>0) active,
+                        count(*) filter(where uploadflag=0) inactive from app.mr_scan
+                    """ + filter);
+            assertThat(source).containsEntry("n",2L).containsEntry("active",1L).containsEntry("inactive",1L);
+            String sql = summary().replace("FROM app.mr_scan GROUP BY", "FROM app.mr_scan" + filter + " GROUP BY");
+            var control = withSummary(sql,90,Runnable::run).start();
+            assertThat(control.status()).as(control.message()).isEqualTo("SUCCESS");
+            var counts = control.findings().stream().filter(f -> "扫描".equals(f.source())).collect(
+                    java.util.stream.Collectors.groupingBy(DatabaseCheckReport.Finding::scope,
+                            java.util.stream.Collectors.summingLong(DatabaseCheckReport.Finding::count)));
+            assertThat(counts).containsExactlyInAnyOrderEntriesOf(java.util.Map.of("全部",2L,"有效",1L,"失效",1L));
+            for (String fault : java.util.List.of(
+                    "select * from observed where activity<>'失效'",
+                    "select * from observed union all select * from observed where activity='有效'",
+                    "select * from observed where activity<>'失效' union all select * from observed where activity='有效'")) {
+                String mutated = sql.replace("FROM observed GROUP BY", "FROM (" + fault + ") faulty GROUP BY");
+                assertThat(mutated).isNotEqualTo(sql);
+                rejected(withSummary(mutated,90,Runnable::run),"核对失败");
+            }
+            String resolver = "app.resolve_archive_identity_v1(pairs.bah,pairs.sjh)";
+            for (String fault : java.util.List.of(" where false", " union all select * from " + resolver)) {
+                String mutated = sql.replace(resolver, "(select * from " + resolver + fault + ")");
+                assertThat(mutated).isNotEqualTo(sql);
+                rejected(withSummary(mutated,90,Runnable::run),"核对失败");
+            }
+        } finally {
+            jdbc.update("delete from app.mr_scan where filename in ('t06-one.jpg','t06-two.jpg')");
+            jdbc.update("delete from app.mr_archive where bah='19103001' and sjh='907001'");
         }
     }
 
-    private record ScanCounts(long total, long active, long inactive) {}
-
-    private ScanCounts scanCounts(String sql) {
-        var rows = jdbc.query(sql, (rs, n) -> new DatabaseCheckReport.Observation(
-                rs.getString("source"), rs.getString("scope"), rs.getString("link_state"),
-                rs.getString("finding"), rs.getLong("row_count")));
-        var report = DatabaseCheckReport.validate(rows);
-        java.util.function.ToLongFunction<String> count = scope -> report.stream()
-                .filter(f -> f.source().equals("扫描") && f.scope().equals(scope))
-                .mapToLong(DatabaseCheckReport.Finding::count).sum();
-        return new ScanCounts(count.applyAsLong("全部"), count.applyAsLong("有效"), count.applyAsLong("失效"));
+    @Test void noResultTimeoutAndCancellationCannotPublishOrDownload() throws Exception {
+        rejected(withSummary("select * from (" + summary() + ") q where false",90,Runnable::run),"核对失败");
+        String slow = "select * from pg_sleep(10) /* t06_cancel_fixture */";
+        rejected(withSummary(slow,1,Runnable::run),"超时");
+        try (var workers = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var checks = withSummary(slow,30,workers);
+            var id = checks.start().id();
+            try {
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(() ->
+                        jdbc.queryForObject("""
+                                select exists (select 1 from pg_stat_activity where pid<>pg_backend_pid()
+                                    and state='active' and query like '%t06_cancel_fixture%')
+                                """, Boolean.class));
+                assertThat(checks.start().id()).isEqualTo(id);
+            } finally {
+                checks.cancel(id);
+            }
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5))
+                    .until(() -> "CANCELLED".equals(checks.latest().status()));
+            assertThat(checks.latest().findings()).isEmpty();
+            assertThatThrownBy(() -> checks.export(id)).isInstanceOf(BusinessException.class);
+        }
+        assertThat(service().start().status()).isEqualTo("SUCCESS");
     }
 
     @Test void competingGovernanceLockRejectsTask() throws Exception {
@@ -103,6 +149,7 @@ class DatabaseCheckPostgresqlIT extends PostgresqlIntegrationTestSupport {
             var result = checks.start();
             assertThat(result.status()).isEqualTo("FAILED");
             assertThat(result.message()).contains("其他治理任务");
+            assertThatThrownBy(() -> checks.export(result.id())).isInstanceOf(BusinessException.class);
             assertThat(result.findings()).isEmpty();
         });
     }

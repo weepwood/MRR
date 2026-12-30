@@ -56,6 +56,33 @@ function failed(reason: unknown) {
   error.value = isSessionAccessDenied(reason) ? '检查权限已变化' : '未取得最新结果，请刷新'
 }
 
+// The database validates the independent source counts. Check the received report for truncation.
+function completeReport(rows: DatabaseCheck['findings']) {
+  const sources = ['主档', '住院', '扫描', '装箱', '统计']
+  const totals = new Map<string, number>()
+  const parts = new Map<string, number>()
+  const cross = new Set<string>()
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const key = JSON.stringify([row.source, row.scope, row.item, row.detail])
+    if (!Number.isSafeInteger(row.count) || row.count < 0 || seen.has(key)) { return false }
+    seen.add(key)
+    if (row.item === '交叉检查') {
+      cross.add(row.detail)
+      continue
+    }
+    if (!sources.includes(row.source)) { return false }
+    if (row.item === '总行数') {
+      if (totals.has(row.source) || row.scope !== '全部' || row.detail !== '合计') { return false }
+      totals.set(row.source, row.count)
+    }
+    else {
+      parts.set(row.source, (parts.get(row.source) ?? 0) + row.count)
+    }
+  }
+  return cross.size === 5 && sources.every(source => totals.get(source) === (parts.get(source) ?? 0))
+}
+
 async function check(action: 'read' | 'start' | 'cancel') {
   if (!current(generation) || busy.value || exporting.value) { return }
   if (action === 'start' && pending.value) { return }
@@ -75,8 +102,13 @@ async function check(action: 'read' | 'start' | 'cancel') {
     if (!current(version)) { return }
     const data = response.data
     if (!data || !Object.keys(labels).includes(data.status) || !Array.isArray(data.guards) || !Array.isArray(data.findings)
-      || (data.status !== 'IDLE' && !data.id) || (data.status === 'SUCCESS' && (!data.findings.length || !data.guards.length))) {
+      || (data.status !== 'IDLE' && !data.id) || (data.status === 'SUCCESS' && (!data.guards.length || !completeReport(data.findings)))) {
       throw new Error('检查响应不完整')
+    }
+    if (pending.value && id && data.id !== id) {
+      reset()
+      error.value = '检查批次已变化，请刷新'
+      return
     }
     error.value = ''
     report.value = data

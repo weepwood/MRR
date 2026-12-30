@@ -20,7 +20,10 @@ const completed = {
   status: 'SUCCESS',
   completedAt: '2026-12-30T12:00:00Z',
   guards: [{ item: '只读事务', result: '通过' }],
-  findings: [{ source: '主档', item: '总行数', scope: '全部', detail: '合计', count: 1 }],
+  findings: [
+    ...['主档', '住院', '扫描', '装箱', '统计'].map(source => ({ source, item: '总行数', scope: '全部', detail: '合计', count: 0 })),
+    ...['同一上架号不同证件', '缺少证件', '证件格式待核', '同一主档多条登记', '已挂主档无有效扫描'].map(detail => ({ source: '证件', item: '交叉检查', scope: '住院行', detail, count: 0 })),
+  ],
 }
 const running = { ...completed, status: 'RUNNING', completedAt: undefined, findings: [] }
 
@@ -110,6 +113,46 @@ describe('数据库检查与脱敏导出', () => {
     await flushPromises()
     expect(save).not.toHaveBeenCalled()
     expect(wrapper.text()).not.toContain('查看结果')
+    wrapper.unmount()
+  })
+
+  it.each([
+    completed.findings.slice(1),
+    completed.findings.slice(0, -1),
+    [...completed.findings, completed.findings[0]],
+    [...completed.findings, { source: '扫描', item: '未关联', scope: '有效', detail: '无候选', count: 1 }],
+  ].map(findings => ({ findings })))('残缺、重复或合计不符的成功响应不能下载 %#', async ({ findings }) => {
+    api.getDatabaseCheck.mockResolvedValue({ data: { ...completed, findings } })
+    const { wrapper, button } = panel()
+    await flushPromises()
+    expect(button('导出').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).not.toContain('检查完成')
+    expect(wrapper.text()).not.toContain('查看结果')
+    wrapper.unmount()
+  })
+
+  it('轮询期间被另一批次替换时不自动采用新批次', async () => {
+    api.getDatabaseCheck.mockResolvedValueOnce({ data: running }).mockResolvedValue({ data: { ...completed, id: 'check-b' } })
+    const { wrapper, button } = panel()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.text()).toContain('批次已变化')
+    expect(button('导出').attributes('disabled')).toBeDefined()
+    await button('刷新状态').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('检查完成')
+    wrapper.unmount()
+  })
+
+  it('核对失败只展示原因和预检，禁止继续导出', async () => {
+    api.getDatabaseCheck.mockResolvedValue({ data: { ...completed, status: 'FAILED', message: '汇总核对失败', findings: [] } })
+    const { wrapper, button } = panel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('检查未完成')
+    expect(wrapper.text()).toContain('汇总核对失败')
+    await button('查看结果').trigger('click')
+    expect(wrapper.find('table').exists()).toBe(false)
+    expect(button('导出').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
 

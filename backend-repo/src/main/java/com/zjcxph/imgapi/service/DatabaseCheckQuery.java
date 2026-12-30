@@ -58,7 +58,7 @@ public class DatabaseCheckQuery {
             try {
                 jdbc.query(summary, run::bind, (RowCallbackHandler) rs -> {
                     long count = rs.getLong("row_count");
-                    if (rs.wasNull() || rows.size() >= 512) throw new IllegalStateException("汇总格式不正确");
+                    if (rs.wasNull() || rows.size() >= 512) throw new DatabaseCheckReport.Incomplete();
                     rows.add(new DatabaseCheckReport.Observation(rs.getString("source"), rs.getString("scope"),
                             rs.getString("link_state"), rs.getString("finding"), count));
                 });

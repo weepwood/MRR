@@ -48,8 +48,12 @@ public final class DatabaseCheckReport {
             "扫描", Set.of("有效","失效","状态未知"), "装箱", Set.of("正常","其他状态"));
     private DatabaseCheckReport() {}
 
+    static final class Incomplete extends IllegalStateException {
+        Incomplete() { super("数据库检查核对失败"); }
+    }
+
     private static void require(boolean valid) {
-        if (!valid) throw new IllegalStateException("数据库检查汇总不完整");
+        if (!valid) throw new Incomplete();
     }
 
     public static List<Guard> guards(Map<String,String> rows) {
@@ -81,6 +85,7 @@ public final class DatabaseCheckReport {
             var reason = row.reason();
             var scope = row.scope();
             long n = row.count();
+            require(source != null && scope != null && state != null && reason != null);
             require(n >= 0 && keys.add(List.of(source,scope,state,reason)));
             if ("CROSS_CHECK".equals(state)) {
                 var cross = CROSS.get(reason);

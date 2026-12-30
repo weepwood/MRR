@@ -70,7 +70,10 @@ public class DatabaseCheckService {
             if (!available()) throw new BusinessException(503,"检查暂停");
             run.ensureActive();
             var findings = query.execute(run, seconds);
+            if (findings == null || findings.isEmpty()) throw new DatabaseCheckReport.Incomplete();
             run.finish("SUCCESS", "", findings);
+        } catch (DatabaseCheckReport.Incomplete ex) {
+            run.finish("FAILED","汇总核对失败，请核查来源计数、编号解析和结果完整性",List.of());
         } catch (CancellationException ex) {
             run.finish("CANCELLED","检查已取消",List.of());
         } catch (QueryTimeoutException | TransactionTimedOutException ex) {

@@ -26,14 +26,24 @@ WITH sources(kind, activity, target, bah, sjh, n) AS MATERIALIZED (
                archive_id, bah, sjh, count(*) AS n
         FROM app.mr_scan GROUP BY 1,2,3,4
     ) grouped_scan
+), baseline AS MATERIALIZED (
+    -- Count before any candidate or master join. n is the original scan row weight.
+    SELECT kind,activity,sum(n)::bigint AS qty FROM sources GROUP BY kind,activity
 ), resolved AS MATERIALIZED (
     -- Resolve each normalized pair once, never build a second set of ownership rules.
-    SELECT pairs.bah, pairs.sjh, r.archive_id, r.effective_sjh, r.resolution_state, r.rule_version
+    SELECT pairs.bah, pairs.sjh, r.archive_id, r.effective_sjh, r.resolution_state, r.rule_version, r.matches
     FROM (SELECT DISTINCT bah,sjh FROM sources) pairs
-    CROSS JOIN LATERAL app.resolve_archive_identity_v1(pairs.bah,pairs.sjh) r
+    -- A missing and a duplicated resolution can cancel each other in an overall count.
+    LEFT JOIN LATERAL (
+        SELECT x.archive_id,x.effective_sjh,x.resolution_state,x.rule_version,count(*) OVER () AS matches
+        FROM app.resolve_archive_identity_v1(pairs.bah,pairs.sjh) x
+    ) r ON true
 ), observed AS (
     SELECT s.kind, s.activity, s.n, r.resolution_state AS reason,
-       CASE WHEN r.rule_version IS DISTINCT FROM 1 OR r.resolution_state IS NULL THEN 'STOP'
+       CASE WHEN r.matches IS DISTINCT FROM 1 OR r.rule_version IS DISTINCT FROM 1
+                 OR r.resolution_state IS NULL OR r.resolution_state NOT IN
+                    ('UNIQUE_MATCH','SHELF_ONLY_CANDIDATE','AMBIGUOUS','CODE_CONFLICT',
+                     'NO_MATCH','INVALID_CODE','IDENTITY_INSUFFICIENT') THEN 'STOP'
             WHEN s.kind='主档' THEN
                 CASE WHEN r.archive_id=s.target AND r.resolution_state='UNIQUE_MATCH' THEN 'MASTER_UNIQUE'
                      ELSE 'MASTER_REVIEW' END
@@ -66,7 +76,7 @@ WITH sources(kind, activity, target, bah, sjh, n) AS MATERIALIZED (
     UNION ALL
     SELECT v.kind,'全部','TOTAL','ALL',coalesce(sum(t.qty),0)::bigint,'总行数，勿与分项相加'
     FROM (VALUES ('主档'),('住院'),('统计'),('装箱'),('扫描')) v(kind)
-    LEFT JOIN totals t USING(kind) GROUP BY v.kind
+    LEFT JOIN baseline t USING(kind) GROUP BY v.kind
 ), claims AS (
     SELECT p.id,p.idcard COLLATE "C" AS document,k.shelf_key
     FROM app.mr_patient p CROSS JOIN LATERAL app.archive_identity_key_v1(NULL,p.sjh) k
@@ -95,8 +105,21 @@ WITH sources(kind, activity, target, bah, sjh, n) AS MATERIALIZED (
     SELECT '统计','统计行','CROSS_CHECK','NO_ACTIVE_SCAN',count(*),'已挂主档无有效扫描，核对扫描进度与归属'
     FROM app.mr_statistics t JOIN app.mr_archive a ON a.id=t.archive_id
     WHERE NOT EXISTS (SELECT FROM app.mr_scan s WHERE s.archive_id=a.id AND s.uploadflag<>0)
+), integrity AS MATERIALIZED (
+    -- Missing, extra and shifted buckets must all fail, including an unexpected zero bucket.
+    SELECT NOT EXISTS (
+        SELECT FROM baseline b FULL JOIN (
+            SELECT kind,activity,sum(qty) AS qty,bool_or(link='STOP') AS invalid
+            FROM totals GROUP BY kind,activity
+        ) t USING (kind,activity)
+        WHERE b.qty IS DISTINCT FROM t.qty OR t.invalid
+    ) AS ok
 )
 SELECT kind AS source, activity AS scope, link AS link_state, reason AS finding, qty AS row_count, action AS next_step
 FROM (SELECT * FROM ledger UNION ALL SELECT * FROM extra) report
+WHERE (SELECT ok FROM integrity)
+UNION ALL
+SELECT '核对','全部','STOP','INTEGRITY_FAILED',NULL::bigint,'核对失败，停止使用本批结果'
+WHERE NOT (SELECT ok FROM integrity)
 ORDER BY source, scope, link_state, finding;
 COMMIT;

@@ -128,7 +128,7 @@ SCOPES = {
     ),
     "ld-export-fence": (
         "-Dtest=ArchiveExportJobPreflightTest,ArchiveExportJobDownloadTest,ArchiveExportJobOwnershipTest,ArchiveExportJobPolicyTest",
-        "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT",
+        "-Dit.test=ArchiveExportVersionFenceExperiment,ArchiveExportJobStatePostgresqlIT,ArchiveExportRecoveryPostgresqlIT,ArchiveExportSummaryPostgresqlIT",
         "-Dmrr.test.relation.lifecycle.synthetic=true",
         "-Dmrr.test.master.lifecycle.synthetic=true",
         "-Dmrr.test.external.fence.synthetic=true",

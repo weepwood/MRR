@@ -1690,7 +1690,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("0");
                 assertThat(singleString(sql,"SELECT probe FROM app.mrr_patient_execution_attempt")).isEqualTo("synthetic-preserved");
                 sql.execute("DROP TABLE app.mrr_patient_execution_attempt");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(4);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(5);
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
                 assertThat(singleString(sql,"SELECT count(*)::text FROM app.mrr_patient_execution_attempt")).isEqualTo("0");
                 assertThat(singleString(sql,"SELECT count(*)::text FROM pg_trigger WHERE tgname='mrr_patient_repair_execution_history'")).isEqualTo("1");
@@ -1904,8 +1904,8 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                 assertThat(latest.info().pending()).extracting(info -> info.getVersion().getVersion())
                         .containsExactly("20261204010000", "20261204020000", "20261204030000",
                                 "20261204040000", "20261204050000", "20261204060000",
-                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000", "20261211120000", "20261230150000", "20261230151000");
-                assertThat(latest.migrate().migrationsExecuted).isEqualTo(31);
+                                "20261204070000", "20261204080000", "20261209190000", "20261209200000", "20261209210000", "20261209220000", "20261209230000", "20261210000000", "20261210010000", "20261210020000", "20261210030000", "20261210040000", "20261210050000", "20261210060000", "20261210070000", "20261210080000", "20261210090000", "20261210100000", "20261210110000", "20261210120000", "20261210130000", "20261210140000", "20261211120000", "20261230150000", "20261230151000", "20261230222000");
+                assertThat(latest.migrate().migrationsExecuted).isEqualTo(32);
                 assertThat(singleString(sql, "SELECT count(*) FROM app.mrr_shelf_registration_event")).isEqualTo("0");
                 assertThat(singleString(sql, "SELECT count(*) FROM app.v_mrr_shelf_registration_current")).isEqualTo("0");
                 assertThat(migrationSnapshot(sql, version)).isEqualTo(checksums);
@@ -2129,7 +2129,7 @@ class FlywayFreshDatabasePostgresqlIT extends PostgresqlIntegrationTestSupport {
                         (app.try_parse_date(replace(date, '.', '-')) desc,bah,id) include(date)
                         """);
                 String oid = singleString(sql, "select 'app.idx_stats_calendar_page'::regclass::oid::text");
-                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(2);
+                assertThat(newFlyway(url).migrate().migrationsExecuted).isEqualTo(3);
                 assertThat(newFlyway(url).migrate().migrationsExecuted).isZero();
                 assertThat(singleString(sql,"select 'app.idx_stats_calendar_page'::regclass::oid::text")).isEqualTo(oid);
                 sql.execute("reset max_parallel_workers_per_gather");

@@ -30,16 +30,16 @@ public class ArchiveExportJobRepository {
                 INSERT INTO app.archive_export_job (
                     id, owner_user_id, owner_username, format, scope, status,
                     bah, sjh, scan_ids, planned_count, processed_count, failed_count,
-                    estimated_bytes, output_bytes, source_summary, file_name,
+                    estimated_bytes, output_bytes, source_summary, source_revision, file_name,
                     cancel_requested, idempotency_key, expires_at, created_at, updated_at
                 ) VALUES (
-                    CAST(? AS UUID), ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?,
+                    CAST(? AS UUID), ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, ?, ?, ?,
                     FALSE, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                 )
                 """,
                 job.getId(), job.getOwnerUserId(), job.getOwnerUsername(), job.getFormat(),
                 job.getScope(), job.getStatus(), job.getBah(), job.getSjh(), job.getScanIds(),
-                job.getPlannedCount(), job.getEstimatedBytes(), job.getSourceSummary(),
+                job.getPlannedCount(), job.getEstimatedBytes(), job.getSourceSummary(), job.getSourceRevision(),
                 job.getFileName(), job.getIdempotencyKey(), timestamp(job.getExpiresAt()));
         if (inserted != 1) {
             throw new DataIntegrityViolationException("Export job registration not confirmed");
@@ -193,9 +193,9 @@ public class ArchiveExportJobRepository {
     public int updatePlan(String id, int plannedCount, long estimatedBytes, String sourceSummary) {
         return jdbcTemplate.update("""
                 UPDATE app.archive_export_job
-                SET planned_count = ?, estimated_bytes = ?, source_summary = ?, updated_at = CURRENT_TIMESTAMP
-                WHERE id = CAST(? AS UUID) AND status = 'PROCESSING' AND NOT cancel_requested
-                """, plannedCount, estimatedBytes, sourceSummary, id);
+                SET estimated_bytes = ?, source_summary = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = CAST(? AS UUID) AND status = 'PROCESSING' AND NOT cancel_requested AND planned_count = ?
+                """, estimatedBytes, sourceSummary, id, plannedCount);
     }
 
     public int resetToPending(String id) {
@@ -333,6 +333,7 @@ public class ArchiveExportJobRepository {
             job.setEstimatedBytes(rs.getLong("estimated_bytes"));
             job.setOutputBytes(rs.getLong("output_bytes"));
             job.setSourceSummary(rs.getString("source_summary"));
+            job.setSourceRevision(rs.getString("source_revision"));
             job.setFileName(rs.getString("file_name"));
             job.setFilePath(rs.getString("file_path"));
             job.setSha256(rs.getString("sha256"));

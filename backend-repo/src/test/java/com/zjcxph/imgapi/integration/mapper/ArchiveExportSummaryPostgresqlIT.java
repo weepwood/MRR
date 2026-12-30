@@ -70,20 +70,43 @@ class ArchiveExportSummaryPostgresqlIT extends PostgresqlIntegrationTestSupport 
     }
 
     @Test
-    void onlyTheActiveWorkerCanUpdateItsPlanAndCompletionUsesTheNewCount() {
+    void sameCountReplacementAndPatientAttachmentChangeTheSourceRevision() {
+        long id = archive("10191234", "88199999");
+        scan(id, 1, 5L);
+        var scans = new com.zjcxph.imgapi.service.impl.ScanServiceImpl(mapper, null, null, null);
+        java.util.function.Supplier<String> whole = () -> scans.archiveExportRevision("10191234", "88199999", java.util.List.of(), 1);
+        String original = whole.get();
+        assertThat(original).matches("[0-9a-f]{64}");
+        Integer first = jdbc.queryForObject("SELECT id FROM app.mr_scan WHERE archive_id=?", Integer.class, id);
+        assertThat(scans.archiveExportRevision("10191234", "88199999", java.util.List.of(first), 1)).isEqualTo(original);
+        assertThat(scans.archiveExportRevision("10191234", "001111", java.util.List.of(first), 1)).isNull();
+        scan(id, 1, 5L);
+        assertThat(whole.get()).isNull();
+        assertThat(scans.archiveExportRevision("10191234", "88199999", java.util.List.of(first), 1)).isEqualTo(original);
+        jdbc.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?", first);
+        String replaced = whole.get();
+        assertThat(replaced).isNotNull().isNotEqualTo(original);
+        assertThat(scans.archiveExportRevision("10191234", "88199999", java.util.List.of(first), 1)).isNull();
+        jdbc.update("INSERT INTO app.mr_patient(archive_id,bah,sjh) VALUES (?,'10191234','88199999')", id);
+        assertThat(whole.get()).isNotNull().isNotEqualTo(replaced);
+    }
+
+    @Test
+    void onlyTheActiveWorkerCanRefreshCostAndNeverChangeTheOriginalCount() {
         var repository = new ArchiveExportJobRepository(jdbc);
         String id = job(repository);
         assertThat(repository.updatePlan(id, 3, 50, "NGINX")).isZero();
         repository.markProcessing(id, "synthetic.zip", null, LocalDateTime.now().plusHours(1));
-        assertThat(repository.updatePlan(id, 3, 50, "NGINX")).isEqualTo(1);
+        assertThat(repository.updatePlan(id, 3, 50, "NGINX")).isZero();
+        assertThat(repository.updatePlan(id, 1, 50, "NGINX")).isEqualTo(1);
         assertThat(repository.markSuccess(id, 1, "synthetic-checksum", LocalDateTime.now())).isEqualTo(1);
         var completed = repository.findById(id).orElseThrow();
-        assertThat(completed.getPlannedCount()).isEqualTo(3);
-        assertThat(completed.getProcessedCount()).isEqualTo(3);
+        assertThat(completed.getPlannedCount()).isEqualTo(1);
+        assertThat(completed.getProcessedCount()).isEqualTo(1);
         assertThat(completed.getEstimatedBytes()).isEqualTo(50);
         assertThat(completed.getSourceSummary()).isEqualTo("NGINX");
         assertThat(repository.updatePlan(id, 100, 200, "OSS")).isZero();
-        assertThat(repository.findById(id).orElseThrow().getPlannedCount()).isEqualTo(3);
+        assertThat(repository.findById(id).orElseThrow().getPlannedCount()).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -111,7 +134,7 @@ class ArchiveExportSummaryPostgresqlIT extends PostgresqlIntegrationTestSupport 
             }
             var started = new CountDownLatch(1);
             var update = executor.submit(() -> {
-                started.countDown(); return repository.updatePlan(id, 99, 200, "OSS");
+                started.countDown(); return repository.updatePlan(id, 1, 200, "OSS");
             });
             assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
             assertThatThrownBy(() -> update.get(150, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);

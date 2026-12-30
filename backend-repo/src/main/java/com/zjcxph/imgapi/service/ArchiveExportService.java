@@ -1,5 +1,6 @@
 package com.zjcxph.imgapi.service;
 
+import com.zjcxph.imgapi.entity.ArchiveExportJob;
 import com.zjcxph.imgapi.entity.PathDO;
 import com.zjcxph.imgapi.dto.resp.ArchiveExportSummary;
 
@@ -16,6 +17,10 @@ import java.util.Set;
  * 病案影像导出应用服务。
  */
 public interface ArchiveExportService {
+
+    void bindSource(ArchiveExportJob job);
+
+    void requireCurrentSource(ArchiveExportJob job);
 
     BatchZipExport prepareBatch(List<String> scanIds);
 

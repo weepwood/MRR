@@ -21,6 +21,9 @@ public class ArchiveExportJob {
     private Long estimatedBytes;
     private Long outputBytes;
     private String sourceSummary;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @lombok.ToString.Exclude
+    private String sourceRevision;
     private String fileName;
     private String filePath;
     private String sha256;

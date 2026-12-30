@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { firstBah, holdRequest, prepareReader } from './helpers/reader-sample'
+import { firstBah, holdRequest, nextBah, prepareReader } from './helpers/reader-sample'
 import { keepReaderToolbarVisible, revealReaderToolbar } from './helpers/reading-settings'
 import { settleGeometry } from './helpers/settled-geometry'
 
@@ -271,4 +271,26 @@ test('预览或聚焦后清单换序均不送印，修正后仅手动确认的�
   await dialog.getByRole('button', { name: '重试打印' }).click()
   await expect.poll(outputs).toEqual([['/reader-sample/00009401-0.svg', '/reader-sample/00009401-4.svg']])
   await expect(confirm).toBeEnabled()
+})
+
+test('打印确认前切换住院，失效的确认按钮不能把上次选页送印', async ({ page }) => {
+  await prepareReader(page)
+  await page.goto(`/archive?bah=${firstBah}`)
+  const outputs = await observeOutputFrame(page)
+  await page.locator('.thumb-check').first().click()
+  await page.getByRole('button', { name: '打印选中页面（1）' }).click()
+  const dialog = page.getByRole('dialog', { name: '打印预览' })
+  const confirm = dialog.getByRole('button', { name: '确认打印' })
+  await expect(confirm).toBeEnabled()
+  const oldButton = await confirm.elementHandle()
+  await page.evaluate((bah) => {
+    history.pushState(history.state, '', `/archive?bah=${bah}`)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+  }, nextBah)
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.preview-image.is-loaded')).toHaveAttribute('src', new RegExp(`${nextBah}-0.svg$`))
+  await oldButton.evaluate(button => (button as HTMLButtonElement).click())
+  await expect(page.getByRole('button', { name: '打印选中页面（1）' })).toHaveCount(0)
+  await expect(page.locator('.print-paper-frame')).toHaveCount(0)
+  expect(await outputs()).toEqual([])
 })

@@ -94,8 +94,8 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
   function matchesJob(next: ArchiveExportJob | undefined, expected: Pick<ArchiveExportJob, 'format' | 'scope'> & { plannedCount?: number }) {
     return next && next.format === expected.format && next.scope === expected.scope
       && Number.isSafeInteger(next.plannedCount) && next.plannedCount > 0
-      // 整档预检只提供估算值，后台准备完成后会按实际影像更新计划。
-      && (expected.scope === 'WHOLE_ARCHIVE' || next.plannedCount === expected.plannedCount)
+      // 整档首次回执确定张数，之后的轮询和取消都必须与建单一致。
+      && (expected.plannedCount === undefined || next.plannedCount === expected.plannedCount)
       && (next.status === 'PENDING' || next.status === 'PROCESSING' || isTerminal(next.status))
   }
 
@@ -110,6 +110,11 @@ export function useArchiveExportJob(formatHint?: 'ZIP' | 'PDF') {
   function handleUnavailableDownload(error: unknown) {
     if (dismissDenied(error)) { return true }
     const status = getRequestErrorStatus(error)
+    if (status === 409) {
+      dismiss()
+      ElMessage.warning('导出文件与当前病案无法核对，请核实后重新导出')
+      return true
+    }
     if (status === 410 && job.value) {
       job.value.status = 'EXPIRED'
       ElMessage.warning('导出文件已过期，请重新导出')

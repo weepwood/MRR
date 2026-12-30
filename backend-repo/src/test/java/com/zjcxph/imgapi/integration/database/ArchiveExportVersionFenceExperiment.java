@@ -85,6 +85,10 @@ class ArchiveExportVersionFenceExperiment extends ArchiveExternalVersionFenceExp
             @Override public void require(ArchiveExportJob job){
                 super.require(job);
                 Work work=running.get();
+                // Completed downloads are already in the transaction opened by download().
+                if (work == null && "SUCCESS".equals(job.getStatus())) {
+                    locks(); validate(job.getId()); return;
+                }
                 if(work==null||!work.job.equals(job.getId()))throw stale();
                 joined.executeWithoutResult(t->{
                     locks();Binding b=validate(job.getId());
@@ -301,22 +305,137 @@ class ArchiveExportVersionFenceExperiment extends ArchiveExternalVersionFenceExp
         rejectExport(()->download(id));assertThat(exportOpen(a)).isZero();
         System.out.println("LD04 "+format+" real_writer_completed=1 ABA_publish_denied=1 failed_output_cleaned=1");
     }
-    @Test void legacyExportGapReproducedWithoutCandidateAdapter()throws Exception{
-        fixture();
-        String pendingId=createExport(b,"ZIP",List.of()),successId=createExport(b,"ZIP",List.of());
-        runExport(successId);assertFile(successId,1);
-        var props=new ArchiveExportProperties();props.setTempDirectory(root.resolve("exports").toString());
-        var legacy=new ArchiveExportJobService(exporter,repo,files,props,Runnable::run,realAccess);
-        mergeDrained();
-        org.springframework.test.util.ReflectionTestUtils.invokeMethod(legacy,"runJob",pendingId);
-        assertThat(job(pendingId).getStatus()).isEqualTo("SUCCESS");
-        assertThat(job(pendingId).getProcessedCount()).isEqualTo(2);
-        try(var handle=legacy.openDownload(owner(),successId)){
-            assertThat(handle.matchesSha256(job(successId).getSha256())).isTrue();
-        }
-        rejectExport(()->download(pendingId));rejectExport(()->download(successId));
-        System.out.println("LD03_05 LEGACY_GAP pending_expanded=1 historical_download_allowed=1 candidate_denied=2; NOT_GATE_PASS");
+    private ArchiveExportJobService application() {
+        var props = new ArchiveExportProperties();
+        props.setTempDirectory(root.resolve("exports").toString());
+        return new ArchiveExportJobService(exporter, repo, files, props, Runnable::run, realAccess);
     }
+
+    private void runApplicationJob(ArchiveExportJobService service, String id) {
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "runJob", id);
+    }
+
+    private org.springframework.mock.web.MockHttpServletRequest request(String method) {
+        var request = new org.springframework.mock.web.MockHttpServletRequest(method, "/download");
+        request.setAttribute(com.zjcxph.imgapi.interceptors.AuthorizationInterceptor.AUTH_SESSION_ATTRIBUTE, owner());
+        return request;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ZIP", "PDF"})
+    void changedMembersDenyPendingSelectedCompletedAndResumedExportsWithoutCandidate(String format) throws Exception {
+        fixture();
+        var service = application();
+        var controller = new com.zjcxph.imgapi.controller.ArchiveExportJobController(service,
+                org.mockito.Mockito.mock(DeploymentReadinessService.class));
+        String pendingId = createExport(b, format, List.of());
+        String successId = createExport(b, format, List.of());
+        String selected = createExport(a, format, List.of(Math.toIntExact(ids.get(Family.SCAN))));
+        runApplicationJob(service, successId);
+        runApplicationJob(service, selected);
+        assertFile(successId, 1);
+        assertFile(selected, 1);
+        var firstRequest = request("GET");
+        var initial = controller.download(successId, "bytes=0-2", firstRequest);
+        assertThat(initial.getStatusCode().value()).isEqualTo(206);
+        var out = new ByteArrayOutputStream();
+        Objects.requireNonNull(initial.getBody()).writeTo(out);
+        assertThat(out.size()).isEqualTo(3);
+        assertThat(com.zjcxph.imgapi.audit.ExportTransferAudit.from(firstRequest).complete()).isTrue();
+        assertThat(job(successId).getDownloadCount()).isEqualTo(1);
+
+        mergeDrained();
+        runApplicationJob(service, pendingId);
+        assertThat(job(pendingId).getStatus()).isEqualTo("FAILED");
+        assertThat(job(pendingId).getPlannedCount()).isOne();
+        assertThat(job(pendingId).getOutputBytes()).isZero();
+        assertThat(job(pendingId).getErrorMessage()).isEqualTo(com.zjcxph.imgapi.utils.ArchiveImageReadGuard.EXPORT_SOURCE_MESSAGE);
+        rejectExport(() -> service.openDownload(owner(), selected));
+        rejectExport(() -> controller.download(successId, null, request("GET")));
+        rejectExport(() -> controller.download(successId, null, request("HEAD")));
+        var resume = request("GET");
+        resume.addHeader("If-Range", initial.getHeaders().getETag());
+        rejectExport(() -> controller.download(successId, "bytes=3-", resume));
+        assertThat(com.zjcxph.imgapi.audit.ExportTransferAudit.from(resume)).isNull();
+        assertThat(job(successId).getDownloadCount()).isOne();
+        assertThat(Path.of(job(successId).getFilePath())).exists();
+        rejectExport(() -> download(pendingId));
+        rejectExport(() -> download(successId));
+        System.out.println("LD03_05 APPLICATION " + format + " pending_denied=1 selected_denied=1 get_head_resume_denied=3");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ZIP", "PDF"})
+    void applicationRechecksAfterWriterEvenWhenPageCountAndValueReturnToOriginal(String format) throws Exception {
+        fixture();
+        var service = application();
+        int scan = Math.toIntExact(ids.get(Family.SCAN));
+        String id = createExport(a, format, List.of(scan));
+        afterWrite = () -> {
+            db.update("UPDATE app.mr_scan SET pages=pages+1 WHERE id=?", scan);
+            db.update("UPDATE app.mr_scan SET pages=pages-1 WHERE id=?", scan);
+        };
+        runApplicationJob(service, id);
+        assertThat(completedWriters.get()).isOne();
+        assertThat(job(id).getStatus()).isEqualTo("FAILED");
+        assertThat(job(id).getOutputBytes()).isZero();
+        assertThat(Path.of(job(id).getFilePath())).doesNotExist();
+        rejectExport(() -> service.openDownload(owner(), id));
+    }
+
+    @Test void losingTheSelectedScanAfterPreparationCannotPublishTheWrittenFile() throws Exception {
+        fixture();
+        var service = application();
+        int scan = Math.toIntExact(ids.get(Family.SCAN));
+        String id = createExport(a, "ZIP", List.of(scan));
+        beforeWrite = () -> assertThat(db.update("UPDATE app.mr_scan SET uploadflag=0 WHERE id=?", scan)).isOne();
+        runApplicationJob(service, id);
+        assertThat(completedWriters.get()).isOne();
+        assertThat(job(id).getStatus()).isEqualTo("FAILED");
+        assertThat(job(id).getOutputBytes()).isZero();
+        assertThat(Path.of(job(id).getFilePath())).doesNotExist();
+        rejectExport(() -> service.openDownload(owner(), id));
+    }
+
+    @Test void pendingAndWritingJobsStopWhenTheAccountIsRevoked() throws Exception {
+        fixture();
+        var service = application();
+        String writing = createExport(b, "ZIP", List.of());
+        String pendingId = createExport(a, "PDF", List.of());
+        afterWrite = () -> db.update("UPDATE app.mr_auth_user SET must_change_password=true WHERE id=?", approver);
+        runApplicationJob(service, writing);
+        runApplicationJob(service, pendingId);
+        assertThat(completedWriters.get()).isOne();
+        for (String id : List.of(writing, pendingId)) {
+            assertThat(job(id).getStatus()).isEqualTo("FAILED");
+            assertThat(job(id).getErrorMessage()).isEqualTo("导出任务授权已失效，请重新发起");
+            assertThat(job(id).getOutputBytes()).isZero();
+            assertThat(job(id).getDownloadCount()).isZero();
+        }
+        assertThat(Path.of(job(writing).getFilePath())).doesNotExist();
+    }
+
+    @Test void noBackfillForUnboundJobsAndNoDownloadOnRevokedAccount() throws Exception {
+        fixture();
+        var service = application();
+        String id = createExport(b, "ZIP", List.of());
+        runApplicationJob(service, id);
+        assertFile(id, 1);
+        db.update("UPDATE app.mr_auth_user SET must_change_password=true WHERE id=?", approver);
+        assertThatThrownBy(() -> service.openDownload(owner(), id)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getCode()).isEqualTo(403));
+        db.update("UPDATE app.mr_auth_user SET must_change_password=false WHERE id=?", approver);
+        String pendingId = createExport(a, "ZIP", List.of());
+        db.update("UPDATE app.archive_export_job SET source_revision=NULL WHERE id IN (CAST(? AS uuid), CAST(? AS uuid))", id, pendingId);
+        runApplicationJob(service, pendingId);
+        assertThat(job(pendingId).getStatus()).isEqualTo("FAILED");
+        assertThat(job(pendingId).getSourceRevision()).isNull();
+        assertThat(job(pendingId).getFilePath()).isNull();
+        rejectExport(() -> service.openDownload(owner(), id));
+        assertThat(job(id).getSourceRevision()).isNull();
+        assertThat(job(id).getDownloadCount()).isZero();
+    }
+
     @Test void unboundTamperedAndCorruptExportFailsClosed()throws Exception{
         fixture();
         String unbound=createExport(a,"ZIP",List.of());db.update("DELETE FROM "+X+" WHERE job_id=CAST(? AS uuid)",unbound);

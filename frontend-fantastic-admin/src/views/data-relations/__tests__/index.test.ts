@@ -184,6 +184,123 @@ describe('dataRelationWorkbenchPage', () => {
     })
   })
 
+  it('异常筛选组合规则、级别与忽略大小写的关键字，清空后恢复当前批次', async () => {
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      const vm = wrapper.vm as unknown as {
+        sampleCountForRule: (code: string) => number
+        issueKeyword: string
+        issueRule: string
+        issueSeverity: string
+        issueFiltersActive: boolean
+        filteredIssues: { id: number }[]
+        resetIssueFilters: () => void
+      }
+      const code = overview.relationChecks[0]!.checkCode
+      expect(vm.sampleCountForRule(code)).toBe(1)
+      expect(vm.sampleCountForRule('UNKNOWN')).toBe(0)
+      vm.issueKeyword = '  MR_SCAN  '
+      vm.issueRule = code
+      vm.issueSeverity = 'WARNING'
+      expect(vm.filteredIssues.map(row => row.id)).toEqual([10])
+      vm.issueSeverity = 'CRITICAL'
+      expect(vm.filteredIssues).toEqual([])
+      vm.issueSeverity = 'ALL'
+      vm.issueRule = 'OTHER'
+      expect(vm.filteredIssues).toEqual([])
+      vm.issueRule = code
+      vm.issueKeyword = '000001'
+      expect(vm.filteredIssues).toHaveLength(1)
+      vm.issueKeyword = 'absent'
+      expect(vm.filteredIssues).toEqual([])
+      expect(vm.issueFiltersActive).toBe(true)
+      vm.resetIssueFilters()
+      expect(vm.issueFiltersActive).toBe(false)
+      expect(vm.filteredIssues.map(row => row.id)).toEqual([10])
+      expect(apiMocks.getDataQualityIssues).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('编号冲突、待核实与未关联候选均不能显示为编号一致', () => {
+    const wrapper = mountPage(true)
+    try {
+      const vm = wrapper.vm as unknown as {
+        identityLabel: (value: string) => string
+        comparisonTagType: (value: string) => string
+      }
+      expect(['MATCH', 'CODE_CONFLICT', 'REVIEW_REQUIRED', 'UNLINKED_CANDIDATE', 'UNKNOWN'].map(vm.identityLabel))
+        .toEqual(['编号一致', '编号冲突', '待核实', '未关联候选', '未核实'])
+      expect(['EXACT', 'MISSING', 'FORMAT_ONLY', 'NO_CANONICAL', 'CONFLICT'].map(vm.comparisonTagType))
+        .toEqual(['success', 'neutral', 'warning', 'warning', 'danger'])
+    }
+    finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('快速切换核对分区会结束旧过渡，最终清除锁定高度且仅在遮挡时滚动', async () => {
+    const row = { id: 71, bah: '10000001', sjh: '9701', matchType: 'EXACT' }
+    apiMocks.getArchiveRelationDetail.mockResolvedValue({ data: {
+      archive: row,
+      statistics: [],
+      patients: [],
+      boxes: [],
+      scanSummary: {},
+      scanSamples: [],
+      comparisons: [],
+      warnings: [],
+    } })
+    const wrapper = mountPage(true)
+    try {
+      const vm = wrapper.vm as unknown as {
+        openArchive: (record: typeof row) => Promise<void>
+        switchArchiveTask: (name: string) => Promise<void>
+        revealArchiveSection: (force?: boolean) => void
+        archiveTask: string
+      }
+      await vm.openArchive(row)
+      await flushPromises()
+      const stage = wrapper.get('.archive-section-stage').element as HTMLElement
+      const bar = wrapper.get('.archive-section-bar').element
+      Object.defineProperty(stage, 'offsetHeight', { value: 160 })
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 50))
+      const bounds = vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 600, 160))
+      const scroll = vi.fn()
+      stage.scrollIntoView = scroll
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const first = vm.switchArchiveTask('records')
+      await wrapper.vm.$nextTick()
+      expect(stage.style.height).toBe('160px')
+      expect(stage.style.overflow).toBe('hidden')
+      const second = vm.switchArchiveTask('manifest')
+      await wrapper.vm.$nextTick()
+      await first
+      expect(vm.archiveTask).toBe('manifest')
+      await vi.advanceTimersByTimeAsync(220)
+      await second
+      expect(stage.style.height).toBe('')
+      expect(stage.style.overflow).toBe('')
+      vm.revealArchiveSection()
+      expect(scroll).not.toHaveBeenCalled()
+      bounds.mockReturnValue(new DOMRect(0, 20, 600, 160))
+      vm.revealArchiveSection()
+      expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' })
+      const interrupted = vm.switchArchiveTask('images')
+      await wrapper.vm.$nextTick()
+      wrapper.unmount()
+      await interrupted
+      expect(stage.style.overflow).toBe('')
+    }
+    finally {
+      vi.useRealTimers()
+      if (wrapper.exists()) { wrapper.unmount() }
+    }
+  })
+
   it('住院异常只显示当前关联和复核入口说明，不展示候选姓名或通用工单操作', async () => {
     const wrapper = mountPage()
     try {

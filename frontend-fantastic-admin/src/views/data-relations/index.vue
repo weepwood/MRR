@@ -1356,6 +1356,32 @@ onMounted(() => {
   min-width: 0;
 }
 
+/* 窄屏保留四项数值、完整标签和说明入口，减少工单等页签前的固定占高。 */
+@media (max-width: 600px) {
+  .relation-workbench {
+    row-gap: var(--mrr-space-3);
+  }
+
+  .relation-workbench > .mrr-metric-grid :deep(.mrr-metric-card__icon) {
+    display: none;
+  }
+
+  .relation-workbench > .mrr-metric-grid :deep(.mrr-metric-card .el-card__body) {
+    grid-template-rows: 1fr;
+    padding-block: var(--mrr-space-2);
+  }
+
+  .relation-workbench > .mrr-metric-grid :deep(.mrr-metric-card__body) {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    height: 100%;
+  }
+
+  .quality-snapshot-time {
+    row-gap: var(--mrr-space-1);
+  }
+}
+
 .archive-header {
   display: flex;
   flex-wrap: wrap;

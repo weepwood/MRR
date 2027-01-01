@@ -2,17 +2,17 @@
 
 
 **本文引用的文件**
-- [SearchController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java)
-- [SearchService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java)
-- [SearchServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java)
-- [SearchMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java)
-- [Patient.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java)
-- [AESUtil.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java)
+- [SearchController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java)
+- [SearchService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java)
+- [SearchServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java)
+- [SearchMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java)
+- [Patient.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java)
+- [AESUtil.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [schema.sql](file://mrr-db/schema.sql)
 - [API_CONTRACT.md](file://backend-repo/API_CONTRACT.md)
 - [search.ts](file://frontend-fantastic-admin/src/api/modules/search.ts)
-- [SearchControllerTest.java](file://backend-repo/src/test/java/com/zjcxph/imgapi/SearchControllerTest.java)
+- [SearchControllerTest.java](file://backend-repo/src/test/java/com/weepwood/imgapi/SearchControllerTest.java)
 
 
 ## 目录
@@ -58,16 +58,16 @@ SVC_IMPL --> ENTITY
 ```
 
 **图表来源**
-- [SearchController.java:1-92](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L1-L92)
-- [SearchServiceImpl.java:1-26](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L1-L26)
-- [SearchMapper.java:1-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L1-L16)
-- [Patient.java:1-103](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L1-L103)
-- [AESUtil.java:1-233](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L1-L233)
+- [SearchController.java:1-92](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L1-L92)
+- [SearchServiceImpl.java:1-26](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L1-L26)
+- [SearchMapper.java:1-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L1-L16)
+- [Patient.java:1-103](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L1-L103)
+- [AESUtil.java:1-233](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L1-L233)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 - [schema.sql:1-95](file://mrr-db/schema.sql#L1-L95)
 
 **章节来源**
-- [SearchController.java:1-92](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L1-L92)
+- [SearchController.java:1-92](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L1-L92)
 - [API_CONTRACT.md:24-44](file://backend-repo/API_CONTRACT.md#L24-L44)
 
 ## 核心组件
@@ -79,11 +79,11 @@ SVC_IMPL --> ENTITY
 - 配置与数据库：application.properties 提供数据源与密钥配置；schema.sql 定义表结构与索引。
 
 **章节来源**
-- [SearchService.java:1-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java#L1-L11)
-- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
-- [SearchMapper.java:9-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L9-L16)
-- [Patient.java:6-19](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L6-L19)
-- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L19-L162)
+- [SearchService.java:1-11](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java#L1-L11)
+- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
+- [SearchMapper.java:9-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L9-L16)
+- [Patient.java:6-19](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L6-L19)
+- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L19-L162)
 - [application.properties:47-49](file://backend-repo/src/main/resources/application.properties#L47-L49)
 - [schema.sql:16-24](file://mrr-db/schema.sql#L16-L24)
 
@@ -121,10 +121,10 @@ CTRL-->>FE : Result{code, msg, data}
 ```
 
 **图表来源**
-- [SearchController.java:39-79](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L79)
-- [AESUtil.java:121-162](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L121-L162)
-- [SearchServiceImpl.java:21-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L21-L24)
-- [SearchMapper.java:14-15](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L14-L15)
+- [SearchController.java:39-79](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L79)
+- [AESUtil.java:121-162](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L121-L162)
+- [SearchServiceImpl.java:21-24](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L21-L24)
+- [SearchMapper.java:14-15](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L14-L15)
 
 ## 详细组件分析
 
@@ -141,7 +141,7 @@ CTRL-->>FE : Result{code, msg, data}
 - 日志记录：记录解密与查询过程，便于审计与排障。
 
 **章节来源**
-- [SearchController.java:34-91](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L34-L91)
+- [SearchController.java:34-91](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L34-L91)
 - [API_CONTRACT.md:26-28](file://backend-repo/API_CONTRACT.md#L26-L28)
 
 ### 服务层：SearchService 与 SearchServiceImpl
@@ -149,22 +149,22 @@ CTRL-->>FE : Result{code, msg, data}
 - SearchServiceImpl：注入 SearchMapper，直接委派执行 SQL 查询。
 
 **章节来源**
-- [SearchService.java:7-10](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java#L7-L10)
-- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
+- [SearchService.java:7-10](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java#L7-L10)
+- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
 
 ### 数据访问层：SearchMapper
 - SQL 查询：根据 idcard 精确匹配，返回包含 id、idcard、bah、name、admissiontime、department 的集合。
 - 结果映射：由 MyBatis 自动映射到 Patient 实体。
 
 **章节来源**
-- [SearchMapper.java:10-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L10-L16)
+- [SearchMapper.java:10-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L10-L16)
 
 ### 实体模型：Patient
 - 字段：id、idCard、bah、name、admissiontime、department。
 - 用途：承载查询结果，作为 API 响应对象的一部分。
 
 **章节来源**
-- [Patient.java:6-19](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L6-L19)
+- [Patient.java:6-19](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L6-L19)
 
 ### 工具类：AESUtil
 - 新版解密：decryptIdCardWithTimestamp(ciphertext, iv, userId, timestamp, key)
@@ -175,7 +175,7 @@ CTRL-->>FE : Result{code, msg, data}
 - 异常处理：统一抛出运行时异常并记录日志。
 
 **章节来源**
-- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L19-L162)
+- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L19-L162)
 
 ### 前端对接：search.ts
 - getBAHByIdCard(idCard)：调用默认明文查询接口。
@@ -228,19 +228,19 @@ SearchController --> AESUtil : "解密"
 ```
 
 **图表来源**
-- [SearchController.java:19-91](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L91)
-- [SearchService.java:7-10](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java#L7-L10)
-- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
-- [SearchMapper.java:9-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L9-L16)
-- [Patient.java:6-19](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L6-L19)
-- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L19-L162)
+- [SearchController.java:19-91](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L91)
+- [SearchService.java:7-10](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java#L7-L10)
+- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
+- [SearchMapper.java:9-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L9-L16)
+- [Patient.java:6-19](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L6-L19)
+- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L19-L162)
 
 **章节来源**
-- [SearchController.java:19-91](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L91)
-- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
-- [SearchMapper.java:9-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L9-L16)
-- [Patient.java:6-19](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L6-L19)
-- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L19-L162)
+- [SearchController.java:19-91](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L91)
+- [SearchServiceImpl.java:11-26](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L11-L26)
+- [SearchMapper.java:9-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L9-L16)
+- [Patient.java:6-19](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L6-L19)
+- [AESUtil.java:19-162](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L19-L162)
 
 ## 性能考虑
 
@@ -249,7 +249,7 @@ SearchController --> AESUtil : "解密"
 - 结果集：返回所有匹配的患者记录，未内置排序字段，按数据库顺序返回。
 
 **章节来源**
-- [SearchMapper.java:14-15](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L14-L15)
+- [SearchMapper.java:14-15](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L14-L15)
 
 ### 索引策略
 - 建议在 mr_patient.idcard 上建立唯一索引以提升查询性能与去重能力。
@@ -287,14 +287,14 @@ SearchController --> AESUtil : "解密"
   - 排查：确保必填参数齐全；核对前端传参与契约一致。
 
 **章节来源**
-- [SearchController.java:45-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L45-L54)
-- [AESUtil.java:95-98](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java#L95-L98)
+- [SearchController.java:45-54](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L45-L54)
+- [AESUtil.java:95-98](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java#L95-L98)
 
 ### 单元测试参考
 - 测试用例覆盖了 IP 获取逻辑与基本接口返回，可作为集成测试的参考模板。
 
 **章节来源**
-- [SearchControllerTest.java:33-82](file://backend-repo/src/test/java/com/zjcxph/imgapi/SearchControllerTest.java#L33-L82)
+- [SearchControllerTest.java:33-82](file://backend-repo/src/test/java/com/weepwood/imgapi/SearchControllerTest.java#L33-L82)
 
 ## 结论
 本搜索查询 API 提供了清晰的默认流程与完善的兼容性处理，支持明文与加密两种输入方式。当前实现以精确匹配为主，具备良好的扩展空间：可在不破坏现有接口的前提下引入索引、缓存、分页与模糊/智能搜索能力，从而满足更高性能与更丰富的搜索体验需求。
@@ -351,7 +351,7 @@ SearchController --> AESUtil : "解密"
   - department：字符串，住院科室
 
 **章节来源**
-- [Patient.java:6-19](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L6-L19)
+- [Patient.java:6-19](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L6-L19)
 
 ### 数据库表结构
 - mr_patient

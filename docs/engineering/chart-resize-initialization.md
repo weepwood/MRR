@@ -1,6 +1,6 @@
 # 共享图表初始化的尺寸唤醒优化
 
-风险 P2，负责人当前 Codex。分支 codex/chart-resize-initialization，专属 worktree D:/Project/CodexWorkTress/chart-resize-initialization/MRR。调查基线为本地 origin/main d66235c3；Git fetch 与 GitHub connector 当前连接失败，未确认远程最新状态，未创建远程 Issue/PR，不声称 CI 通过。
+风险 P2，负责人当前 Codex。分支 codex/chart-resize-initialization，专属 worktree worktrees/chart-resize-initialization/MRR。调查基线为本地 origin/main d66235c3；Git fetch 与 GitHub connector 当前连接失败，未确认远程最新状态，未创建远程 Issue/PR，不声称 CI 通过。
 
 ## 调查与最小计划
 

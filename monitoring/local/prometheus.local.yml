@@ -5,10 +5,10 @@
 #   - 不配置 alertmanager（本地没有部署，规则仍会评估并在 Prometheus 页面显示 FIRING）
 #   - 规则文件直接复用生产同一份 rules/mrr-alerts.yml，避免口径漂移
 #
-# 启动：
-#   D:\App\DevEnv\prometheus\prometheus.exe ^
-#     --config.file="D:\Project\MRR\monitoring\local\prometheus.local.yml" ^
-#     --storage.tsdb.path="D:\Project\MRR\.workbuddy\prom-data" ^
+# 在仓库根目录的 CMD 中启动：
+#   "%MRR_PROMETHEUS_HOME%\prometheus.exe" ^
+#     --config.file=".\monitoring\local\prometheus.local.yml" ^
+#     --storage.tsdb.path=".\.workbuddy\prom-data" ^
 #     --web.listen-address=127.0.0.1:9090
 
 global:

@@ -22,6 +22,8 @@
  */
 html[data-mrr-palette="gr8r"],
 .mrr-local-warm-preview {
+  --mrr-sidebar-surface: var(--mrr-navigation-bg-solid);
+  --mrr-table-heading: var(--mrr-muted);
   --mrr-radius-sm: min(calc(var(--radius, 0.5rem) * 0.6), 7px);
   --mrr-radius-md: min(calc(var(--radius, 0.5rem) * 0.8), 8px);
   --mrr-radius-lg: min(calc(var(--radius, 0.5rem) * 1), 10px);

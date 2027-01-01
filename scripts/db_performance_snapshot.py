@@ -98,7 +98,7 @@ def resolve_psql(explicit: str | None) -> str:
     if not found:
         sys.exit(
             "找不到 psql。请用 --psql 指定完整路径，例如\n"
-            '  --psql "D:/App/DevEnv/PostgreSQL/bin/psql.exe"'
+            '  --psql "C:/Program Files/PostgreSQL/16/bin/psql.exe"'
         )
     return found
 

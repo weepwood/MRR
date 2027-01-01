@@ -248,13 +248,16 @@ for (const style of ['plain', 'card']) {
     const header = page.locator('.mrr-page-header')
     const workspace = header.locator('[data-workspace-switch="operations"]')
     await expect(header.getByRole('button', { name: '刷新看板' })).toBeEnabled()
+    await expect(header.getByRole('button', { name: '查看存储事件概览' })).toBeVisible()
     const positions = () => header.evaluate((el) => {
       const workspace = el.querySelector('[data-workspace-switch]')!.getBoundingClientRect()
       const title = el.querySelector('h1')!.getBoundingClientRect()
       const description = el.querySelector('.mrr-page-header__description')!.getBoundingClientRect()
-      const actions = Array.from(el.querySelectorAll('button'), node => node.getBoundingClientRect())
+      const summary = el.querySelector('.mrr-summary-trigger')!.getBoundingClientRect()
+      const actions = Array.from(el.querySelectorAll('.mrr-page-header__aside button'), node => node.getBoundingClientRect())
       return {
         count: actions.length,
+        beside: summary.left >= title.right && summary.top < title.bottom && summary.bottom > title.top,
         before: workspace.bottom <= title.top && Math.abs(workspace.left - title.left) <= 1,
         after: actions.every(rect => rect.top >= description.bottom),
         aligned: [workspace, ...actions].every(rect => rect.top < description.bottom && rect.bottom > title.top),
@@ -263,7 +266,7 @@ for (const style of ['plain', 'card']) {
     })
     for (const width of [1440, 760, 390, 320, 1440]) {
       await page.setViewportSize({ width, height: 900 })
-      await expect.poll(positions).toEqual({ count: 3, before: width <= 760, after: width <= 760, aligned: width > 760, overflow: false })
+      await expect.poll(positions).toEqual({ count: 3, beside: true, before: width <= 760, after: width <= 760, aligned: width > 760, overflow: false })
     }
     await page.setViewportSize({ width: 390, height: 844 })
     await workspace.getByText('维护操作').click()

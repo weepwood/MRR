@@ -86,7 +86,7 @@ mrr.integration.max-archives-per-ticket=100
 mrr.integration.clients[0].client-id=his-system
 mrr.integration.clients[0].secret=替换为独立的64位十六进制随机Secret
 mrr.integration.clients[0].enabled=true
-mrr.integration.clients[0].allowed-ips[0]=10.10.20.15
+mrr.integration.clients[0].allowed-ips[0]=192.0.2.15
 ```
 
 修改后重启 MRR 后端，再由管理员在“运维 → 认证接口测试 → 外部影像票据”检查实际生效状态。
@@ -96,11 +96,11 @@ mrr.integration.clients[0].allowed-ips[0]=10.10.20.15
 当前版本支持精确 IPv4/IPv6、`*` 和空白名单，不支持 CIDR：
 
 ```properties
-mrr.integration.clients[0].allowed-ips[0]=10.10.20.15
-mrr.integration.clients[0].allowed-ips[1]=10.10.20.16
+mrr.integration.clients[0].allowed-ips[0]=192.0.2.15
+mrr.integration.clients[0].allowed-ips[1]=192.0.2.16
 ```
 
-当前兼容行为中，空白名单或 `*` 都会放行来源 IP。生产环境必须填写实际 HIS 后端或固定网关 IP，不应依赖空白名单或 `*`。IP/CIDR 运行时策略的后续改造见 [Issue #126](https://github.com/weepwood/MRR/issues/126)，不属于当前接口能力。
+当前兼容行为中，空白名单或 `*` 都会放行来源 IP。生产环境必须填写实际 HIS 后端或固定网关 IP，不应依赖空白名单或 `*`。IP/CIDR 运行时策略的后续改造见 Issue #126，不属于当前接口能力。
 
 MRR 只在请求的直接来源是本机回环地址时信任 `X-Forwarded-For` 和 `X-Real-IP`，对应正式架构中的同机 Nginx。直接访问后端或经过非本机代理时，以 TCP 直接来源 IP 为准。
 

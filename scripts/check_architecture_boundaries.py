@@ -5,23 +5,23 @@ import re
 
 IMPORT = re.compile(r"""\b(?:from\s*|import\s*(?P<dynamic>\(\s*)?)(?P<quote>["'`])(?P<target>(?:@/|\.{1,2}/)[^"'`]+)(?P=quote)""")
 ROOT = Path(__file__).resolve().parents[1]
-CONTROLLERS = "backend-repo/src/main/java/com/zjcxph/imgapi/controller"
+CONTROLLERS = "backend-repo/src/main/java/com/weepwood/imgapi/controller"
 
 
 def violations(root: Path, legacy: dict[str, set[str]] | None = None) -> list[str]:
     legacy = {} if legacy is None else legacy
     problems = []
     observed = {}
-    mapper_types = {file.stem for file in (root / "backend-repo/src/main/java/com/zjcxph/imgapi/mapper").glob("*.java")}
+    mapper_types = {file.stem for file in (root / "backend-repo/src/main/java/com/weepwood/imgapi/mapper").glob("*.java")}
     for file in (root / CONTROLLERS).rglob("*.java"):
         source = re.sub(r"/\*.*?\*/|//[^\n]*", "", file.read_text(encoding="utf-8"), flags=re.S)
         # Count concrete types used under wildcard imports, including fields,
         # constructor arguments and nested return types; import count is insufficient.
-        edges = set(re.findall(r"\bcom\.zjcxph\.imgapi\.mapper\.([\w*]+)", source))
+        edges = set(re.findall(r"\bcom\.weepwood\.imgapi\.mapper\.([\w*]+)", source))
         if "*" in edges:
             # Match repository Mapper types, not unrelated Jackson ObjectMapper.
             edges.update(set(re.findall(r"\b[A-Z][A-Za-z0-9_]*\b", source)) & mapper_types)
-        edges.update(re.findall(r"\bcom\.zjcxph\.imgapi\.(repository\.[\w*]+(?:\.[\w*]+)*)", source))
+        edges.update(re.findall(r"\bcom\.weepwood\.imgapi\.(repository\.[\w*]+(?:\.[\w*]+)*)", source))
         edges.update(re.findall(r"\b(?:org\.springframework\.jdbc|javax\.sql)\.[\w.*]+", source))
         edges.update(re.findall(r"\bjava\.sql\.(?:Connection|DriverManager|\w*Statement|ResultSet|\*)", source))
         path = file.relative_to(root).as_posix()

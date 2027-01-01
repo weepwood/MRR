@@ -1,6 +1,6 @@
 # 导出启动恢复的有界调度
 
-关联 #505，Related to #171；风险 P1。负责人 Codex；分支 `codex/505-export-recovery-backpressure`；worktree `D:/Project/CodexWorkTress/export-recovery-backpressure/MRR`；状态进行中。基线 main `2b03f9c8`；先用GitHub REST确认，随后以`git -c http.sslBackend=openssl fetch origin main`成功同步，保留TLS验证，未改全局Git配置。
+关联 #505，Related to #171；风险 P1。负责人 Codex；分支 `codex/505-export-recovery-backpressure`；worktree `worktrees/export-recovery-backpressure/MRR`；状态进行中。基线 main `2b03f9c8`；先用GitHub REST确认，随后以`git -c http.sslBackend=openssl fetch origin main`成功同步，保留TLS验证，未改全局Git配置。
 
 ## 调查与计划
 

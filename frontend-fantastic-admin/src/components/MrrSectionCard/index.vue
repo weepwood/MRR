@@ -65,11 +65,11 @@ const slots = useSlots()
   background: var(--mrr-card);
   border-color: var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  box-shadow: var(--mrr-shadow-xs);
+  box-shadow: none;
 }
 
 .mrr-section-card :deep(.el-card__header) {
-  padding: var(--mrr-space-4) var(--mrr-card-inset);
+  padding: var(--mrr-space-3) var(--mrr-card-inset);
   background: var(--mrr-section-heading-bg);
   border-bottom-color: var(--mrr-border);
 }
@@ -133,7 +133,7 @@ const slots = useSlots()
 
 .mrr-section-card h2 {
   margin: 0;
-  font-size: var(--mrr-font-size-md);
+  font-size: var(--mrr-font-size-lg);
   font-weight: var(--mrr-font-weight-heading);
   line-height: 1.4;
   color: var(--mrr-card-foreground);

@@ -258,7 +258,7 @@ func prepareInstance(dir, root, stage, java string, change edits, ports portPlan
 		}
 	}
 	for dest, name := range map[string]string{
-		prodFile: "templates/application-prod.properties", secretFile: "templates/application-secrets.properties",
+		prodFile: "templates/application-prod.template.properties", secretFile: "templates/application-secrets.properties",
 		nginxFile: "templates/nginx.conf", "config/nginx/frontend-mode.inc": "templates/frontend-mode-embedded.inc",
 		"config/nginx/proxy.inc": "templates/proxy.inc", "config/nginx/security-headers.inc": "templates/security-headers.inc",
 		"shared/maintenance.html":      "templates/maintenance.html",

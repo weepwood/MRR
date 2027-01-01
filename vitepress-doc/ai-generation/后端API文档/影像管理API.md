@@ -2,16 +2,16 @@
 
 
 **本文档引用的文件**
-- [ImageController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java)
-- [ScanController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java)
-- [SearchController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java)
-- [ImageProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java)
-- [ImageRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ImageRequest.java)
-- [BAHDataResponseDTO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHDataResponseDTO.java)
-- [Scan.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java)
-- [ScanServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java)
-- [BatchDownloadRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/BatchDownloadRequest.java)
-- [ZipUtil.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java)
+- [ImageController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java)
+- [ScanController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java)
+- [SearchController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java)
+- [ImageProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java)
+- [ImageRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ImageRequest.java)
+- [BAHDataResponseDTO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHDataResponseDTO.java)
+- [Scan.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java)
+- [ScanServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java)
+- [BatchDownloadRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/BatchDownloadRequest.java)
+- [ZipUtil.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java)
 - [API_CONTRACT.md](file://backend-repo/API_CONTRACT.md)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 
@@ -64,16 +64,16 @@ IMG --> UTIL
 ```
 
 **图表来源**
-- [ImageController.java:36-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L52)
-- [ScanController.java:38-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L38-L49)
-- [SearchController.java:19-32](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L32)
-- [ImageProperties.java:5-44](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L44)
-- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ImageRequest.java#L5-L20)
-- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
-- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
-- [Scan.java:9-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java#L9-L34)
-- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
-- [ZipUtil.java:14-50](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java#L14-L50)
+- [ImageController.java:36-52](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L52)
+- [ScanController.java:38-49](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L38-L49)
+- [SearchController.java:19-32](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L32)
+- [ImageProperties.java:5-44](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L44)
+- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ImageRequest.java#L5-L20)
+- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
+- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
+- [Scan.java:9-34](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java#L9-L34)
+- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
+- [ZipUtil.java:14-50](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java#L14-L50)
 
 **章节来源**
 - [API_CONTRACT.md:5-43](file://backend-repo/API_CONTRACT.md#L5-L43)
@@ -90,15 +90,15 @@ IMG --> UTIL
 - 工具类（ZipUtil）：提供目录下JPG文件的递归压缩功能。
 
 **章节来源**
-- [ImageController.java:36-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L52)
-- [ScanController.java:38-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L38-L49)
-- [SearchController.java:19-32](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L32)
-- [ImageProperties.java:5-44](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L44)
-- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ImageRequest.java#L5-L20)
-- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
-- [Scan.java:9-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java#L9-L34)
-- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
-- [ZipUtil.java:14-50](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java#L14-L50)
+- [ImageController.java:36-52](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L52)
+- [ScanController.java:38-49](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L38-L49)
+- [SearchController.java:19-32](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L32)
+- [ImageProperties.java:5-44](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L44)
+- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ImageRequest.java#L5-L20)
+- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
+- [Scan.java:9-34](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java#L9-L34)
+- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
+- [ZipUtil.java:14-50](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java#L14-L50)
 
 ## 架构总览
 后端通过REST控制器暴露API，前端通过反向代理将请求路由到不同版本的命名空间：
@@ -131,9 +131,9 @@ SCAN-->>FE : 返回application/octet-stream
 
 **图表来源**
 - [API_CONTRACT.md:7-8](file://backend-repo/API_CONTRACT.md#L7-L8)
-- [ImageController.java:176-202](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L176-L202)
-- [ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
-- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
+- [ImageController.java:176-202](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L176-L202)
+- [ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
+- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
 
 **章节来源**
 - [API_CONTRACT.md:5-43](file://backend-repo/API_CONTRACT.md#L5-L43)
@@ -168,12 +168,12 @@ IC-->>C : Result{code,message,data}
 ```
 
 **图表来源**
-- [ImageController.java:176-202](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L176-L202)
-- [ScanServiceImpl.java:26-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L26-L29)
+- [ImageController.java:176-202](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L176-L202)
+- [ScanServiceImpl.java:26-29](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L26-L29)
 
 **章节来源**
-- [ImageController.java:176-202](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L176-L202)
-- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
+- [ImageController.java:176-202](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L176-L202)
+- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
 
 ### 单图下载接口
 - 接口名称：获取指定图片文件
@@ -205,10 +205,10 @@ end
 ```
 
 **图表来源**
-- [ImageController.java:204-253](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L204-L253)
+- [ImageController.java:204-253](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L204-L253)
 
 **章节来源**
-- [ImageController.java:204-253](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L204-L253)
+- [ImageController.java:204-253](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L204-L253)
 
 ### BAH压缩包下载接口
 - 接口名称：下载BAH对应的压缩包
@@ -233,14 +233,14 @@ BuildPath --> |路径不存在| NotFound["返回404错误"]
 ```
 
 **图表来源**
-- [ImageController.java:63-83](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L63-L83)
-- [ScanServiceImpl.java:48-60](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L48-L60)
-- [ZipUtil.java:16-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java#L16-L49)
+- [ImageController.java:63-83](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L63-L83)
+- [ScanServiceImpl.java:48-60](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L48-L60)
+- [ZipUtil.java:16-49](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java#L16-L49)
 
 **章节来源**
-- [ImageController.java:63-83](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L63-L83)
-- [ScanServiceImpl.java:48-60](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L48-L60)
-- [ZipUtil.java:16-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java#L16-L49)
+- [ImageController.java:63-83](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L63-L83)
+- [ScanServiceImpl.java:48-60](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L48-L60)
+- [ZipUtil.java:16-49](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java#L16-L49)
 
 ### 影像类型更新接口
 - 接口名称：根据图片ID修改图片类型
@@ -271,14 +271,14 @@ end
 ```
 
 **图表来源**
-- [ImageController.java:255-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L255-L281)
-- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ImageRequest.java#L5-L20)
-- [ScanServiceImpl.java:67-70](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L67-L70)
+- [ImageController.java:255-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L255-L281)
+- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ImageRequest.java#L5-L20)
+- [ScanServiceImpl.java:67-70](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L67-L70)
 
 **章节来源**
-- [ImageController.java:255-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L255-L281)
-- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ImageRequest.java#L5-L20)
-- [ScanServiceImpl.java:67-70](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L67-L70)
+- [ImageController.java:255-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L255-L281)
+- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ImageRequest.java#L5-L20)
+- [ScanServiceImpl.java:67-70](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L67-L70)
 
 ### 扫描记录管理接口
 - 接口名称：批量下载扫描记录对应的图片
@@ -311,16 +311,16 @@ SC-->>C : 返回ZIP字节流
 ```
 
 **图表来源**
-- [ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
-- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
-- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
-- [ScanController.java:283-331](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L283-L331)
+- [ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
+- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
+- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
+- [ScanController.java:283-331](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L283-L331)
 
 **章节来源**
-- [ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
-- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
-- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
-- [ScanController.java:283-331](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L283-L331)
+- [ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
+- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
+- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
+- [ScanController.java:283-331](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L283-L331)
 
 ### 搜索接口
 - 接口名称：根据加密ID卡查询BAH
@@ -349,10 +349,10 @@ SE-->>C : Result{code,message,data}
 ```
 
 **图表来源**
-- [SearchController.java:39-55](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L55)
+- [SearchController.java:39-55](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L55)
 
 **章节来源**
-- [SearchController.java:39-55](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L55)
+- [SearchController.java:39-55](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L55)
 
 ## 依赖关系分析
 - 控制器依赖服务层：ImageController、ScanController、SearchController均注入对应的服务实现。
@@ -456,22 +456,22 @@ ImageController --> ZipUtil : "使用"
 ```
 
 **图表来源**
-- [ImageController.java:36-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L52)
-- [ScanController.java:38-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L38-L49)
-- [SearchController.java:19-32](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L32)
-- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
-- [ImageProperties.java:5-44](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L44)
-- [Scan.java:9-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java#L9-L34)
-- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
-- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ImageRequest.java#L5-L20)
-- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
-- [ZipUtil.java:14-50](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java#L14-L50)
+- [ImageController.java:36-52](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L52)
+- [ScanController.java:38-49](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L38-L49)
+- [SearchController.java:19-32](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L32)
+- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
+- [ImageProperties.java:5-44](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L44)
+- [Scan.java:9-34](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java#L9-L34)
+- [BAHDataResponseDTO.java:7-35](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHDataResponseDTO.java#L7-L35)
+- [ImageRequest.java:5-20](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ImageRequest.java#L5-L20)
+- [BatchDownloadRequest.java:7-18](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/BatchDownloadRequest.java#L7-L18)
+- [ZipUtil.java:14-50](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java#L14-L50)
 
 **章节来源**
-- [ImageController.java:36-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L52)
-- [ScanController.java:38-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L38-L49)
-- [SearchController.java:19-32](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L32)
-- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
+- [ImageController.java:36-52](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L52)
+- [ScanController.java:38-49](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L38-L49)
+- [SearchController.java:19-32](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L32)
+- [ScanServiceImpl.java:15-24](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L15-L24)
 
 ## 性能考虑
 - 压缩传输：后端启用GZIP压缩，对JSON、HTML、XML、CSS、JavaScript、Octet-stream等类型生效，提升大文件传输效率。
@@ -482,8 +482,8 @@ ImageController --> ZipUtil : "使用"
 
 **章节来源**
 - [application.properties:4-8](file://backend-repo/src/main/resources/application.properties#L4-L8)
-- [ImageController.java:235-238](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L235-L238)
-- [ScanController.java:200-221](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L200-L221)
+- [ImageController.java:235-238](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L235-L238)
+- [ScanController.java:200-221](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L200-L221)
 
 ## 故障排除指南
 - 404 Not Found：
@@ -499,10 +499,10 @@ ImageController --> ZipUtil : "使用"
   - 配置中包含图像访问凭据（用户名/密码），需确保正确配置以访问底层文件系统
 
 **章节来源**
-- [ImageController.java:65-83](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L65-L83)
-- [ImageController.java:224-231](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L224-L231)
-- [ImageController.java:245-252](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L245-L252)
-- [ScanController.java:277-280](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L277-L280)
+- [ImageController.java:65-83](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L65-L83)
+- [ImageController.java:224-231](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L224-L231)
+- [ImageController.java:245-252](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L245-L252)
+- [ScanController.java:277-280](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L277-L280)
 - [application.properties:30-33](file://backend-repo/src/main/resources/application.properties#L30-L33)
 
 ## 结论
@@ -546,8 +546,8 @@ ImageController --> ZipUtil : "使用"
 - 错误响应：Result包装，包含code、message、timestamp（在特定接口中）
 
 **章节来源**
-- [ImageController.java:56-61](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L56-L61)
-- [ImageController.java:226-230](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L226-L230)
+- [ImageController.java:56-61](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L56-L61)
+- [ImageController.java:226-230](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L226-L230)
 
 ### 文件存储策略与路径解析
 - 基础路径：由配置项提供，用于定位图像文件根目录
@@ -555,11 +555,11 @@ ImageController --> ZipUtil : "使用"
 - 压缩策略：仅压缩JPG文件，递归遍历子目录
 
 **章节来源**
-- [ImageProperties.java:37-43](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L37-L43)
-- [ImageController.java:189-192](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L189-L192)
-- [ImageController.java:216-219](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L216-L219)
-- [ScanServiceImpl.java:32-46](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L32-L46)
-- [ZipUtil.java:23-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/ZipUtil.java#L23-L36)
+- [ImageProperties.java:37-43](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L37-L43)
+- [ImageController.java:189-192](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L189-L192)
+- [ImageController.java:216-219](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L216-L219)
+- [ScanServiceImpl.java:32-46](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L32-L46)
+- [ZipUtil.java:23-36](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/ZipUtil.java#L23-L36)
 
 ### 访问权限控制
 - 图像访问凭据：用户名与密码通过配置项提供，用于访问底层文件系统

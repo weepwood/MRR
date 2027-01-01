@@ -29,9 +29,9 @@
 [CmdletBinding()]
 param(
     [string]$Dsn = $env:MRR_MONITOR_DSN,
-    [string]$PrometheusHome = 'D:\App\DevEnv\prometheus',
-    [string]$GrafanaHome = 'D:\App\DevEnv\Grafana\grafana',
-    [string]$ExporterExe = 'D:\App\DevEnv\postgres_exporter\postgres_exporter-0.21.1.windows-amd64\postgres_exporter.exe',
+    [string]$PrometheusHome = $env:MRR_PROMETHEUS_HOME,
+    [string]$GrafanaHome = $env:MRR_GRAFANA_HOME,
+    [string]$ExporterExe = $env:MRR_EXPORTER_EXE,
     [int]$GrafanaPort = 3001,
     [switch]$SkipExporter,
     [switch]$Stop
@@ -63,6 +63,13 @@ if ($Stop) {
 }
 
 # ---------------------------------------------------------------- 前置检查
+
+if (-not $PrometheusHome -or -not $GrafanaHome) {
+    throw '请指定 -PrometheusHome 和 -GrafanaHome，或设置 MRR_PROMETHEUS_HOME 和 MRR_GRAFANA_HOME'
+}
+if (-not $SkipExporter -and -not $ExporterExe) {
+    throw '请指定 -ExporterExe、设置 MRR_EXPORTER_EXE 或使用 -SkipExporter'
+}
 
 foreach ($p in @(
         @{ Path = (Join-Path $PrometheusHome 'prometheus.exe'); Name = 'prometheus.exe' },

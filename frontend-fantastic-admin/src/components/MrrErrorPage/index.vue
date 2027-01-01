@@ -38,7 +38,7 @@ defineProps<{
 .mrr-error-page__inner {
   display: grid;
   grid-template-columns: minmax(0, 280px) minmax(0, 360px);
-  gap: 48px;
+  gap: var(--mrr-space-8);
   align-items: center;
   width: 100%;
   max-width: 688px;
@@ -56,11 +56,15 @@ defineProps<{
 }
 
 .mrr-error-page__code {
-  font-size: var(--mrr-font-size-md);
+  justify-self: start;
+  padding: var(--mrr-space-1) var(--mrr-space-2);
+  font-size: var(--mrr-font-size-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--mrr-muted-foreground);
   letter-spacing: 0.08em;
+  background: var(--mrr-muted);
+  border-radius: var(--mrr-radius-sm);
 }
 
 .mrr-error-page__copy h1 {

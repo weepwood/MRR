@@ -81,7 +81,7 @@ ADR0003要求外部访问可审计；默认外部专用账本当前失败仍可�
 
 - 外部专用账本准入失败 RED 5/6（注销对照通过），修复后 Java 16、PostgreSQL 15 全通过；真实本地文件读取、输出异常及终态账本拒绝写入三项追加用例通过。签发/兑换成功事实同事务落库；外部读取前强制记录 INTENT；终态失败保留原 INTENT，注销不因审计异常中断撤销。既有内部高频读取仍为有界尽力审计，不宣称完整持久化。
 - Flyway 原测试预期分段 2/直接 11，实际新增事务审计迁移后为 3/12，修正测试计数并保留历史数据、增加审计表约束及重复迁移验证；未改历史迁移。
-- 累计定向回归 Java 243、真实 PostgreSQL 169，共 412，失败/错误/跳过均为 0，42.591s；未运行完整 CI/覆盖率。证据目录 /Volumes/data/AI-Development/artifacts/mrr-final-security-cumulative-20261129.r08eKw，外部 RED/GREEN 目录 mrr-external-audit-red-20261129.9qU9Ip / mrr-external-audit-green-20261129.WBraIS，流与迁移首次检查 mrr-external-stream-upgrade-20261129.o4eJaS。
+- 累计定向回归 Java 243、真实 PostgreSQL 169，共 412，失败/错误/跳过均为 0，42.591s；未运行完整 CI/覆盖率。证据目录 artifacts/mrr-final-security-cumulative-20261129.r08eKw，外部 RED/GREEN 目录 mrr-external-audit-red-20261129.9qU9Ip / mrr-external-audit-green-20261129.WBraIS，流与迁移首次检查 mrr-external-stream-upgrade-20261129.o4eJaS。
 - 本地候选不代表正式发布：内部访问审计故障策略、实际容量及保留期、其余未独立验证的敏感入口、真实 HTTP/外部接入负载、锁竞争、完整 CI 与现场验收仍保留门禁。
 
 

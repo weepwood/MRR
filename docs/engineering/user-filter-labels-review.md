@@ -3,7 +3,7 @@
 ## 任务与边界
 
 - Issue #552；基线 `5b9b920a35c32b296ca53317985af5ecbb1d6ca6`。
-- 分支 `codex/user-filter-labels`；worktree `D:/Project/CodexWorkTress/user-filter-labels/MRR`；负责人实施代理；状态待合并。
+- 分支 `codex/user-filter-labels`；worktree `worktrees/user-filter-labels/MRR`；负责人实施代理；状态待合并。
 - 风险 P3，只修改用户筛选栏模板和局部 CSS。页面 → 既有 `MrrFilterBar` → Element Plus 控件；所有原绑定、选项、Enter/按钮事件及请求链保持不变。
 - 不改变账号、权限、审核、凭据、查询参数、分页或请求生命周期；不新增公共组件、依赖、存储或数据库迁移。图表卡片 #551 独立交付，本分支从最新 main 创建。
 

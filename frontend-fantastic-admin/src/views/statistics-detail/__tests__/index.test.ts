@@ -37,6 +37,7 @@ const stubs = {
   'AppError': true,
   'AppLoading': true,
   'MrrDialog': true,
+  'MrrSummaryDialog': { template: '<div><slot /></div>' },
   'FaIcon': true,
   // 只模拟筛选栏插槽，保留实际导出按钮及事件，避免额外的尺寸观察器干扰档案袋列数测试。
   'MrrFilterBar': {
@@ -155,7 +156,7 @@ describe('statistics detail responsive pagination', () => {
       pending.resolve(valid)
       await flushPromises()
       expect(wrapper.findAll('.archive-folder-card')).toHaveLength(0)
-      expect(wrapper.findAll('.mrr-metric-card').map(card => card.text())).toHaveLength(4)
+      expect(wrapper.findAll('.mrr-metric-card').map(card => card.text())).toHaveLength(6)
       expect(wrapper.findAll('.mrr-metric-card').every(card => card.text().includes('|未知|'))).toBe(true)
       api.exportStatisticsCsv.mockClear()
       await vm.handleExportCsv()
@@ -314,7 +315,7 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
     const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
-    expect(cards).toHaveLength(4)
+    expect(cards).toHaveLength(6)
     expect(cards.every(card => card.includes('|未知|'))).toBe(true)
     expect(wrapper.text()).not.toContain('病案数量（已归档）')
     wrapper.unmount()
@@ -328,10 +329,12 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
     const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
-    expect(cards[0]).toContain('登记记录数（当前筛选）|2|')
-    expect(cards[1]).toContain('不同登记病案号数|0|')
-    expect(cards[2]).toContain('登记页数合计（全库）|0|')
-    expect(cards[3]).toContain('当前页登记页数|未知|')
+    expect(cards[0]).toContain('登记记录数（全库）|未知|')
+    expect(cards[4]).toContain('本页登记记录数|2|')
+    expect(cards[3]).toContain('登记记录数（当前筛选）|2|')
+    expect(cards[2]).toContain('不同登记病案号数|0|')
+    expect(cards[1]).toContain('登记页数合计（全库）|0|')
+    expect(cards[5]).toContain('当前页登记页数|未知|')
     expect(wrapper.text()).toContain('未知 页')
     wrapper.unmount()
   })
@@ -360,8 +363,8 @@ describe('statistics detail responsive pagination', () => {
     const wrapper = mount(StatisticsDetailPage, { global: { stubs } })
     await flushPromises()
     const cards = wrapper.findAll('.mrr-metric-card').map(card => card.text())
-    expect(cards[0]).toContain('|未知|')
-    expect(cards[3]).toContain('当前页登记页数|0|')
+    expect(cards[3]).toContain('|未知|')
+    expect(cards[5]).toContain('当前页登记页数|0|')
     expect(wrapper.find('.pagination-stub').exists()).toBe(false)
     wrapper.unmount()
   })

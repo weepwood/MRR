@@ -2,7 +2,7 @@
 .mrr-metric-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--mrr-metric-min-width)), 1fr));
-  gap: var(--mrr-space-4);
+  gap: var(--mrr-space-3);
 }
 
 .mrr-metric-grid--compact {
@@ -53,7 +53,7 @@
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  box-shadow: var(--mrr-shadow-xs);
+  box-shadow: none;
   transition: border-color var(--mrr-motion-feedback) var(--mrr-ease-out), box-shadow var(--mrr-motion-feedback) var(--mrr-ease-out);
 }
 
@@ -138,8 +138,8 @@
   display: block;
   min-width: 0;
   margin: 0;
-  font-size: var(--mrr-font-size-xs);
-  font-weight: 550;
+  font-size: var(--mrr-font-size-sm);
+  font-weight: 500;
   line-height: 1.35;
   color: var(--mrr-muted-foreground);
   overflow-wrap: anywhere;
@@ -160,7 +160,7 @@
   max-width: 100%;
   margin: 0;
   font-size: var(--mrr-font-size-metric);
-  font-weight: 680;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.16;
   color: var(--mrr-card-foreground);

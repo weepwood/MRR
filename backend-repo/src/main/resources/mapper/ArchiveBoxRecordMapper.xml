@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<mapper namespace="com.zjcxph.imgapi.mapper.ArchiveBoxRecordMapper">
+<mapper namespace="com.weepwood.imgapi.mapper.ArchiveBoxRecordMapper">
 
     <sql id="StatisticsSjhMatchesRecord">
         s.sjh = abr.sjh
@@ -18,12 +18,12 @@
         )::text, 'UTF8')), 'hex') AS editVersion
     </sql>
 
-    <select id="findById" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+    <select id="findById" resultType="com.weepwood.imgapi.entity.ArchiveBoxRecord">
         SELECT <include refid="StoredColumns" />
         FROM mr_archive_box_record abr WHERE abr.id = #{id}
     </select>
 
-    <select id="lockCodes" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+    <select id="lockCodes" resultType="com.weepwood.imgapi.entity.ArchiveBoxRecord">
         SELECT <include refid="StoredColumns" />
         FROM mr_archive_box_record abr WHERE abr.id = #{id} FOR UPDATE
     </select>
@@ -42,7 +42,7 @@
     <sql id="RecordFilters">
         <where>
             <if test="keyword != null and keyword != ''">
-                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+                <bind name="keywordPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
                 AND (
                     COALESCE(abr.bah, '') ILIKE #{keywordPattern}
                     OR COALESCE(abr.sjh, '') ILIKE #{keywordPattern}
@@ -60,11 +60,11 @@
             </if>
             <!-- 去零前后搜索词相同时，原值子串匹配已覆盖去零后的匹配。 -->
             <if test="bah != null and bah != ''">
-                <bind name="bahPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bah)"/>
+                <bind name="bahPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(bah)"/>
                 <choose>
                     <!-- 长数字检索分别利用两个来源的索引。按装箱主键去重，保留上架号反查。 -->
                     <when test="bahSearchCode != null and bahSearchCode.matches('[1-9][0-9]{4,}') and bah.replaceFirst('^0+', '') == bahSearchCode">
-                        <bind name="keyPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bahSearchCode)"/>
+                        <bind name="keyPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(bahSearchCode)"/>
                         AND abr.id IN (
                             SELECT direct.id FROM mr_archive_box_record direct
                             WHERE direct.bah ILIKE #{keyPattern}
@@ -110,7 +110,7 @@
                 </choose>
             </if>
             <if test="sjh != null and sjh != ''">
-                <bind name="sjhPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
+                <bind name="sjhPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
                 AND (
                     abr.sjh ILIKE #{sjhPattern}
                     <if test="sjhSearchCode != null and sjhSearchCode != '' and sjhSearchCode != sjh">
@@ -131,7 +131,7 @@
                 )
             </if>
             <if test="boxNo != null and boxNo != ''">
-                <bind name="boxNoPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(boxNo)"/>
+                <bind name="boxNoPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(boxNo)"/>
                 AND abr.box_no ILIKE #{boxNoPattern}
             </if>
             <if test="status != null and status != ''">
@@ -140,7 +140,7 @@
         </where>
     </sql>
 
-    <select id="findPage" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+    <select id="findPage" resultType="com.weepwood.imgapi.entity.ArchiveBoxRecord">
         <choose>
             <!-- Only compute the version and suggested BAH for returned rows, never the skipped ones. -->
             <when test="offset >= 1000 and sortBy == 'updatedAt' and sortOrder == 'desc'">
@@ -206,7 +206,7 @@
         )
     </select>
 
-    <select id="findByShelfCodes" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+    <select id="findByShelfCodes" resultType="com.weepwood.imgapi.entity.ArchiveBoxRecord">
         SELECT b.bah, b.sjh, b.box_no AS boxNo,
                CASE WHEN <include refid="ArchiveLinkConflict" /> THEN 'MISMATCH' ELSE b.status END AS status
         FROM app.mr_archive_box_record b LEFT JOIN app.mr_archive a ON a.id = b.archive_id
@@ -214,7 +214,7 @@
         <foreach collection="shelves" item="sjh" open="(" separator="," close=")">#{sjh}</foreach>
     </select>
 
-    <select id="findByRecordCode" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+    <select id="findByRecordCode" resultType="com.weepwood.imgapi.entity.ArchiveBoxRecord">
         SELECT <include refid="RecordColumns" />
         FROM mr_archive_box_record abr
         WHERE abr.bah = #{normalizedCode}
@@ -247,14 +247,14 @@
         ORDER BY abr.updated_at DESC, abr.id DESC
     </select>
 
-    <select id="findByBoxNo" resultType="com.zjcxph.imgapi.entity.ArchiveBoxRecord">
+    <select id="findByBoxNo" resultType="com.weepwood.imgapi.entity.ArchiveBoxRecord">
         SELECT <include refid="RecordColumns" />
         FROM mr_archive_box_record abr
         WHERE abr.box_no = #{boxNo}
         ORDER BY abr.sjh, bah, abr.id
     </select>
 
-    <select id="getSummary" resultType="com.zjcxph.imgapi.dto.resp.ArchiveBoxSummaryDTO">
+    <select id="getSummary" resultType="com.weepwood.imgapi.dto.resp.ArchiveBoxSummaryDTO">
         SELECT COUNT(*) AS totalRecords,
                COUNT(DISTINCT box_no) FILTER (
                    WHERE box_no IS NOT NULL AND TRIM(box_no) != ''
@@ -268,12 +268,12 @@
         WHERE box_no IS NOT NULL
           AND TRIM(box_no) != ''
         <if test="keyword != null and keyword != ''">
-            <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+            <bind name="keywordPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
             AND box_no ILIKE #{keywordPattern}
         </if>
     </sql>
 
-    <select id="findBoxGroups" resultType="com.zjcxph.imgapi.dto.resp.ArchiveBoxGroupDTO">
+    <select id="findBoxGroups" resultType="com.weepwood.imgapi.dto.resp.ArchiveBoxGroupDTO">
         SELECT box_no AS boxNo,
                COUNT(*) AS recordCount,
                SUM(CASE WHEN status != 'NORMAL' THEN 1 ELSE 0 END) AS abnormalCount,

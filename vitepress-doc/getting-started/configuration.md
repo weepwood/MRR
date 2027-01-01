@@ -191,7 +191,7 @@ app.data-quality.retention-days=${APP_DATA_QUALITY_RETENTION_DAYS:90}
 ## 日志
 
 ```properties
-logging.level.com.zjcxph.imgapi.mapper=${MAPPER_LOG_LEVEL:WARN}
+logging.level.com.weepwood.imgapi.mapper=${MAPPER_LOG_LEVEL:WARN}
 logging.file.name=${LOG_FILE_NAME:img-api.log}
 
 app.file-log.buffer-days=30

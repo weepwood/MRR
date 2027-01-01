@@ -1,6 +1,6 @@
 # OSS 迁移页后台轮询性能
 
-任务与验收标准：[Issue #571](https://github.com/weepwood/MRR/issues/571)。风险 P2。基线 `origin/main@4e59857b`，分支 `codex/migration-polling-performance`，专属 worktree `D:\Project\CodexWorkTress\migration-polling-performance\MRR`，负责人本次 Codex，状态待合并。
+任务与验收标准：[Issue #571](https://github.com/weepwood/MRR/issues/571)。风险 P2。基线 `origin/main@4e59857b`，分支 `codex/migration-polling-performance`，专属 worktree `worktrees/migration-polling-performance/MRR`，负责人本次 Codex，状态待合并。
 
 ## 调查与范围
 

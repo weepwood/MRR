@@ -15,16 +15,16 @@ import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import MrrDialog from '@/components/MrrDialog/index.vue'
 import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
-import MrrMetricCard from '@/components/MrrMetricCard/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import MrrSummaryDialog from '@/components/MrrSummaryDialog/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
 import { actionDialog, ActionDialogCancelled } from '@/ui/components/ActionDialog'
 import { vPageSizeLabel } from '@/ui/provider/control-labels'
 import { copyText as copyToClipboard } from '@/utils/copy-text'
-import { formatDateTime } from '@/utils/display-format'
+import { formatDateTime, isObservedCount } from '@/utils/display-format'
 import { checkSessionPermission } from '@/utils/permission'
 import { getRawRequestErrorMessage } from '@/utils/request-error-message'
 
@@ -33,7 +33,6 @@ import { tableSequenceColumn } from '@/utils/table-sequence'
 
 defineOptions({ name: 'UsersPage' })
 
-type MetricTone = 'blue' | 'green' | 'danger' | 'violet'
 type StatusTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral'
 
 const userStore = useUserStore()
@@ -53,6 +52,7 @@ function captureContext() {
 const loading = ref(false)
 const hasLoaded = ref(false)
 const hasMetricSnapshot = ref(false)
+const observedTotal = ref<number>()
 const dataLoadingAction = ref<'search' | 'reset' | null>(null)
 const users = ref<CredentialAwareUser[]>([])
 const resultsTable = ref<TableInstance>()
@@ -78,7 +78,7 @@ const statusOptions = [
   { label: '启用', value: 'active' },
   { label: '已拒绝', value: 'rejected' },
   { label: '禁用', value: 'disabled' },
-]
+] as const
 const editableStatusOptions = [
   { label: '启用', value: 'active' },
   { label: '禁用', value: 'disabled' },
@@ -246,6 +246,7 @@ function clearContext() {
   page.value = 1
   hasLoaded.value = false
   hasMetricSnapshot.value = false
+  observedTotal.value = undefined
   loading.value = false
   dataLoadingAction.value = null
   Object.assign(filters, { keyword: '', roleCode: '', status: '' })
@@ -300,28 +301,19 @@ onBeforeUnmount(() => { active = false; clearContext() })
 // Two stable action slots at every width, including fixed narrow-screen columns.
 const userActionColumnWidth = 96
 
-const summaryCards = computed(() => [
-  {
-    label: '待审核', value: users.value.filter(item => normalizeStatus(item.status) === 'pending').length,
-    tone: 'violet' as MetricTone,
-    icon: 'i-lucide:user-round-check',
-  },
-  {
-    label: '已启用', value: users.value.filter(item => normalizeStatus(item.status) === 'active').length,
-    tone: 'green' as MetricTone,
-    icon: 'i-lucide:circle-check',
-  },
-  {
-    label: '已拒绝', value: users.value.filter(item => normalizeStatus(item.status) === 'rejected').length,
-    tone: 'danger' as MetricTone,
-    icon: 'i-lucide:user-round-x',
-  },
-  {
-    label: '已禁用', value: users.value.filter(item => normalizeStatus(item.status) === 'disabled').length,
-    tone: 'blue' as MetricTone,
-    icon: 'i-lucide:circle-stop',
-  },
-])
+const statusTones = { pending: 'violet', active: 'green', rejected: 'danger', disabled: 'slate' } as const
+const statusIcons = {
+  pending: 'i-lucide:clock-3',
+  active: 'i-lucide:circle-check',
+  rejected: 'i-lucide:circle-x',
+  disabled: 'i-lucide:circle-pause',
+}
+
+const pageStatuses = computed(() => statusOptions.map(({ label, value }) => ({
+  key: value,
+  label: value === 'active' || value === 'disabled' ? `已${label}` : label,
+  count: users.value.filter(item => normalizeStatus(item.status) === value).length,
+})))
 
 const editRules = {
   roleCode: [{ required: true, message: '请选择角色', trigger: 'change' }],
@@ -386,12 +378,14 @@ async function loadData(action?: 'search' | 'reset') {
     loadedRowOffset.value = (requestedPage - 1) * requestedSize
     total.value = Number(usersRes.data?.total ?? users.value.length)
     roles.value = Array.isArray(rolesRes.data) ? rolesRes.data : []
-    hasMetricSnapshot.value = true
+    hasMetricSnapshot.value = Array.isArray(usersRes.data?.list)
+    observedTotal.value = isObservedCount(usersRes.data?.total) ? usersRes.data.total : undefined
   }
   catch (err: unknown) {
     if (!current()) { if (generation === listGeneration && !owns()) clearContext(); return }
     if (handleDenied(err)) { error.value = '访问权限不足，请重新验证后重试'; return }
     hasMetricSnapshot.value = false
+    observedTotal.value = undefined
     users.value = []
     total.value = 0
     error.value = getRawRequestErrorMessage(err, '用户列表加载失败')
@@ -919,12 +913,20 @@ onMounted(loadData)
   <MrrPageShell width="fluid">
     <MrrPageHeader
       title="用户管理"
-      description="管理系统账号、注册申请审核、角色、凭据状态、启停状态与最近登录信息。下方状态按当前页统计。"
-    />
-
-    <section class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact" aria-label="当前页账号状态" :aria-busy="loading" aria-live="polite">
-      <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" :value="hasMetricSnapshot ? item.value : '—'" />
-    </section>
+      description="管理系统账号、注册申请审核、角色、凭据状态、启停状态与最近登录信息。"
+    >
+      <template #badge>
+        <MrrSummaryDialog v-if="canManage" title="账号数据概览" description="匹配总数取自最近一次查询，四种账号状态只统计当前页。" :busy="loading" :message="error ? '查询失败，请关闭后重试。' : ''">
+          <MrrMetricCard label="匹配账号总数" icon="i-lucide:users-round" :value="hasMetricSnapshot ? observedTotal ?? '未知' : '—'" />
+          <MrrMetricCard label="本页账号数" tone="teal" icon="i-lucide:list" :value="hasMetricSnapshot ? users.length : '—'" />
+          <MrrMetricCard
+            v-for="item in pageStatuses" :key="item.key" :label="item.label" :icon="statusIcons[item.key]"
+            :tone="statusTones[item.key]" :value="hasMetricSnapshot ? item.count : '—'"
+          />
+          <template #note>翻页或重新查询后，本页状态随列表更新。可在列表的状态筛选中查看对应账号。</template>
+        </MrrSummaryDialog>
+      </template>
+    </MrrPageHeader>
 
     <MrrDataTablePanel class="users-table-panel" role="region" aria-label="用户列表" :loading="loading" :result-key="users">
       <template #filters>

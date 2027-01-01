@@ -20,7 +20,9 @@ vitepress-doc/user-guide/changelog.md
 - Squash Merge 提交末尾的 `(#PR编号)`；
 - GitHub API 数据的本地缓存。
 
-GitHub API 不可用时，生成器会自动降级为纯 Git 日志，不会阻止 VitePress 启动或构建。
+用户手册保留更新主题、日期及 PR 和 Issue 编号。生成器会移除仓库链接、合并来源用户名及提交哈希。发布前仍需人工检查标题中的敏感信息。
+
+无法识别项目仓库或 GitHub API 不可用时，生成器会自动降级为纯 Git 日志，不会阻止 VitePress 启动或构建。
 
 ## Windows 推荐流程
 
@@ -39,7 +41,7 @@ GitHub API 不可用时，生成器会自动降级为纯 Git 日志，不会阻�
 gh auth login
 ```
 
-登录时选择能够访问 `weepwood/MRR` 私有仓库的 GitHub 账号。
+登录时选择能够访问项目私有仓库的 GitHub 账号。
 
 ### 2. 一键更新
 
@@ -124,7 +126,7 @@ npm run docs:build
 | `MRR_CHANGELOG_FETCH_REMOTE` | `true` | `false` 禁止刷新远程分支；浅克隆未补全时会明确标记为浅层历史 |
 | `MRR_CHANGELOG_CACHE_TTL` | `1800` | GitHub 缓存有效期，单位为秒 |
 | `MRR_CHANGELOG_GITHUB_PAGES` | `10` | GitHub API 最大分页数，最大 20 |
-| `MRR_GITHUB_REPOSITORY` | 从 `origin` 推导 | 仓库名称，例如 `weepwood/MRR` |
+| `MRR_GITHUB_REPOSITORY` | 从 `origin` 推导 | 仓库名称，例如 `owner/repository` |
 
 缓存文件位于：
 

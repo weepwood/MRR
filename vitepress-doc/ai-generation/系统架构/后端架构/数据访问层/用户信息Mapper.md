@@ -2,20 +2,20 @@
 
 
 **本文档引用的文件**
-- [UserMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java)
-- [User.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java)
-- [UserService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/UserService.java)
-- [UserServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java)
+- [UserMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java)
+- [User.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java)
+- [UserService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/UserService.java)
+- [UserServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java)
 - [schema-postgresql.sql](file://backend-repo/src/main/resources/schema-postgresql.sql)
-- [AuthUserMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java)
-- [AuthUser.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java)
-- [AuthService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/AuthService.java)
-- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java)
-- [UserController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java)
-- [UserRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/UserRequest.java)
-- [AuthUserProfileDTO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/AuthUserProfileDTO.java)
-- [AuthUserUpdateRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/AuthUserUpdateRequest.java)
-- [AuthSession.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java)
+- [AuthUserMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java)
+- [AuthUser.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java)
+- [AuthService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/AuthService.java)
+- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java)
+- [UserController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java)
+- [UserRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/UserRequest.java)
+- [AuthUserProfileDTO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/AuthUserProfileDTO.java)
+- [AuthUserUpdateRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/AuthUserUpdateRequest.java)
+- [AuthSession.java](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java)
 
 
 ## 目录
@@ -76,14 +76,14 @@ UC --> AS
 ```
 
 **图表来源**
-- [UserMapper.java:1-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L1-L13)
-- [AuthUserMapper.java:1-78](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L1-L78)
-- [User.java:1-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java#L1-L49)
-- [AuthUser.java:1-134](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L1-L134)
+- [UserMapper.java:1-13](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L1-L13)
+- [AuthUserMapper.java:1-78](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L1-L78)
+- [User.java:1-49](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java#L1-L49)
+- [AuthUser.java:1-134](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L1-L134)
 
 **章节来源**
-- [UserMapper.java:1-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L1-L13)
-- [User.java:1-49](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java#L1-L49)
+- [UserMapper.java:1-13](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L1-L13)
+- [User.java:1-49](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java#L1-L49)
 - [schema-postgresql.sql:34-39](file://backend-repo/src/main/resources/schema-postgresql.sql#L34-L39)
 
 ## 核心组件
@@ -107,7 +107,7 @@ User findById(Long id);
 该方法实现了基础用户信息的按ID查询功能，SQL语句直接指定查询mr_user表中的所有列，并通过参数绑定实现条件过滤。
 
 **章节来源**
-- [UserMapper.java:7-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L7-L12)
+- [UserMapper.java:7-12](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L7-L12)
 
 ### User实体类结构
 
@@ -126,7 +126,7 @@ User实体类定义了基础用户信息的数据模型，包含以下字段：
 - 字段命名遵循Java驼峰命名规范
 
 **章节来源**
-- [User.java:6-48](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java#L6-L48)
+- [User.java:6-48](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java#L6-L48)
 
 ### 数据库表结构
 
@@ -191,14 +191,14 @@ AE --> MAU
 ```
 
 **图表来源**
-- [UserController.java:27-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L36)
-- [UserService.java:5-8](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/UserService.java#L5-L8)
-- [UserServiceImpl.java:9-17](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java#L9-L17)
-- [UserMapper.java:7-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L7-L11)
+- [UserController.java:27-36](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L36)
+- [UserService.java:5-8](file://backend-repo/src/main/java/com/weepwood/imgapi/service/UserService.java#L5-L8)
+- [UserServiceImpl.java:9-17](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java#L9-L17)
+- [UserMapper.java:7-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L7-L11)
 
 **章节来源**
-- [UserController.java:27-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L95)
-- [UserServiceImpl.java:9-25](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java#L9-L25)
+- [UserController.java:27-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L95)
+- [UserServiceImpl.java:9-25](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java#L9-L25)
 
 ## 详细组件分析
 
@@ -224,8 +224,8 @@ Controller-->>Client : 返回响应结果
 ```
 
 **图表来源**
-- [UserServiceImpl.java:20-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java#L20-L23)
-- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L10-L11)
+- [UserServiceImpl.java:20-23](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java#L20-L23)
+- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L10-L11)
 
 **执行步骤分析**
 1. **请求接收**：UserController接收客户端的用户查询请求
@@ -235,8 +235,8 @@ Controller-->>Client : 返回响应结果
 5. **响应返回**：层层向上返回查询结果
 
 **章节来源**
-- [UserServiceImpl.java:20-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java#L20-L23)
-- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L10-L11)
+- [UserServiceImpl.java:20-23](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java#L20-L23)
+- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L10-L11)
 
 ### 数据类型映射分析
 
@@ -260,7 +260,7 @@ USER ||--|| MR_USER : "映射关系"
 ```
 
 **图表来源**
-- [User.java:7-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java#L7-L11)
+- [User.java:7-11](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java#L7-L11)
 - [schema-postgresql.sql:35-38](file://backend-repo/src/main/resources/schema-postgresql.sql#L35-L38)
 
 **映射规则**
@@ -274,7 +274,7 @@ USER ||--|| MR_USER : "映射关系"
 - 需要确保数据库连接的字符集设置正确
 
 **章节来源**
-- [User.java:7-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java#L7-L11)
+- [User.java:7-11](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java#L7-L11)
 - [schema-postgresql.sql:35-38](file://backend-repo/src/main/resources/schema-postgresql.sql#L35-L38)
 
 ### 查询逻辑与数据验证
@@ -297,7 +297,7 @@ USER ||--|| MR_USER : "映射关系"
 - 可以添加日志记录便于调试
 
 **章节来源**
-- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L10-L11)
+- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L10-L11)
 
 ### SQL示例与索引优化
 
@@ -369,10 +369,10 @@ UserServiceImpl --> User : "返回"
 ```
 
 **图表来源**
-- [UserMapper.java:8-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L8-L11)
-- [UserService.java:5-8](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/UserService.java#L5-L8)
-- [UserServiceImpl.java:10-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java#L10-L23)
-- [User.java:6-48](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/User.java#L6-L48)
+- [UserMapper.java:8-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L8-L11)
+- [UserService.java:5-8](file://backend-repo/src/main/java/com/weepwood/imgapi/service/UserService.java#L5-L8)
+- [UserServiceImpl.java:10-23](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java#L10-L23)
+- [User.java:6-48](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/User.java#L6-L48)
 
 **依赖链分析**
 1. **接口依赖**：UserServiceImpl依赖UserMapper接口而非具体实现
@@ -386,8 +386,8 @@ UserServiceImpl --> User : "返回"
 - 可扩展性：支持通过继承或组合扩展功能
 
 **章节来源**
-- [UserServiceImpl.java:12-17](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/UserServiceImpl.java#L12-L17)
-- [UserMapper.java:3-4](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L3-L4)
+- [UserServiceImpl.java:12-17](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/UserServiceImpl.java#L12-L17)
+- [UserMapper.java:3-4](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L3-L4)
 
 ## 性能考虑
 
@@ -442,7 +442,7 @@ UserServiceImpl --> User : "返回"
 - **解决**：分析查询模式并添加合适索引
 
 **章节来源**
-- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/UserMapper.java#L10-L11)
+- [UserMapper.java:10-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/UserMapper.java#L10-L11)
 - [schema-postgresql.sql:34-39](file://backend-repo/src/main/resources/schema-postgresql.sql#L34-L39)
 
 ## 结论

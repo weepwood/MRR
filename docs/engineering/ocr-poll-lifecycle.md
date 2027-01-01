@@ -1,6 +1,6 @@
 # OCR 只读进度轮询生命周期
 
-关联 #531，风险 P2，基线 main d66235c3。分支 codex/ocr-poll-lifecycle，专属 worktree D:/Project/CodexWorkTress/ocr-poll-lifecycle/MRR，负责人当前 Codex，独立代理审查；最终状态与命令结果见 PR。
+关联 #531，风险 P2，基线 main d66235c3。分支 codex/ocr-poll-lifecycle，专属 worktree worktrees/ocr-poll-lifecycle/MRR，负责人当前 Codex，独立代理审查；最终状态与命令结果见 PR。
 
 调查发现 useOcrJob 的 generation 能隔离旧请求，却不能阻止已销毁实例再次调用 follow；follow 只清空 job，旧 error 在新请求返回前仍显示。原定向测试仅验证过期响应和终态停止。
 

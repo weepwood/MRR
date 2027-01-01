@@ -8,8 +8,8 @@
 - [SYSTEM_ARCHITECTURE.md](file://SYSTEM_ARCHITECTURE.md)
 - [backend-repo/pom.xml](file://backend-repo/pom.xml)
 - [backend-repo/Dockerfile](file://backend-repo/Dockerfile)
-- [backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java](file://backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java)
-- [backend-repo/src/test/java/com/zjcxph/imgapi/ImageApiApplicationTests.java](file://backend-repo/src/test/java/com/zjcxph/imgapi/ImageApiApplicationTests.java)
+- [backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java](file://backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java)
+- [backend-repo/src/test/java/com/weepwood/imgapi/ImageApiApplicationTests.java](file://backend-repo/src/test/java/com/weepwood/imgapi/ImageApiApplicationTests.java)
 - [frontend-repo/package.json](file://frontend-repo/package.json)
 - [frontend-repo/vite.config.ts](file://frontend-repo/vite.config.ts)
 - [frontend-repo/Dockerfile](file://frontend-repo/Dockerfile)
@@ -75,7 +75,7 @@ DC --> BE_DOCKER
 - [frontend-repo/package.json:1-63](file://frontend-repo/package.json#L1-L63)
 - [frontend-repo/vite.config.ts:1-90](file://frontend-repo/vite.config.ts#L1-L90)
 - [backend-repo/pom.xml:1-136](file://backend-repo/pom.xml#L1-L136)
-- [backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java:1-245](file://backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java#L1-L245)
+- [backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java:1-245](file://backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java#L1-L245)
 - [docker-compose.yml:1-47](file://docker-compose.yml#L1-L47)
 - [frontend-repo/Dockerfile:1-18](file://frontend-repo/Dockerfile#L1-L18)
 - [backend-repo/Dockerfile:1-16](file://backend-repo/Dockerfile#L1-L16)
@@ -104,7 +104,7 @@ DC --> BE_DOCKER
 - [frontend-repo/package.json:6-24](file://frontend-repo/package.json#L6-L24)
 - [frontend-repo/vite.config.ts:58-63](file://frontend-repo/vite.config.ts#L58-L63)
 - [backend-repo/pom.xml:116-134](file://backend-repo/pom.xml#L116-L134)
-- [backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java#L17-L245)
+- [backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java#L17-L245)
 
 ## 架构总览
 CI/CD流水线围绕“质量门禁”和“版本构建发布”两大目标展开，结合容器化部署与本地联调，形成从代码提交到制品发布的闭环。
@@ -217,13 +217,13 @@ BE_QA --> BE_BUILD["Spring Boot JAR"]
 - [frontend-repo/package.json:17-20](file://frontend-repo/package.json#L17-L20)
 - [frontend-repo/vite.config.ts:58-63](file://frontend-repo/vite.config.ts#L58-L63)
 - [backend-repo/pom.xml:116-134](file://backend-repo/pom.xml#L116-L134)
-- [backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java#L17-L245)
+- [backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java#L17-L245)
 
 **章节来源**
 - [frontend-repo/package.json:6-24](file://frontend-repo/package.json#L6-L24)
 - [frontend-repo/vite.config.ts:58-63](file://frontend-repo/vite.config.ts#L58-L63)
 - [backend-repo/pom.xml:116-134](file://backend-repo/pom.xml#L116-L134)
-- [backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java#L17-L245)
+- [backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java#L17-L245)
 
 ### 构建触发条件、分支策略与版本标签管理
 - 触发条件
@@ -371,7 +371,7 @@ BE_VB --> REL
   - 前端构建脚本：[package.json:6-24](file://frontend-repo/package.json#L6-L24)
   - 前端测试配置：[vite.config.ts:58-63](file://frontend-repo/vite.config.ts#L58-L63)
   - 后端构建配置：[pom.xml:116-134](file://backend-repo/pom.xml#L116-L134)
-  - 后端集成测试：[ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/zjcxph/imgapi/ControllerIntegrationTest.java#L17-L245)
+  - 后端集成测试：[ControllerIntegrationTest.java:17-245](file://backend-repo/src/test/java/com/weepwood/imgapi/ControllerIntegrationTest.java#L17-L245)
   - 容器化配置：[docker-compose.yml:1-47](file://docker-compose.yml#L1-L47)
   - 前端Dockerfile：[frontend-repo/Dockerfile:1-18](file://frontend-repo/Dockerfile#L1-L18)
   - 后端Dockerfile：[backend-repo/Dockerfile:1-16](file://backend-repo/Dockerfile#L1-L16)

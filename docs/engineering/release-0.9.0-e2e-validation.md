@@ -1,6 +1,6 @@
 # 0.9.0 发布候选浏览器测试修正
 
-关联 #592；风险 P3，仅修正浏览器测试与本记录。负责人 Codex，分支 `codex/592-release-e2e-alignment`，worktree `D:\Project\CodexWorkTress\592-release-e2e-alignment\MRR`，状态待合并。发布整体仍按 P1 提案执行。
+关联 #592；风险 P3，仅修正浏览器测试与本记录。负责人 Codex，分支 `codex/592-release-e2e-alignment`，worktree `worktrees/592-release-e2e-alignment/MRR`，状态待合并。发布整体仍按 P1 提案执行。
 
 ## 失败与最小范围
 

@@ -1,6 +1,6 @@
 # 打印就绪检查与资源清理
 
-关联 #521/#350，风险 P1。基线main `d66235c3`，分支 `codex/521-print-readiness`，worktree `D:/Project/CodexWorkTress/print-readiness/MRR`，实施代理负责，状态进行中。
+关联 #521/#350，风险 P1。基线main `d66235c3`，分支 `codex/521-print-readiness`，worktree `worktrees/print-readiness/MRR`，实施代理负责，状态进行中。
 
 ## 问题与最小实现
 

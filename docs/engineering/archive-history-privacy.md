@@ -1,6 +1,6 @@
 # 档案袋查询历史会话隔离
 
-关联 #480，风险 P1。任务负责人：Codex；分支 `codex/archive-history-privacy`；worktree `D:/Project/CodexWorkTress/archive-history-privacy/MRR`；状态：待合并。基线 `2b03f9c8`，2026-10-29。
+关联 #480，风险 P1。任务负责人：Codex；分支 `codex/archive-history-privacy`；worktree `worktrees/archive-history-privacy/MRR`；状态：待合并。基线 `2b03f9c8`，2026-10-29。
 
 ## 调查与边界
 

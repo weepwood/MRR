@@ -1,6 +1,6 @@
 # #873：发布工作流 pnpm 缓存
 
-状态：本地修正完成，依赖 #879 的产物排除修复；远端验证以 PR #876 的当前 SHA 为准。负责人：Codex。分支：`codex/873-ci-cache`；独立工作区：`D:/Project/MRR/.claude/worktrees/codex-873-ci-cache`；基线：`origin/integration/v1.2` 的 `de4241bdec694cb04cce1270f92b134e20769640`。关联 [Issue #873](https://github.com/weepwood/MRR/issues/873)；远端 PR 和 CI 状态以 GitHub 实际结果为准。
+状态：本地修正完成，依赖 #879 的产物排除修复；远端验证以 PR #876 的当前 SHA 为准。负责人：Codex。分支：`codex/873-ci-cache`；独立工作区：`worktrees/codex-873-ci-cache`；基线：`origin/integration/v1.2` 的 `de4241bdec694cb04cce1270f92b134e20769640`。关联 [Issue #873](https://github.com/weepwood/MRR/issues/873)；远端 PR 和 CI 状态以 GitHub 实际结果为准。
 
 ## 问题与范围
 

@@ -194,7 +194,7 @@ NAS/HTTP 节点使用 Map 风格环境变量，例如：
 
 ```text
 ARCHIVE_IMAGE_SOURCE_NAS_NODES_ARCHIVE01_ROOT=\\archive01\medical-images
-ARCHIVE_IMAGE_SOURCE_HTTP_NODES_BA01_BASE_URL=http://10.0.0.11/images/
+ARCHIVE_IMAGE_SOURCE_HTTP_NODES_BA01_BASE_URL=http://192.0.2.11/images/
 ```
 
 节点名称应稳定，不要在不同环境中用同一名称指向不同业务目录。

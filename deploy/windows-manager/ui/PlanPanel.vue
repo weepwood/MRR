@@ -109,7 +109,7 @@ function confirm(){
    <p>{{peer?'在另一台常开的 Windows 电脑上输入院内首页网址。无需安装业务服务，也不用输入账号。':'按服务器本地时间执行。关窗或无人登录时仍会备份，完成后自动校验。'}}</p>
    <div class="inputs" v-if="peer">
     <label for="entryURL">院内网址</label>
-    <input id="entryURL" v-model="address" :readonly="plan.enabled" :disabled="busy" autocomplete="off" spellcheck="false" placeholder="例如 http://192.168.20.15:8080" @input="sample=null;error=''" @keydown.enter.prevent="execute('probe')"/>
+    <input id="entryURL" v-model="address" :readonly="plan.enabled" :disabled="busy" autocomplete="off" spellcheck="false" placeholder="填写已核准的院内首页完整地址" @input="sample=null;error=''" @keydown.enter.prevent="execute('probe')"/>
     <button class="btn" :class="{primary:!sample?.ok&&!plan.enabled}" :disabled="!address.trim()||busy" @click="execute('probe')"><Play/>立即检测</button>
    </div>
    <template v-if="!peer">

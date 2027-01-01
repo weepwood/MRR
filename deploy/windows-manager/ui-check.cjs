@@ -324,12 +324,12 @@ async function check(engine,name,live=false) {
   assert.deepEqual(await p.evaluate(()=>window.vaultCalls),['prepare','check','enable','disable'])
   await click('备份');await click('定时备份');await click('周三');await p.check('#rolling');await p.fill('#copies','6');await click('启用定时备份');await seen('下次计划')
   await click('停用计划');await seen('计划已停用')
-  await click('客户端检测');await p.fill('#entryURL','http://192.168.20.15:8080');await click('立即检测')
+  await click('客户端检测');await p.fill('#entryURL','http://10.0.0.2:8080');await click('立即检测')
   await click('启用异机提醒');await seen('最近自动检查')
   assert.deepEqual(await p.evaluate(()=>window.planCalls),[
    ['--backup-daily','enable','C:/Existing','','{"clock":"02:00","weekday":3,"keep":6}'],
    ['--backup-daily','disable','C:/Existing','test','{"clock":"02:00","weekday":3,"keep":6}'],
-   ['--client-watch','enable','','','http://192.168.20.15:8080']
+   ['--client-watch','enable','','','http://10.0.0.2:8080']
   ])
   await click('运行')
   await p.fill('#root','C:/Other');await seen('状态待核实')
@@ -412,7 +412,8 @@ async function check(engine,name,live=false) {
  await click('模拟中断');await seen('备份需要检查');await click('模拟重连');await seen('本机物理备份运行中')
  await click('备份');await click('异机备份');await seen('在独立备份机上设置')
  await p.fill('#vaultHost','127.0.0.1');assert.ok(await button('检查连接').isDisabled())
- await p.fill('#vaultHost','192.168.20.15')
+ await p.fill('#vaultHost','192.0.2.15');assert.ok(await button('检查连接').isDisabled())
+ await p.fill('#vaultHost','10.0.0.2')
  await p.check('#vaultRetain');await p.fill('#vaultCount','1');assert.ok(await button('检查连接').isDisabled())
  await p.fill('#vaultCount','2');await click('检查连接');await seen('连接与权限检查通过')
  await p.fill('#vaultTime','04:00');assert.equal(await button('启用异机备份').count(),0)

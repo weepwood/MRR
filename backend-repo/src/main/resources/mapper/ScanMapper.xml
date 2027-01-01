@@ -2,9 +2,9 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<mapper namespace="com.zjcxph.imgapi.mapper.ScanMapper">
+<mapper namespace="com.weepwood.imgapi.mapper.ScanMapper">
 
-    <select id="getImagePathList" resultType="com.zjcxph.imgapi.entity.PathDO">
+    <select id="getImagePathList" resultType="com.weepwood.imgapi.entity.PathDO">
         SELECT id AS scan_id, BRXH AS brxh, BAH AS bah, sjh, folder, filename,
                source_type, source_node, source_ref, oss_url, file_size
         FROM mr_scan
@@ -16,7 +16,7 @@
         ORDER BY BAH, sjh, pages NULLS LAST, id
     </select>
 
-    <select id="findActiveByIds" resultType="com.zjcxph.imgapi.entity.Scan">
+    <select id="findActiveByIds" resultType="com.weepwood.imgapi.entity.Scan">
         SELECT *
         FROM mr_scan
         WHERE uploadflag != 0
@@ -66,14 +66,14 @@
     </sql>
 
     <!-- 兼容旧接口的有限条件查询，必须在 SQL 层 LIMIT。 -->
-    <select id="findByCondition" resultType="com.zjcxph.imgapi.entity.Scan" timeout="3">
+    <select id="findByCondition" resultType="com.weepwood.imgapi.entity.Scan" timeout="3">
         SELECT * FROM mr_scan
         <where><include refid="legacyCondition"/></where>
         ORDER BY id
         LIMIT #{limit}
     </select>
 
-    <select id="findByConditionWithPagination" resultType="com.zjcxph.imgapi.entity.Scan" timeout="3">
+    <select id="findByConditionWithPagination" resultType="com.weepwood.imgapi.entity.Scan" timeout="3">
         SELECT * FROM mr_scan
         <where><include refid="legacyCondition"/></where>
         ORDER BY id LIMIT #{limit} OFFSET #{offset}
@@ -85,7 +85,7 @@
     </select>
 
     <!-- 新游标接口编号为精确比较键匹配；旧模糊接口语义保留供旧客户端过渡。 -->
-    <select id="findByConditionAfterId" resultType="com.zjcxph.imgapi.entity.Scan" timeout="3">
+    <select id="findByConditionAfterId" resultType="com.weepwood.imgapi.entity.Scan" timeout="3">
         SELECT * FROM app.mr_scan WHERE id &gt; #{afterId}
         <if test="request.bah != null and request.bah != ''">AND app.numeric_code_key(bah)=app.numeric_code_key(#{request.bah})</if>
         <if test="request.sjh != null and request.sjh != ''">AND app.numeric_code_key(sjh)=app.numeric_code_key(#{request.sjh})</if>
@@ -96,7 +96,7 @@
         ORDER BY id LIMIT #{limit}
     </select>
     <!-- Explicit opt-in: same compatibility predicates, keyset pagination, no COUNT. -->
-    <select id="findLegacyConditionAfterId" resultType="com.zjcxph.imgapi.entity.Scan" timeout="3">
+    <select id="findLegacyConditionAfterId" resultType="com.weepwood.imgapi.entity.Scan" timeout="3">
         SELECT * FROM app.mr_scan WHERE id &gt; #{afterId}
         <include refid="legacyCondition"/>
         ORDER BY id LIMIT #{limit}

@@ -30,7 +30,7 @@ async function expectContained(page: Page, selector: string) {
 test('共享页头、分区卡和指标卡跟随同一圆角设置', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openUsers(page, 'light', 1.25)
-  // 用户列表将筛选栏嵌入表格面板，只保留下边框，不属于独立圆角表面。
+  await page.goto('/statistics')
   for (const selector of ['.mrr-page-header', '.mrr-section-card', '.mrr-metric-card']) {
     await expect(page.locator(selector).first()).toHaveCSS('border-radius', '20px')
   }
@@ -39,6 +39,7 @@ test('共享页头、分区卡和指标卡跟随同一圆角设置', async ({ pa
 test('静态指标保持稳定，必要说明完整换行', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   await openUsers(page)
+  await page.goto('/statistics')
   const card = page.locator('.mrr-metric-card').first()
   await card.hover()
   await expect(card).toHaveCSS('transform', 'none')

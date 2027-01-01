@@ -92,9 +92,7 @@ sudo systemctl start postgresql
 -- 连接到数据库
 psql -U postgres -d imgapi
 
--- 创建测试用户
-INSERT INTO mr_auth_user (username, display_name, password_hash, role_code, status)
-VALUES ('admin', 'Admin User', '$2a$10$...', 'ADMIN', 'ACTIVE');
+-- 使用隔离测试库中由管理员分配的临时账号，禁止写入共享口令。
 ```
 
 ### 问题 3: 图片路径不存在
@@ -130,10 +128,7 @@ VALUES
 ('ADMIN', '管理员', '系统管理员', 'user:manage,role:read,role:manage', 1),
 ('USER', '普通用户', '普通用户', 'scan:read,image:read', 2);
 
--- 2. 创建测试用户 (密码: admin123)
-INSERT INTO mr_auth_user (username, display_name, password_hash, role_code, status)
-VALUES 
-('admin', 'Admin User', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'ADMIN', 'ACTIVE');
+-- 2. 通过用户管理创建临时测试账号，测试完毕后撤销。
 
 -- 3. 创建测试病案数据
 INSERT INTO mr_scan (brxh, bah, filename, btype, pages, uploadflag, folder)
@@ -143,7 +138,7 @@ VALUES
 -- 4. 创建测试患者数据
 INSERT INTO mr_patient (idcard, bah, admissiontime, department, name)
 VALUES 
-('110101199001011234', '00789508', '2024-01-01', '内科', '张三');
+('000000200001010000', '00789508', '2024-01-01', '内科', '张三');
 ```
 
 ## 🎯 测试最佳实践
@@ -156,7 +151,7 @@ VALUES
 # 使用独立的测试数据库
 spring.datasource.url=jdbc:postgresql://localhost:5432/imgapi_test
 spring.datasource.username=postgres
-spring.datasource.password=test_password
+spring.datasource.password=${SPRING_DATASOURCE_PASSWORD}
 
 # 测试图片路径
 image.basePath=./test-data/images
@@ -216,7 +211,7 @@ void cleanup() {
 
 ```properties
 # application-test.properties
-logging.level.com.zjcxph.imgapi=DEBUG
+logging.level.com.weepwood.imgapi=DEBUG
 logging.level.org.springframework.web=DEBUG
 logging.level.org.mybatis=DEBUG
 ```

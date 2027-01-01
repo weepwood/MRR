@@ -2,17 +2,17 @@
 
 
 **本文档引用的文件**
-- [ScanMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java)
-- [Scan.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java)
-- [ScanServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java)
-- [ScanController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java)
+- [ScanMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java)
+- [Scan.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java)
+- [ScanServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java)
+- [ScanController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java)
 - [schema-postgresql.sql](file://backend-repo/src/main/resources/schema-postgresql.sql)
-- [ScanRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ScanRequest.java)
-- [PathDO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java)
-- [ImageProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java)
-- [AuthorizationInterceptor.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java)
-- [RequirePermissions.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java)
-- [ScanTest.java](file://backend-repo/src/test/java/com/zjcxph/imgapi/ScanTest.java)
+- [ScanRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ScanRequest.java)
+- [PathDO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java)
+- [ImageProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java)
+- [AuthorizationInterceptor.java](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java)
+- [RequirePermissions.java](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java)
+- [ScanTest.java](file://backend-repo/src/test/java/com/weepwood/imgapi/ScanTest.java)
 
 
 ## 目录
@@ -67,14 +67,14 @@ DB --> Schema
 ```
 
 **图表来源**
-- [ScanController.java:1-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L1-L333)
-- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
-- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L1-L131)
+- [ScanController.java:1-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L1-L333)
+- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
+- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L1-L131)
 
 **章节来源**
-- [ScanController.java:1-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L1-L333)
-- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
-- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L1-L131)
+- [ScanController.java:1-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L1-L333)
+- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
+- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L1-L131)
 
 ## 核心组件
 
@@ -133,14 +133,14 @@ Scan --> PathDO : "生成"
 ```
 
 **图表来源**
-- [Scan.java:1-116](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java#L1-L116)
-- [ScanRequest.java:1-105](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ScanRequest.java#L1-L105)
-- [PathDO.java:1-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L1-L47)
+- [Scan.java:1-116](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java#L1-L116)
+- [ScanRequest.java:1-105](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ScanRequest.java#L1-L105)
+- [PathDO.java:1-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L1-L47)
 
 **章节来源**
-- [Scan.java:1-116](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java#L1-L116)
-- [ScanRequest.java:1-105](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/ScanRequest.java#L1-L105)
-- [PathDO.java:1-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L1-L47)
+- [Scan.java:1-116](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java#L1-L116)
+- [ScanRequest.java:1-105](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/ScanRequest.java#L1-L105)
+- [PathDO.java:1-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L1-L47)
 
 ## 架构概览
 
@@ -185,10 +185,10 @@ Permission --> Session
 ```
 
 **图表来源**
-- [ScanController.java:1-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L1-L333)
-- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
-- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L1-L131)
-- [AuthorizationInterceptor.java:1-78](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L1-L78)
+- [ScanController.java:1-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L1-L333)
+- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
+- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L1-L131)
+- [AuthorizationInterceptor.java:1-78](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L1-L78)
 
 ## 详细组件分析
 
@@ -216,9 +216,9 @@ Controller-->>Client : JSON响应
 ```
 
 **图表来源**
-- [ScanController.java:54-80](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L54-L80)
-- [ScanServiceImpl.java:73-78](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L73-L78)
-- [ScanMapper.java:32-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L32-L36)
+- [ScanController.java:54-80](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L54-L80)
+- [ScanServiceImpl.java:73-78](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L73-L78)
+- [ScanMapper.java:32-36](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L32-L36)
 
 #### 高级查询功能
 
@@ -230,7 +230,7 @@ Controller-->>Client : JSON响应
 4. **批量查询**：支持通过ID列表批量获取文件路径信息
 
 **章节来源**
-- [ScanMapper.java:17-130](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L17-L130)
+- [ScanMapper.java:17-130](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L17-L130)
 
 ### 数据完整性约束
 
@@ -279,8 +279,8 @@ MR_SCAN ||--|| PATIENT : "通过bah关联"
 | 其他值 | 特殊状态 | 业务特定用途 |
 
 **章节来源**
-- [ScanMapper.java:38-40](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L38-L40)
-- [ScanTest.java:174-179](file://backend-repo/src/test/java/com/zjcxph/imgapi/ScanTest.java#L174-L179)
+- [ScanMapper.java:38-40](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L38-L40)
+- [ScanTest.java:174-179](file://backend-repo/src/test/java/com/weepwood/imgapi/ScanTest.java#L174-L179)
 
 ### 文件路径存储和元数据处理
 
@@ -298,12 +298,12 @@ ReturnPath --> End([结束])
 ```
 
 **图表来源**
-- [ScanServiceImpl.java:32-46](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L32-L46)
-- [ScanController.java:317-331](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L317-L331)
+- [ScanServiceImpl.java:32-46](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L32-L46)
+- [ScanController.java:317-331](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L317-L331)
 
 **章节来源**
-- [ScanServiceImpl.java:32-46](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L32-L46)
-- [ScanController.java:317-331](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L317-L331)
+- [ScanServiceImpl.java:32-46](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L32-L46)
+- [ScanController.java:317-331](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L317-L331)
 
 ### 批量下载和压缩处理
 
@@ -331,11 +331,11 @@ Controller-->>Client : ZIP文件流
 ```
 
 **图表来源**
-- [ScanController.java:256-315](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L315)
-- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
+- [ScanController.java:256-315](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L315)
+- [ScanServiceImpl.java:63-65](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L63-L65)
 
 **章节来源**
-- [ScanController.java:256-315](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L315)
+- [ScanController.java:256-315](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L315)
 
 ## 依赖关系分析
 
@@ -373,9 +373,9 @@ ScanEntity -.-> Lombok
 ```
 
 **图表来源**
-- [ScanController.java:1-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L1-L333)
-- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
-- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java#L1-L131)
+- [ScanController.java:1-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L1-L333)
+- [ScanServiceImpl.java:1-135](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L1-L135)
+- [ScanMapper.java:1-131](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java#L1-L131)
 
 ### 数据库索引策略
 
@@ -451,8 +451,8 @@ Controller-->>Client : 统一错误响应
 ```
 
 **章节来源**
-- [ScanController.java:88-101](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L88-L101)
-- [ScanServiceImpl.java:50-59](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ScanServiceImpl.java#L50-L59)
+- [ScanController.java:88-101](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L88-L101)
+- [ScanServiceImpl.java:50-59](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ScanServiceImpl.java#L50-L59)
 
 ## 结论
 

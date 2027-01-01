@@ -101,7 +101,11 @@ const option = computed<ECOption>(() => ({
       type: 'bar' as const,
       yAxisIndex: 0,
       tooltip: { valueFormatter: (value: unknown) => formatValue(value, props.leftUnit) },
-      data: item.data,
+      data: item.highlightIndex === undefined || item.highlightIndex < 0
+        ? item.data
+        : item.data.map((value, index) => index === item.highlightIndex && value !== '-'
+            ? { value, itemStyle: { opacity: 1 } }
+            : value),
       stack: item.stack,
       // 90 根逐日柱子时，30px 上限几乎填满类目宽度，柱与柱粘成一整块；
       // 留出 40% 类目间隙并收小圆角，单日起伏才能被逐根读出。
@@ -110,7 +114,7 @@ const option = computed<ECOption>(() => ({
       itemStyle: {
         color: item.color,
         borderRadius: [3, 3, 0, 0],
-        opacity: 0.82,
+        opacity: item.highlightIndex !== undefined && item.highlightIndex >= 0 ? 0.5 : 0.82,
       },
       emphasis: { focus: 'series' as const },
     })),

@@ -52,16 +52,16 @@ R3-D2下一批只做选型/契约核对：优先既有内部数据关系工作�
 ```text
  M ROADMAP.md
  M backend-repo/ENGINEERING_GUIDE.md
- M backend-repo/src/main/java/com/zjcxph/imgapi/audit/MedicalAuditAdmissionInterceptor.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/repository/ArchiveIdentityObservationRepository.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/ShelfRegistrationService.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/MigrationServiceImplTest.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/ShelfRegistrationServiceTest.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/audit/MedicalAuditAdmissionInterceptor.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/repository/ArchiveIdentityObservationRepository.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/ShelfRegistrationService.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/unit/service/MigrationServiceImplTest.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/unit/service/ShelfRegistrationServiceTest.java
  M docs/backend/patient-encounter-governance.md
  M docs/engineering/mrr-data-operations-runbook.md
  M frontend-fantastic-admin/e2e/scan-img-keyboard.spec.ts
@@ -79,14 +79,14 @@ R3-D2下一批只做选型/契约核对：优先既有内部数据关系工作�
  M frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts
  M frontend-fantastic-admin/src/views/statistics/archive/types.ts
 ?? backend-repo/img-api.log.2026-12-09.0
-?? backend-repo/src/main/java/com/zjcxph/imgapi/entity/ArchiveIdentitySource.java
-?? backend-repo/src/main/java/com/zjcxph/imgapi/repository/ArchiveIdentityPeerObservation.java
-?? backend-repo/src/main/java/com/zjcxph/imgapi/service/ArchiveIdentityWritePreparation.java
+?? backend-repo/src/main/java/com/weepwood/imgapi/entity/ArchiveIdentitySource.java
+?? backend-repo/src/main/java/com/weepwood/imgapi/repository/ArchiveIdentityPeerObservation.java
+?? backend-repo/src/main/java/com/weepwood/imgapi/service/ArchiveIdentityWritePreparation.java
 ?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
-?? backend-repo/src/test/java/com/zjcxph/imgapi/repository/ArchiveIdentityObservationRepositoryTest.java
-?? backend-repo/src/test/java/com/zjcxph/imgapi/repository/ArchiveIdentityPeerObservationTest.java
-?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/ArchiveIdentityWritePreparationTest.java
-?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/repository/ArchiveIdentityObservationRepositoryTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/repository/ArchiveIdentityPeerObservationTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/unit/service/ArchiveIdentityWritePreparationTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/unit/service/PatientLinkExecutionGuardTest.java
 ?? docs/backend/archive-historical-governance.md
 ?? docs/backend/archive-image-query-convergence.md
 ?? docs/backend/archive-link-lifecycle.md
@@ -118,12 +118,12 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 
 ```text
  M ROADMAP.md
- M backend-repo/src/main/java/com/zjcxph/imgapi/audit/MedicalAuditAdmissionInterceptor.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/audit/MedicalAuditAdmissionInterceptor.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
  M docs/backend/patient-encounter-governance.md
  M frontend-fantastic-admin/e2e/scan-img-keyboard.spec.ts
  M frontend-fantastic-admin/src/api/modules/search.ts
@@ -138,7 +138,7 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
  M frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts
  M frontend-fantastic-admin/src/views/statistics/archive/types.ts
 ?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
-?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/unit/service/PatientLinkExecutionGuardTest.java
 ?? docs/backend/patient-encounter-image-header.md
 ?? frontend-fantastic-admin/src/views/statistics/archive/components/__tests__/PatientCard.test.ts
 ```
@@ -150,7 +150,7 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 基线 139e6172642159e23bce7e7c74546ef156ee615b，原24个隔离文件保留且内容哈希逐一核对一致。新增隔离回归 ExactPatientDisclosurePostgresqlIT 与 runner exact-patient 专项范围，两文件保留未提交，禁止把当前失败测试伪装成通过。
 
 - 本机原生PG16隔离工具新建私有合成集群 /tmp/mrr-it-900s2ovi，随机回环端口、独立数据目录验证、清洁环境；只使用合成主档、患者、用户和角色，未连接已有实例。专项测试通过 Flyway target=20261210130000 并逐例断言候选患者执行迁移未执行；退出时已确认新实例停止。失败实验目录仅保留本机。
-- runner单测6/6及PG16/Java21前置检查退出0；Maven单测33/33，PG集成14项中13通过、1失败、0错误/跳过，最终退出1。证据 /tmp/mrr-p0-read-20261211.Zr2q5Q/pg-run.{log,exit}、/tmp/mrr-it-900s2ovi/maven.log、stop.log、target/failsafe-reports/TEST-com.zjcxph.imgapi.integration.database.ExactPatientDisclosurePostgresqlIT.xml；日志不提交。
+- runner单测6/6及PG16/Java21前置检查退出0；Maven单测33/33，PG集成14项中13通过、1失败、0错误/跳过，最终退出1。证据 /tmp/mrr-p0-read-20261211.Zr2q5Q/pg-run.{log,exit}、/tmp/mrr-it-900s2ovi/maven.log、stop.log、target/failsafe-reports/TEST-com.weepwood.imgapi.integration.database.ExactPatientDisclosurePostgresqlIT.xml；日志不提交。
 - 使用真实MyBatis、PostgreSQL、JWT验签、LoginInterceptor、AuthorizationInterceptor、SearchServiceImpl及MedicalAuditAdmissionInterceptor；MockMvc独立装配真实控制器/拦截器，开发者兼容服务为拒绝默认的替身，不宣称完整Spring Boot服务器或真实现场验收。
 - 角色9/9符合预期：ADMIN/DOCTOR/NURSE、自定义record:read+search:read、record:manage+search:read均200；READER、仅record:read、仅search:read、仅system:read均403且无披露审计入场。正确主档最小头部、错主档/错BAH/不存在主档拒绝、已提交角色撤权后复用同JWT拒绝、INTENT故障503且无患者内容、OUTCOME故障保留唯一INTENT及错误日志均通过。OUTCOME失败后的HTTP完成不代表审计成功。未测请求在途撤权或真实现场角色。
 - P0阻断：normalizedDuplicateMasterMustNotDisclose 失败，期望 REVIEW_REQUIRED，实际 LINKED。当前精确读取只校验目标主档及患者外键，未执行跨主档规范化唯一性判断。拒绝放宽断言；SearchController、SearchServiceImpl、MedicalAuditAdmissionInterceptor及依赖前端整组仍隔离，不能因审计用例通过而单独推出未验收端点。下一批复用M1身份规则，在同一受控快照内核对唯一主档及最小头部、身份冲突失败关闭，补回归后重新运行完整P0专项；再决定提交。
@@ -169,9 +169,9 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 
 ```text
  M ROADMAP.md
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
  M docs/backend/patient-encounter-governance.md
  M frontend-fantastic-admin/e2e/scan-img-keyboard.spec.ts
  M frontend-fantastic-admin/src/api/modules/search.ts
@@ -186,7 +186,7 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
  M frontend-fantastic-admin/src/views/statistics/archive/composables/useArchiveImages.ts
  M frontend-fantastic-admin/src/views/statistics/archive/types.ts
 ?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
-?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/unit/service/PatientLinkExecutionGuardTest.java
 ?? docs/backend/patient-encounter-image-header.md
 ?? frontend-fantastic-admin/src/views/statistics/archive/components/__tests__/PatientCard.test.ts
 ```
@@ -205,13 +205,13 @@ ae620067ea47cc490da39c84303f7edcbdf8af4b feat(病案治理): 保存身份写入�
 
 ```text
  M ROADMAP.md
- M backend-repo/src/main/java/com/zjcxph/imgapi/service/DataQualityRepairOrderService.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
- M backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
+ M backend-repo/src/main/java/com/weepwood/imgapi/service/DataQualityRepairOrderService.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/FlywayFreshDatabasePostgresqlIT.java
+ M backend-repo/src/test/java/com/weepwood/imgapi/integration/database/RepairOrderTransactionPostgresqlIT.java
  M docs/backend/patient-encounter-governance.md
  M frontend-fantastic-admin/src/types/env.d.ts
 ?? backend-repo/src/main/resources/db/migration/V20261210140000__patient_repair_execution.sql
-?? backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/PatientLinkExecutionGuardTest.java
+?? backend-repo/src/test/java/com/weepwood/imgapi/unit/service/PatientLinkExecutionGuardTest.java
 ```
 
 ## 10. P1 患者关联执行与迁移隔离验收（2026-12-11）

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* eslint-disable antfu/if-newline, curly, import/consistent-type-specifier-style */
-import { useResizeObserver } from '@vueuse/core'
+import { useDocumentVisibility, useMediaQuery, useResizeObserver } from '@vueuse/core'
 import { LayoutDashboard as DataBoard, FileText as Document, LockKeyhole as Lock } from 'lucide-vue-next'
 import { nextTick, onBeforeUnmount } from 'vue'
 import {
@@ -77,6 +77,47 @@ const browserInfo = parseUserAgent(environmentUserAgent)
 const browserSupport = evaluateBrowserSupport(browserInfo)
 const networkSnapshot = ref<NetworkSnapshot>(collectNetworkSnapshot())
 const deviceSnapshot = ref<DeviceSnapshot>(collectDeviceSnapshot())
+const visibility = useDocumentVisibility()
+const brandMotion = computed(() => {
+  const { hardwareConcurrency: cores, deviceMemoryGb: memory } = deviceSnapshot.value
+  // 沿用低配终端的保守阈值。部分浏览器只提供逻辑处理器数，此时仅点亮较小的上层。
+  if (visibility.value !== 'visible' || networkSnapshot.value.saveData
+    || !cores || cores <= 4 || (memory !== null && memory <= 4)) {
+    return 'off'
+  }
+  return memory === null ? 'top' : 'full'
+})
+
+const brandArt = ref<HTMLElement>()
+const finePointer = useMediaQuery('(min-width: 901px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
+const canFollow = computed(() => brandMotion.value === 'full' && finePointer.value)
+let followFrame = 0
+
+function resetBrandArt() {
+  cancelAnimationFrame(followFrame)
+  followFrame = 0
+  brandArt.value?.style.removeProperty('--shift-x')
+  brandArt.value?.style.removeProperty('--shift-y')
+}
+
+function followPointer(event: PointerEvent) {
+  if (!canFollow.value || event.pointerType !== 'mouse' || followFrame) return
+  const { clientX, clientY } = event
+  followFrame = requestAnimationFrame(() => {
+    followFrame = 0
+    const art = brandArt.value
+    if (!art?.parentElement || !isMotionEnabled()) return
+    const rect = art.parentElement.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    // 仅装饰层使用位移变量，避免触发标题和表单的响应式更新。
+    art.style.setProperty('--shift-x', `${Math.round(((clientX - rect.left) / rect.width - 0.5) * 36)}px`)
+    art.style.setProperty('--shift-y', `${Math.round(((clientY - rect.top) / rect.height - 0.5) * 24)}px`)
+  })
+}
+
+watch(canFollow, resetBrandArt)
+onBeforeUnmount(resetBrandArt)
+
 const clientProbe = ref<ClientEnvironmentProbe | null>(null)
 const environmentSampledAt = ref(Date.now())
 const localCurrentTime = ref(formatLocalDateTime(new Date()))
@@ -258,7 +299,12 @@ onBeforeUnmount(() => {
 <template>
   <main class="login-page">
     <section class="login-shell" :class="{ 'is-register': authMode === 'register' }" :aria-label="`${copy.systemName}${authMode === 'register' ? '注册申请' : '登录'}`">
-      <aside class="brand-panel">
+      <aside class="brand-panel" @pointermove="followPointer" @pointerleave="resetBrandArt" @pointercancel="resetBrandArt">
+        <div ref="brandArt" class="brand-art" :data-motion-level="brandMotion" aria-hidden="true">
+          <span class="glow-top" />
+          <span class="glow-right" />
+          <span class="glow-left" />
+        </div>
         <div class="brand-heading">
           <span>{{ copy.systemEnglishName }}</span>
           <h1>{{ copy.systemName }}</h1>
@@ -267,7 +313,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="copy.loginFeatureEnabled" class="feature-list">
-          <article v-for="item in features" :key="item.title">
+          <article v-for="item in features" :key="item.title" class="brand-glass">
             <span class="feature-icon"><el-icon><component :is="item.icon" /></el-icon></span>
             <div>
               <strong>{{ item.title }}</strong>
@@ -301,7 +347,7 @@ onBeforeUnmount(() => {
               <button
                 ref="environmentBadge"
                 type="button"
-                class="environment-badge"
+                class="environment-badge brand-glass"
                 :aria-expanded="environmentOpen"
                 :aria-controls="environmentPanelId"
                 @click="environmentOpen = true"
@@ -564,6 +610,10 @@ onBeforeUnmount(() => {
   box-shadow: var(--mrr-shadow-md);
 }
 .brand-panel {
+  --light-main: var(--mrr-primary);
+  --light-left: var(--mrr-primary);
+  --light-right: var(--mrr-primary);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -575,25 +625,89 @@ onBeforeUnmount(() => {
   background-image: none;
   border-right: 1px solid var(--mrr-border);
 }
-.brand-panel::after {
+.brand-art {
   position: absolute;
-  right: -96px;
-  bottom: -96px;
-  width: 280px;
-  height: 280px;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
-  content: '';
-  border: 1px solid transparent;
-  border-radius: 50%;
-  box-shadow: none;
 }
-.brand-heading { position: relative; z-index: 1; max-width: 500px; }
+
+/* 外层只跟随鼠标，内层独立漂移。渐变本身不逐帧变化。 */
+.brand-art span {
+  position: absolute;
+  width: 84%;
+  height: 69%;
+}
+.brand-art span::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  content: '';
+  background: radial-gradient(ellipse closest-side, currentcolor 8%, transparent 100%);
+  opacity: 0.2;
+}
+.glow-top {
+  --drift: translate(-77%, 48%);
+  --depth: 1;
+
+  top: -18%;
+  right: -20%;
+  color: var(--light-main);
+}
+.glow-right {
+  --drift: translate(-78%, 12%);
+  --depth: 0.75;
+
+  right: -19%;
+  bottom: -5%;
+  color: var(--light-left);
+}
+.glow-left {
+  --drift: translate(84%, -46%);
+  --depth: 0.45;
+
+  bottom: -15%;
+  left: -24%;
+  color: var(--light-right);
+}
+
+@media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='off']) .brand-art[data-motion-level='full'] span {
+    transform: translate(calc(var(--depth) * var(--shift-x, 0%)), calc(var(--depth) * var(--shift-y, 0%)));
+    transition: transform var(--mrr-motion-glow-follow) var(--mrr-ease-out);
+  }
+  html:not([data-motion='off']) .brand-art[data-motion-level='top'] .glow-top::before,
+  html:not([data-motion='off']) .brand-art[data-motion-level='full'] .glow-top::before {
+    animation: glow-drift var(--mrr-motion-glow-drift) ease-in-out -1s infinite alternate;
+  }
+  html:not([data-motion='off']) .brand-art[data-motion-level='full'] .glow-right::before {
+    animation: glow-drift calc(var(--mrr-motion-glow-drift) + 1 * var(--mrr-motion-loop)) ease-in-out -10s infinite alternate;
+  }
+  html:not([data-motion='off']) .brand-art[data-motion-level='full'] .glow-left::before {
+    animation: glow-drift calc(var(--mrr-motion-glow-drift) + 2 * var(--mrr-motion-loop)) ease-in-out -2s infinite alternate;
+  }
+}
+@keyframes glow-drift {
+  from { opacity: 0.2; transform: translate(0, 0); }
+  to { opacity: 0.27; transform: var(--drift); }
+}
+.brand-heading > span::before {
+  display: inline-block;
+  width: 22px;
+  height: 3px;
+  margin-right: 9px;
+  vertical-align: middle;
+  content: '';
+  background: currentcolor;
+  border-radius: 2px;
+}
+.brand-heading { position: relative; z-index: 1; max-width: 500px; overflow-wrap: anywhere; }
 .brand-heading > span { font-size: 11px; font-weight: 750; color: var(--mrr-foreground); text-transform: uppercase; letter-spacing: 0.1em; }
-.brand-heading h1 { margin: var(--mrr-space-3) 0 0; font-size: clamp(30px, 4vw, 42px); line-height: 1.14; letter-spacing: -0.035em; }
+.brand-heading h1 { font-weight: 600; margin: var(--mrr-space-3) 0 0; font-size: clamp(30px, 4vw, 42px); line-height: 1.14; letter-spacing: -0.035em; }
 .brand-heading small { display: block; margin-top: var(--mrr-space-2); font-size: 12px; color: var(--mrr-foreground); }
 .brand-heading p { max-width: 440px; margin: var(--mrr-space-4) 0 0; font-size: 14px; line-height: 1.75; color: var(--mrr-foreground); opacity: 0.72; }
 .feature-list { position: relative; z-index: 1; display: grid; gap: var(--mrr-space-3); margin-top: var(--mrr-space-8); }
-.feature-list article { display: flex; gap: var(--mrr-space-3); align-items: flex-start; padding: var(--mrr-space-4); background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
+.feature-list article { display: flex; gap: var(--mrr-space-3); align-items: flex-start; padding: var(--mrr-space-4); overflow-wrap: anywhere; background: var(--mrr-card); border: 1px solid var(--mrr-border); border-radius: var(--mrr-radius-lg); }
 
 /*
  * 图标盒与右侧「标题 + 说明」两行文案同高（20 + 2 + 18 = 40），刻度与
@@ -665,6 +779,60 @@ onBeforeUnmount(() => {
 
 /* Static colors remain readable on Chrome 86; blending is enhancement only. */
 @supports (color: color-mix(in srgb, #000 50%, #fff)) {
+  .login-page {
+    background-image:
+      radial-gradient(ellipse at top left, color-mix(in srgb, var(--mrr-primary) 3%, transparent), transparent 52%),
+      radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--mrr-primary) 3%, transparent), transparent 48%);
+  }
+
+  /* 表单后方只有静态柔光，使用半透明叠色和内高光，切换时无需额外模糊图层。 */
+  .form-panel {
+    --light-main: var(--mrr-primary);
+    --light-left: var(--color-info);
+
+    background-image:
+      radial-gradient(ellipse at top right, color-mix(in srgb, var(--light-main) 10%, transparent), transparent 66%),
+      radial-gradient(ellipse at bottom left, color-mix(in srgb, var(--light-left) 9%, transparent), transparent 62%);
+  }
+  .form-panel :deep(.login-notice), .form-panel :deep(.review-flow) {
+    --surface-tint: var(--color-info);
+    --surface-strength: 9%;
+  }
+  .form-panel :deep(.login-fields-card), .form-panel :deep(.form-section) {
+    --surface-tint: var(--light-main);
+    --surface-strength: 4%;
+  }
+  .form-panel :deep(.login-notice), .form-panel :deep(.review-flow), .form-panel :deep(.login-fields-card), .form-panel :deep(.form-section) {
+    --surface-light: color-mix(in srgb, var(--mrr-card) 82%, transparent);
+
+    background:
+      linear-gradient(120deg, var(--surface-light), transparent 45%, var(--surface-light) 98%),
+      color-mix(in srgb, var(--surface-tint) var(--surface-strength), transparent);
+    border-color: color-mix(in srgb, var(--surface-tint) 12%, var(--mrr-border));
+    box-shadow:
+      inset 0 1px 2px rgb(255 255 255 / 26%),
+      inset 0 -1px 3px color-mix(in srgb, var(--surface-tint) 6%, transparent),
+      0 1px 4px color-mix(in srgb, var(--mrr-foreground) 5%, transparent);
+  }
+  .form-panel :deep(.login-notice p), .form-panel :deep(.review-flow__summary p), .form-panel :deep(.login-fields-card__heading p) {
+    color: color-mix(in srgb, var(--mrr-muted-foreground) 82%, var(--mrr-foreground));
+  }
+
+  .form-panel :deep(.review-flow__steps .is-current) {
+    color: color-mix(in srgb, var(--color-info) 38%, var(--mrr-foreground));
+  }
+  .form-panel :deep(.review-flow__steps .is-current b) {
+    color: var(--mrr-card);
+    background: color-mix(in srgb, var(--color-info) 38%, var(--mrr-foreground));
+  }
+
+  @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+    .form-panel, .form-panel :deep(.login-notice), .form-panel :deep(.review-flow), .form-panel :deep(.login-fields-card), .form-panel :deep(.form-section) {
+      background: var(--mrr-card);
+      box-shadow: none;
+    }
+  }
+
   .environment-badge[aria-expanded='true'] { border-color: color-mix(in srgb, var(--mrr-primary) 58%, var(--mrr-border)); }
   .status-dot.tone-ok { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 15%, transparent); }
   .status-dot.tone-warn { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 15%, transparent); }
@@ -672,12 +840,116 @@ onBeforeUnmount(() => {
   .status-dot.tone-neutral { box-shadow: 0 0 0 3px color-mix(in srgb, var(--mrr-border-strong) 18%, transparent); }
   .environment-group { background: color-mix(in srgb, var(--mrr-card) 68%, transparent); border-color: color-mix(in srgb, var(--mrr-border) 72%, transparent); }
   .environment-actions button.is-primary { background: color-mix(in srgb, var(--mrr-primary) 8%, var(--mrr-card)); border-color: color-mix(in srgb, var(--mrr-primary) 32%, var(--mrr-border)); }
-  .brand-panel { background-image: radial-gradient(circle at 10% 0%, color-mix(in srgb, var(--mrr-primary) 14%, transparent), transparent 36%); }
-  .brand-panel::after { border: 1px solid color-mix(in srgb, var(--mrr-primary) 14%, transparent); box-shadow: 0 0 0 38px color-mix(in srgb, var(--mrr-primary) 4%, transparent), 0 0 0 76px color-mix(in srgb, var(--mrr-primary) 3%, transparent); }
-  .brand-heading > span { color: color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground)); }
-  .brand-heading small { color: color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground)); }
-  .feature-list article { background: color-mix(in srgb, var(--mrr-card) 72%, transparent); }
-  .feature-icon { background: color-mix(in srgb, var(--mrr-primary) 9%, var(--mrr-card)); border: 1px solid color-mix(in srgb, var(--mrr-primary) 18%, var(--mrr-border)); }
+  .brand-panel {
+    --light-main: color-mix(in srgb, var(--mrr-primary) 55%, var(--mrr-card));
+    --light-left: color-mix(in srgb, var(--mrr-primary) 40%, var(--mrr-card));
+    --light-right: color-mix(in srgb, var(--mrr-primary) 64%, var(--mrr-card));
+
+    background-color: color-mix(in srgb, var(--light-main) 6%, var(--mrr-card));
+    background-image:
+      radial-gradient(ellipse at top left, color-mix(in srgb, var(--light-main) 9%, transparent), transparent 53%),
+      radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--light-left) 6%, transparent), transparent 55%);
+  }
+
+  /* 从页面底色提取相邻色相，旧浏览器沿用上方同色系混色。 */
+  @supports (color: hsl(from red h s l)) {
+    .brand-panel, .form-panel {
+      --light-main: hsl(from var(--mrr-app-shell-bg) calc(h - 6) 88 71);
+      --light-left: hsl(from var(--mrr-app-shell-bg) calc(h - 41) 76 67);
+      --light-right: hsl(from var(--mrr-app-shell-bg) calc(h + 47) 85 78);
+    }
+  }
+  .brand-heading > span { color: color-mix(in srgb, var(--mrr-primary) 48%, var(--mrr-foreground)); }
+  .brand-heading small { color: color-mix(in srgb, var(--mrr-primary) 48%, var(--mrr-foreground)); }
+  .brand-glass {
+    position: relative;
+    background: color-mix(in srgb, var(--mrr-card) 78%, transparent);
+    border-color: color-mix(in srgb, var(--mrr-card) 68%, transparent);
+    box-shadow:
+      inset 0 1px 3px rgb(255 255 255 / 24%),
+      inset 0 -2px 6px color-mix(in srgb, var(--mrr-card) 26%, transparent),
+      0 4px 12px color-mix(in srgb, var(--mrr-foreground) 6%, transparent);
+  }
+
+  /* 窄高光只覆盖轮廓，不改变卡片内文字的颜色。 */
+  @supports (mask-composite: exclude) {
+    .brand-glass::before {
+      position: absolute;
+      inset: -1px;
+      padding: 1.5px;
+      pointer-events: none;
+      content: '';
+      background: linear-gradient(115deg, white 4%, transparent 22%, white 34%, transparent 52%, white 74%, transparent 92%, white);
+      border-radius: inherit;
+      opacity: 0.78;
+      mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+      mask-composite: exclude;
+    }
+  }
+  .feature-list p { color: color-mix(in srgb, var(--mrr-muted-foreground) 82%, var(--mrr-foreground)); }
+  .feature-icon {
+    --icon-tint: var(--light-main);
+
+    color: color-mix(in srgb, var(--icon-tint) 52%, var(--mrr-foreground));
+    background: color-mix(in srgb, var(--icon-tint) 10%, transparent);
+    border-color: color-mix(in srgb, var(--icon-tint) 19%, transparent);
+  }
+  .feature-list article:nth-child(2) .feature-icon { --icon-tint: var(--light-left); }
+  .feature-list article:nth-child(3) .feature-icon { --icon-tint: var(--light-right); }
+
+  @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+    @supports (backdrop-filter: blur(8px)) {
+      html:not([data-motion='off']) .brand-art[data-motion-level='full'] ~ * .brand-glass {
+        background:
+          linear-gradient(115deg, color-mix(in srgb, var(--mrr-card) 30%, transparent), transparent 42%, transparent 75%, color-mix(in srgb, var(--mrr-card) 15%, transparent)),
+          color-mix(in srgb, var(--mrr-card) 60%, transparent);
+        background-clip: padding-box;
+        backdrop-filter: blur(8px) saturate(135%);
+        border-color: transparent;
+      }
+    }
+  }
+
+  .brand-glass.environment-badge:hover, .brand-glass.environment-badge[aria-expanded='true'] {
+    outline: 1px solid color-mix(in srgb, var(--mrr-primary) 55%, transparent);
+    outline-offset: -1px;
+  }
+  .brand-glass.environment-badge:focus-visible {
+    outline: 2px solid var(--mrr-primary);
+    outline-offset: 3px;
+  }
+
+  @media (min-width: 901px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='off']) .brand-art[data-motion-level='full'] ~ * .brand-glass::after {
+      position: absolute;
+      top: -2px;
+      left: 5%;
+      width: 30%;
+      height: 3px;
+      pointer-events: none;
+      content: '';
+      background: linear-gradient(90deg, transparent, white, transparent);
+      border-radius: 50%;
+      box-shadow: 0 1px 8px color-mix(in srgb, var(--mrr-card) 80%, transparent);
+      opacity: 0;
+    }
+    html:not([data-motion='off']) .brand-art[data-motion-level='full'] ~ * .brand-glass:hover::after {
+      animation: edge-glint var(--mrr-motion-glint) var(--mrr-ease-switch);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .brand-panel .brand-glass {
+      background: var(--mrr-card) !important;
+      backdrop-filter: none !important;
+    }
+  }
+}
+
+@keyframes edge-glint {
+  0% { opacity: 0; transform: translateX(0); }
+  40% { opacity: 0.95; }
+  100% { opacity: 0; transform: translateX(200%); }
 }
 
 .login-shell { animation: login-enter var(--mrr-motion-overlay) var(--mrr-ease-out) both; }
@@ -704,7 +976,7 @@ onBeforeUnmount(() => {
   .login-shell { min-height: 0; margin: var(--mrr-space-4) auto; border-radius: var(--mrr-radius-xl); }
   .brand-panel { padding: var(--mrr-space-5); }
   .brand-heading h1 { font-size: 25px; }
-  .brand-heading p, .feature-list, .brand-panel::after { display: none; }
+  .brand-heading p, .feature-list, .glow-left { display: none; }
   .environment-detail { display: none; }
   :global(.login-environment-popper.el-popover) { padding: var(--mrr-space-4); }
   .environment-groups { grid-template-columns: 1fr; }
@@ -718,15 +990,16 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 901px) {
   .login-shell { height: 628px; grid-template-rows: minmax(0, 1fr); }
-  .brand-panel { min-height: 0; padding: 32px; overflow: hidden; }
+  .brand-panel { min-height: 0; padding: 32px; overflow-y: auto; }
   .brand-heading { margin-top: 28px; }
-  .brand-heading h1 { font-size: 36px; }
+  .brand-heading h1 { font-size: clamp(29px, 3vw, 36px); }
   .brand-heading p { margin-top: var(--mrr-space-3); }
   .feature-list { gap: var(--mrr-space-3); margin-top: var(--mrr-space-5); }
   .feature-list article { padding: var(--mrr-space-3) var(--mrr-space-4); }
 
   /* 徽章离底高度与右侧「登录系统」按钮对齐（按钮距壳底 60px，面板自身 padding 32px）。 */
-  .brand-footer { margin-bottom: 28px; padding-top: var(--mrr-space-3); }
+  .brand-footer { flex: none; margin-bottom: 28px; padding-top: clamp(32px, 6vw, 68px); }
+  .environment-badge { max-width: 100%; }
   .form-panel { padding: 60px 40px; }
   .form-panel__content { flex: 1; min-height: 0; }
   .auth-mode-stage { flex: 1; min-height: 0; }

@@ -8,7 +8,7 @@
 713次资源采样：堆44.99–91.38MiB，初始60.38/终点70.37MiB；FD207–212，初始201/终点203，线程62–65，初始62/终点63；CPU采样峰4.64%；GC增量2005次/3.434秒。活跃与等待连接采样峰4，初始/终点均0，连接获取1222464次增量，平均获取0.037ms/持有0.593ms。
 240个15秒窗口P95中位6.403/最高16.158ms，P99中位9.869/最高57.475ms；前15分钟与后15分钟窗口P99中位8.603→9.930ms、P95 6.089→6.512ms。未见明确持续资源增长，存在尾延迟波动，不能证明无泄漏、最大容量或医院现场SLA。
 JFR 64MiB滚动保留实际1885秒而非3600秒，507126分配采样、3209执行采样、144旧对象采样。allocation-by-class：byte[]22.54%、PropertyTokenizer6.41%、String6.13%、int[]6.01%、Object[]4.91%、PathPattern MatchingContext4.04%。这是分配压力而非存活对象/保留大小；热点以请求匹配、MyBatis、序列化为主，样本不足以证明缓存为泄漏源，不调整Caffeine容量或全局池。原始JFR含环境信息，仅保留隔离目录，归档安全汇总。
-证据原目录 /Volumes/data/AI-Development/artifacts/mrr-backend6-20261126/hour-soak.log 与 hour-soak.exit；隔离目录 /Volumes/data/AI-Development/tmp/mrr-http-soak-u_9deliw；本批归档 /Volumes/data/AI-Development/artifacts/mrr-backend7-20261126/hour/。
+证据原目录 artifacts/mrr-backend6-20261126/hour-soak.log 与 hour-soak.exit；隔离目录 tmp/mrr-http-soak-u_9deliw；本批归档 artifacts/mrr-backend7-20261126/hour/。
 
 ## P1 外部调阅权限和隐私
 

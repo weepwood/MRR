@@ -11,8 +11,8 @@ SEEDER = Path(__file__).resolve().parents[1] / "seed_dev_data.py"
 GENERATOR = Path(__file__).resolve().parents[1] / "generate_test_data.py"
 REPO = GENERATOR.parent.parent
 
-IMAGE_SUPPORT = REPO / "backend-repo/src/main/java/com/zjcxph/imgapi/storage/ArchiveImagePathSupport.java"
-CODE_UTILS = REPO / "backend-repo/src/main/java/com/zjcxph/imgapi/utils/MedicalRecordCodeUtils.java"
+IMAGE_SUPPORT = REPO / "backend-repo/src/main/java/com/weepwood/imgapi/storage/ArchiveImagePathSupport.java"
+CODE_UTILS = REPO / "backend-repo/src/main/java/com/weepwood/imgapi/utils/MedicalRecordCodeUtils.java"
 
 
 class SeedDevDataTest(unittest.TestCase):

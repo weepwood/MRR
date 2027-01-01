@@ -16,7 +16,7 @@ class WindowsExportDirectoryTest(unittest.TestCase):
         self.assertLess(installer.index('($PreserveExisting -or -not $Force)'), installer.index('if ($AdditionalContent)'))
         self.assertIn("-Tokens $templateTokens -PreserveExisting", installer)
         self.assertIn("($PreserveExisting -or -not $Force)", installer)
-        self.assertIn("Write-TemplateIfMissing `\n    -Source (Join-Path $scriptDir 'templates\\application-prod.properties')", installer)
+        self.assertIn("Write-TemplateIfMissing `\n    -Source (Join-Path $scriptDir 'templates\\application-prod.template.properties')", installer)
 
     def test_application_reads_the_same_variable(self):
         properties = (ROOT / 'backend-repo/src/main/resources/application.properties').read_text(encoding='utf-8')

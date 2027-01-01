@@ -38,7 +38,7 @@ interface State {
 }
 const wrappers: ReturnType<typeof shallowMount>[] = []
 async function setup() {
-  const wrapper = shallowMount(Panel, { global: { directives: { loading: () => {} }, stubs: { 'el-alert': true, 'el-tabs': true, 'el-tab-pane': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-switch': true, 'el-tag': true, 'router-link': true, 'MrrMetricCard': { template: '<article class="test-metric" />' } } } })
+  const wrapper = shallowMount(Panel, { props: { heading: { title: '患者管理', description: '' } }, global: { directives: { loading: () => {} }, stubs: { 'el-alert': true, 'el-tabs': true, 'el-tab-pane': true, 'el-table': true, 'el-table-column': true, 'el-pagination': true, 'el-switch': true, 'el-tag': true, 'router-link': true, 'MrrPageHeader': { template: '<header><slot name="badge" /></header>' }, 'MrrSummaryDialog': { template: '<div><slot /></div>' }, 'MrrMetricCard': { template: '<article class="test-metric" />' } } } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper.vm as unknown as State
@@ -97,12 +97,14 @@ describe('患者统计请求归属', () => {
   it('摘要显示历史病案号计数，不冒充已确认的住院份数', async () => {
     await setup()
     const cards = wrappers.at(-1)!.findAll('.test-metric')
-    expect(cards).toHaveLength(4)
-    expect(cards[1]!.attributes('label')).toContain('不同病案号')
-    expect(cards[1]!.attributes('note')).toContain('非住院份数')
-    expect(cards[1]!.attributes('note')).toContain('优先入院日期')
-    expect(cards[3]!.attributes('label')).toBe('同证件多病案号组')
-    expect(cards[3]!.attributes('note')).toContain('同一身份证号对应多个病案号。另有仅姓名相同的疑似分组 0 组。')
+    expect(cards).toHaveLength(6)
+    expect(cards[1]!.attributes('label')).toBe('历史不同病案号')
+    expect(cards[2]!.attributes('label')).toContain('不同病案号')
+    expect(cards[2]!.attributes('note')).toContain('非住院份数')
+    expect(cards[2]!.attributes('note')).toContain('优先入院日期')
+    expect(cards[3]!.attributes('label')).toBe('身份证号为空')
+    expect(cards[4]!.attributes('label')).toBe('同证件多病案号组')
+    expect(cards[5]!.attributes('label')).toBe('仅姓名相同的疑似组')
   })
   it('只凭BAH的统计列表不能将高位或无效编号作为精确档案入口', async () => {
     const vm = await setup() as State & { canOpenArchiveByBah: (bah: unknown) => boolean }

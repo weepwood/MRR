@@ -2,15 +2,15 @@
 
 
 **本文档引用的文件**
-- [LogController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java)
-- [LogService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/LogService.java)
-- [LogServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java)
-- [Log.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Log.java)
-- [LogMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java)
-- [LogRetentionProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java)
-- [LogRetentionCleaner.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java)
-- [LogInterceptor.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LogInterceptor.java)
-- [LogRetentionCleanupResult.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LogRetentionCleanupResult.java)
+- [LogController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java)
+- [LogService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/LogService.java)
+- [LogServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java)
+- [Log.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Log.java)
+- [LogMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java)
+- [LogRetentionProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java)
+- [LogRetentionCleaner.java](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java)
+- [LogInterceptor.java](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LogInterceptor.java)
+- [LogRetentionCleanupResult.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LogRetentionCleanupResult.java)
 - [schema.sql](file://mrr-db/schema.sql)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [logs.ts](file://frontend-repo/src/api/logs.ts)
@@ -76,14 +76,14 @@ LP --> LC
 ```
 
 **图表来源**
-- [LogController.java:1-245](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L1-L245)
-- [LogServiceImpl.java:1-71](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java#L1-L71)
-- [LogMapper.java:1-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L1-L166)
+- [LogController.java:1-245](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L1-L245)
+- [LogServiceImpl.java:1-71](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java#L1-L71)
+- [LogMapper.java:1-166](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L1-L166)
 
 **章节来源**
-- [LogController.java:1-245](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L1-L245)
-- [LogServiceImpl.java:1-71](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java#L1-L71)
-- [LogMapper.java:1-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L1-L166)
+- [LogController.java:1-245](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L1-L245)
+- [LogServiceImpl.java:1-71](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java#L1-L71)
+- [LogMapper.java:1-166](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L1-L166)
 
 ## 核心组件
 
@@ -132,9 +132,9 @@ LogRetentionProperties --> LogRetentionCleanupResult : "配置清理参数"
 ```
 
 **图表来源**
-- [Log.java:1-138](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Log.java#L1-L138)
-- [LogRetentionProperties.java:1-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java#L1-L54)
-- [LogRetentionCleanupResult.java:1-119](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LogRetentionCleanupResult.java#L1-L119)
+- [Log.java:1-138](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Log.java#L1-L138)
+- [LogRetentionProperties.java:1-54](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java#L1-L54)
+- [LogRetentionCleanupResult.java:1-119](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LogRetentionCleanupResult.java#L1-L119)
 
 ### 数据库架构
 
@@ -173,7 +173,7 @@ ACCESS_LOG ||--o{ MR_AUTH_USER : "记录访问行为"
 - [schema.sql:1-95](file://mrr-db/schema.sql#L1-L95)
 
 **章节来源**
-- [Log.java:1-138](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Log.java#L1-L138)
+- [Log.java:1-138](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Log.java#L1-L138)
 - [schema.sql:1-95](file://mrr-db/schema.sql#L1-L95)
 
 ## 架构概览
@@ -211,9 +211,9 @@ LRC --> LM
 ```
 
 **图表来源**
-- [LogController.java:32-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L32-L54)
-- [LogServiceImpl.java:11-71](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java#L11-L71)
-- [LogRetentionCleaner.java:13-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L13-L24)
+- [LogController.java:32-54](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L32-L54)
+- [LogServiceImpl.java:11-71](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java#L11-L71)
+- [LogRetentionCleaner.java:13-24](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L13-L24)
 
 系统的核心工作流程：
 
@@ -241,13 +241,13 @@ Mapper->>Database : INSERT操作
 ```
 
 **图表来源**
-- [LogInterceptor.java:21-58](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LogInterceptor.java#L21-L58)
-- [LogController.java:150-202](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L150-L202)
-- [LogServiceImpl.java:17-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java#L17-L20)
+- [LogInterceptor.java:21-58](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LogInterceptor.java#L21-L58)
+- [LogController.java:150-202](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L150-L202)
+- [LogServiceImpl.java:17-20](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java#L17-L20)
 
 **章节来源**
-- [LogController.java:32-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L32-L54)
-- [LogInterceptor.java:15-89](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LogInterceptor.java#L15-L89)
+- [LogController.java:32-54](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L32-L54)
+- [LogInterceptor.java:15-89](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LogInterceptor.java#L15-L89)
 
 ## 详细组件分析
 
@@ -269,8 +269,8 @@ FormatResponse --> End([返回结果])
 ```
 
 **图表来源**
-- [LogController.java:150-202](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L150-L202)
-- [LogMapper.java:70-113](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L70-L113)
+- [LogController.java:150-202](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L150-L202)
+- [LogMapper.java:70-113](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L70-L113)
 
 #### 高级搜索功能
 
@@ -290,8 +290,8 @@ FormatResponse --> End([返回结果])
 - 性能优化：通过索引和适当的查询条件限制
 
 **章节来源**
-- [LogController.java:150-202](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L150-L202)
-- [LogMapper.java:70-146](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L70-L146)
+- [LogController.java:150-202](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L150-L202)
+- [LogMapper.java:70-146](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L70-L146)
 
 ### 日志清理机制
 
@@ -319,8 +319,8 @@ Finish --> LogResult["记录清理结果<br/>日志级别：info/warn/error"]
 ```
 
 **图表来源**
-- [LogRetentionCleaner.java:26-37](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L26-L37)
-- [LogRetentionCleaner.java:39-117](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L39-L117)
+- [LogRetentionCleaner.java:26-37](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L26-L37)
+- [LogRetentionCleaner.java:39-117](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L39-L117)
 
 #### 手动清理接口
 
@@ -339,9 +339,9 @@ Finish --> LogResult["记录清理结果<br/>日志级别：info/warn/error"]
 - 清理截止时间
 
 **章节来源**
-- [LogController.java:94-106](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L94-L106)
-- [LogRetentionCleaner.java:31-37](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L31-L37)
-- [LogRetentionCleanupResult.java:1-119](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LogRetentionCleanupResult.java#L1-L119)
+- [LogController.java:94-106](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L94-L106)
+- [LogRetentionCleaner.java:31-37](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L31-L37)
+- [LogRetentionCleanupResult.java:1-119](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LogRetentionCleanupResult.java#L1-L119)
 
 ### 日志导出功能
 
@@ -374,8 +374,8 @@ Controller->>Browser : 返回CSV文件下载
 ```
 
 **图表来源**
-- [LogController.java:108-148](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L108-L148)
-- [LogMapper.java:41-68](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L41-L68)
+- [LogController.java:108-148](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L108-L148)
+- [LogMapper.java:41-68](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L41-L68)
 
 #### 导出特性
 
@@ -392,7 +392,7 @@ Controller->>Browser : 返回CSV文件下载
 - 执行时间、Referer信息
 
 **章节来源**
-- [LogController.java:108-148](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L108-L148)
+- [LogController.java:108-148](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L108-L148)
 
 ### 日志拦截器
 
@@ -414,7 +414,7 @@ PassThrough --> Complete
 ```
 
 **图表来源**
-- [LogInterceptor.java:21-58](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LogInterceptor.java#L21-L58)
+- [LogInterceptor.java:21-58](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LogInterceptor.java#L21-L58)
 
 #### 拦截器配置
 
@@ -430,7 +430,7 @@ PassThrough --> Complete
 - 支持代理服务器环境
 
 **章节来源**
-- [LogInterceptor.java:15-89](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LogInterceptor.java#L15-L89)
+- [LogInterceptor.java:15-89](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LogInterceptor.java#L15-L89)
 
 ## 依赖关系分析
 
@@ -466,13 +466,13 @@ LRP --> LRC
 ```
 
 **图表来源**
-- [LogController.java:34-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L34-L54)
-- [LogServiceImpl.java:11-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java#L11-L16)
-- [LogRetentionCleaner.java:13-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L13-L24)
+- [LogController.java:34-54](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L34-L54)
+- [LogServiceImpl.java:11-16](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java#L11-L16)
+- [LogRetentionCleaner.java:13-24](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L13-L24)
 
 **章节来源**
-- [LogController.java:34-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L34-L54)
-- [LogServiceImpl.java:11-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/LogServiceImpl.java#L11-L16)
+- [LogController.java:34-54](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L34-L54)
+- [LogServiceImpl.java:11-16](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/LogServiceImpl.java#L11-L16)
 
 ## 性能考虑
 
@@ -554,7 +554,7 @@ LRP --> LRC
 
 **章节来源**
 - [application.properties:24-29](file://backend-repo/src/main/resources/application.properties#L24-L29)
-- [LogRetentionCleaner.java:110-114](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L110-L114)
+- [LogRetentionCleaner.java:110-114](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L110-L114)
 
 ## 结论
 

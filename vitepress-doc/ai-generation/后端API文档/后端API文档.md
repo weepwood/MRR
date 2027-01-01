@@ -2,25 +2,25 @@
 
 
 **本文档引用的文件**
-- [ImageApiApplication.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java)
+- [ImageApiApplication.java](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java)
 - [API_CONTRACT.md](file://backend-repo/API_CONTRACT.md)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [pom.xml](file://backend-repo/pom.xml)
-- [UserController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java)
-- [ImageController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java)
-- [ScanController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java)
-- [SearchController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java)
-- [StatisticsController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java)
-- [LogController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java)
-- [SystemInfoController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java)
-- [PressureTestController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/PressureTestController.java)
-- [SwaggerConfig.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java)
-- [RequirePermissions.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java)
-- [Result.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/Result.java)
-- [AuthUser.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java)
-- [Scan.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java)
-- [UserRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/UserRequest.java)
-- [LoginResponseDTO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LoginResponseDTO.java)
+- [UserController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java)
+- [ImageController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java)
+- [ScanController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java)
+- [SearchController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java)
+- [StatisticsController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java)
+- [LogController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java)
+- [SystemInfoController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java)
+- [PressureTestController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/PressureTestController.java)
+- [SwaggerConfig.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java)
+- [RequirePermissions.java](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java)
+- [Result.java](file://backend-repo/src/main/java/com/weepwood/imgapi/common/Result.java)
+- [AuthUser.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java)
+- [Scan.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java)
+- [UserRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/UserRequest.java)
+- [LoginResponseDTO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LoginResponseDTO.java)
 
 
 ## 目录
@@ -103,25 +103,25 @@ RP --> U
 ```
 
 **图表来源**
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
-- [UserController.java:1-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L1-L95)
-- [ImageController.java:1-283](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L1-L283)
-- [ScanController.java:1-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L1-L333)
-- [SearchController.java:1-92](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L1-L92)
-- [StatisticsController.java:1-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L1-L281)
-- [LogController.java:1-245](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L1-L245)
-- [SystemInfoController.java:1-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L1-L236)
-- [PressureTestController.java:1-73](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/PressureTestController.java#L1-L73)
-- [SwaggerConfig.java:1-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java#L1-L41)
-- [RequirePermissions.java:1-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L1-L13)
-- [Result.java:1-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/Result.java#L1-L77)
-- [AuthUser.java:1-134](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L1-L134)
-- [Scan.java:1-116](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Scan.java#L1-L116)
-- [UserRequest.java:1-31](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/UserRequest.java#L1-L31)
-- [LoginResponseDTO.java:1-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LoginResponseDTO.java#L1-L34)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
+- [UserController.java:1-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L1-L95)
+- [ImageController.java:1-283](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L1-L283)
+- [ScanController.java:1-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L1-L333)
+- [SearchController.java:1-92](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L1-L92)
+- [StatisticsController.java:1-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L1-L281)
+- [LogController.java:1-245](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L1-L245)
+- [SystemInfoController.java:1-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L1-L236)
+- [PressureTestController.java:1-73](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/PressureTestController.java#L1-L73)
+- [SwaggerConfig.java:1-41](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java#L1-L41)
+- [RequirePermissions.java:1-13](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L1-L13)
+- [Result.java:1-77](file://backend-repo/src/main/java/com/weepwood/imgapi/common/Result.java#L1-L77)
+- [AuthUser.java:1-134](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L1-L134)
+- [Scan.java:1-116](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Scan.java#L1-L116)
+- [UserRequest.java:1-31](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/UserRequest.java#L1-L31)
+- [LoginResponseDTO.java:1-34](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LoginResponseDTO.java#L1-L34)
 
 **章节来源**
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
 - [pom.xml:1-136](file://backend-repo/pom.xml#L1-L136)
 
 ## 核心组件
@@ -137,9 +137,9 @@ RP --> U
 
 **章节来源**
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
-- [Result.java:1-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/Result.java#L1-L77)
-- [RequirePermissions.java:1-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L1-L13)
-- [SwaggerConfig.java:1-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java#L1-L41)
+- [Result.java:1-77](file://backend-repo/src/main/java/com/weepwood/imgapi/common/Result.java#L1-L77)
+- [RequirePermissions.java:1-13](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L1-L13)
+- [SwaggerConfig.java:1-41](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java#L1-L41)
 
 ## 架构概览
 后端采用分层架构：
@@ -178,14 +178,14 @@ SVC5 --> DB[(PostgreSQL)]
 
 **图表来源**
 - [API_CONTRACT.md:5-10](file://backend-repo/API_CONTRACT.md#L5-L10)
-- [UserController.java:27-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L95)
-- [ImageController.java:36-283](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L283)
-- [ScanController.java:38-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L38-L333)
-- [StatisticsController.java:30-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L30-L281)
-- [LogController.java:32-245](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L32-L245)
-- [SystemInfoController.java:22-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L22-L236)
-- [PressureTestController.java:22-73](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/PressureTestController.java#L22-L73)
-- [SearchController.java:19-92](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L92)
+- [UserController.java:27-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L95)
+- [ImageController.java:36-283](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L283)
+- [ScanController.java:38-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L38-L333)
+- [StatisticsController.java:30-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L30-L281)
+- [LogController.java:32-245](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L32-L245)
+- [SystemInfoController.java:22-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L22-L236)
+- [PressureTestController.java:22-73](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/PressureTestController.java#L22-L73)
+- [SearchController.java:19-92](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L92)
 
 ## 详细组件分析
 
@@ -195,8 +195,8 @@ SVC5 --> DB[(PostgreSQL)]
   - 请求体：UserRequest（用户名、密码）
   - 成功响应：`Result<LoginResponseDTO>`，包含token与用户会话信息
   - 失败响应：`Result<LoginResponseDTO>`，错误消息
-  - 示例请求：见[UserRequest.java:8-31](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/UserRequest.java#L8-L31)
-  - 示例响应：见[LoginResponseDTO.java:7-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LoginResponseDTO.java#L7-L34)
+  - 示例请求：见[UserRequest.java:8-31](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/UserRequest.java#L8-L31)
+  - 示例响应：见[LoginResponseDTO.java:7-34](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LoginResponseDTO.java#L7-L34)
 - 当前用户
   - 方法与路径：GET /v1/auth/me
   - 成功响应：`Result<AuthSession>`
@@ -234,15 +234,15 @@ Ctrl-->>Client : Result&lt;AuthSession&gt;
 ```
 
 **图表来源**
-- [UserController.java:38-57](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L38-L57)
-- [UserRequest.java:8-31](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/UserRequest.java#L8-L31)
-- [LoginResponseDTO.java:7-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LoginResponseDTO.java#L7-L34)
+- [UserController.java:38-57](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L38-L57)
+- [UserRequest.java:8-31](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/UserRequest.java#L8-L31)
+- [LoginResponseDTO.java:7-34](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LoginResponseDTO.java#L7-L34)
 
 **章节来源**
-- [UserController.java:27-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L95)
-- [RequirePermissions.java:8-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L13)
-- [UserRequest.java:8-31](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/UserRequest.java#L8-L31)
-- [LoginResponseDTO.java:7-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/LoginResponseDTO.java#L7-L34)
+- [UserController.java:27-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L95)
+- [RequirePermissions.java:8-13](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L13)
+- [UserRequest.java:8-31](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/UserRequest.java#L8-L31)
+- [LoginResponseDTO.java:7-34](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/LoginResponseDTO.java#L7-L34)
 
 ### 影像管理 API
 - 心跳检测
@@ -284,11 +284,11 @@ Ctrl-->>Client : image/jpeg + 缓存头
 ```
 
 **图表来源**
-- [ImageController.java:63-83](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L63-L83)
-- [ImageController.java:204-253](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L204-L253)
+- [ImageController.java:63-83](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L63-L83)
+- [ImageController.java:204-253](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L204-L253)
 
 **章节来源**
-- [ImageController.java:36-283](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L283)
+- [ImageController.java:36-283](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L283)
 
 ### 扫描记录管理 API
 - 创建扫描记录
@@ -333,10 +333,10 @@ Send --> End
 ```
 
 **图表来源**
-- [ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
+- [ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
 
 **章节来源**
-- [ScanController.java:38-333](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L38-L333)
+- [ScanController.java:38-333](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L38-L333)
 
 ### 搜索 API
 - 默认流程：根据身份证（明文）查询病案号
@@ -369,10 +369,10 @@ Ctrl-->>Client : Result&lt;Object&gt;
 ```
 
 **图表来源**
-- [SearchController.java:39-55](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L55)
+- [SearchController.java:39-55](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L55)
 
 **章节来源**
-- [SearchController.java:19-92](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L19-L92)
+- [SearchController.java:19-92](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L19-L92)
 
 ### 统计分析 API
 - 分页+条件查询
@@ -397,7 +397,7 @@ Ctrl-->>Client : Result&lt;Object&gt;
   - 成功响应：`Result<Object>`，包含概览、近期趋势、TOP病案号等
 
 **章节来源**
-- [StatisticsController.java:30-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L30-L281)
+- [StatisticsController.java:30-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L30-L281)
 
 ### 日志管理 API
 - 查询日志
@@ -416,7 +416,7 @@ Ctrl-->>Client : Result&lt;Object&gt;
   - 成功响应：Result<`Map<String, Object>`>
 
 **章节来源**
-- [LogController.java:32-245](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L32-L245)
+- [LogController.java:32-245](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L32-L245)
 
 ### 系统信息 API
 - 系统基础信息：GET /v1/system/info
@@ -427,7 +427,7 @@ Ctrl-->>Client : Result&lt;Object&gt;
 - 统一概览：GET /v1/system/overview
 
 **章节来源**
-- [SystemInfoController.java:22-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L22-L236)
+- [SystemInfoController.java:22-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L22-L236)
 
 ### 压力测试 API
 - 运行压力测试：POST /v1/monitoring-api/pressure-tests/run
@@ -437,7 +437,7 @@ Ctrl-->>Client : Result&lt;Object&gt;
 - 清空历史：DELETE /v1/monitoring-api/pressure-tests/history
 
 **章节来源**
-- [PressureTestController.java:22-73](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/PressureTestController.java#L22-L73)
+- [PressureTestController.java:22-73](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/PressureTestController.java#L22-L73)
 
 ## 依赖分析
 - 外部依赖
@@ -484,29 +484,29 @@ POM --> LOMB[Lombok]
 - 认证失败
   - 现象：登录返回无效凭据或当前用户返回未登录/令牌过期
   - 排查：确认用户名/密码正确、JWT令牌存在且未过期
-  - 参考：[UserController.java:38-57](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L38-L57)
+  - 参考：[UserController.java:38-57](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L38-L57)
 - 权限不足
   - 现象：返回403或业务失败提示
   - 排查：确认用户角色具备所需权限（如user:manage、role:read）
-  - 参考：[RequirePermissions.java:8-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L13)
+  - 参考：[RequirePermissions.java:8-13](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L13)
 - 文件不存在/读取错误
   - 现象：图片下载返回404或500
   - 排查：确认文件路径、文件存在性与权限
-  - 参考：[ImageController.java:224-252](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L224-L252)
+  - 参考：[ImageController.java:224-252](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L224-L252)
 - 批量下载失败
   - 现象：返回400或500
   - 排查：确认ids非空、对应记录存在且文件可读
-  - 参考：[ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
+  - 参考：[ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
 - 日志导出失败
   - 现象：导出接口返回400
   - 排查：确认日志保留已启用且保留天数>0
-  - 参考：[LogController.java:108-148](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L108-L148)
+  - 参考：[LogController.java:108-148](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L108-L148)
 
 **章节来源**
-- [UserController.java:38-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L38-L95)
-- [ImageController.java:204-253](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L204-L253)
-- [ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
-- [LogController.java:108-148](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/LogController.java#L108-L148)
+- [UserController.java:38-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L38-L95)
+- [ImageController.java:204-253](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L204-L253)
+- [ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
+- [LogController.java:108-148](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/LogController.java#L108-L148)
 
 ## 结论
 本API文档系统性地梳理了MRR后端的核心REST接口，涵盖认证、影像、扫描、搜索、统计、日志与系统监控等模块。通过统一的Result响应模型、权限注解与OpenAPI文档，提升了系统的可维护性与可观测性。建议在生产环境中完善速率限制、审计日志与安全加固，并结合本文档的性能与故障排除建议进行持续优化。
@@ -536,9 +536,9 @@ POM --> LOMB[Lombok]
   - 强制HTTPS传输、定期轮换密钥、限制令牌有效期、启用CORS白名单
 
 **章节来源**
-- [SwaggerConfig.java:14-38](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java#L14-L38)
-- [RequirePermissions.java:8-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L13)
-- [AuthUser.java:116-133](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L116-L133)
+- [SwaggerConfig.java:14-38](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java#L14-L38)
+- [RequirePermissions.java:8-13](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L13)
+- [AuthUser.java:116-133](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L116-L133)
 
 ### 响应模型与错误处理
 - 统一响应结构
@@ -552,20 +552,20 @@ POM --> LOMB[Lombok]
   - 客户端对非2xx状态码进行统一处理与重试策略
 
 **章节来源**
-- [Result.java:5-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/Result.java#L5-L77)
+- [Result.java:5-77](file://backend-repo/src/main/java/com/weepwood/imgapi/common/Result.java#L5-L77)
 
 ### 常见使用场景与客户端实现指南
 - 场景一：登录并获取当前用户信息
   - 步骤：POST /login → 保存token → GET /v1/auth/me
-  - 参考：[UserController.java:38-57](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L38-L57)
+  - 参考：[UserController.java:38-57](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L38-L57)
 - 场景二：批量下载病案图片
   - 步骤：POST /v1/scan-api/batch-download → 保存ZIP文件
-  - 参考：[ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
+  - 参考：[ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
 - 场景三：按日期范围统计
   - 步骤：GET /v1/statistics-api/date-summary/condition?startDate=&endDate=&type=
-  - 参考：[StatisticsController.java:160-187](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L160-L187)
+  - 参考：[StatisticsController.java:160-187](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L160-L187)
 
 **章节来源**
-- [UserController.java:38-57](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L38-L57)
-- [ScanController.java:256-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ScanController.java#L256-L281)
-- [StatisticsController.java:160-187](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L160-L187)
+- [UserController.java:38-57](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L38-L57)
+- [ScanController.java:256-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ScanController.java#L256-L281)
+- [StatisticsController.java:160-187](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L160-L187)

@@ -1,6 +1,6 @@
 # OSS 失败重置确认与结果恢复
 
-提案 #585，风险 P1。基线 main@224e7865；分支 codex/oss-retry-ui；worktree `D:\Project\CodexWorkTress\oss-retry-ui\MRR`；负责人 Codex，状态待合并。
+提案 #585，风险 P1。基线 main@224e7865；分支 codex/oss-retry-ui；worktree `worktrees/oss-retry-ui/MRR`；负责人 Codex，状态待合并。
 
 ## 调查与范围
 

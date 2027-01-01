@@ -50,7 +50,7 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       for (const width of [1440, 700, 390]) {
         await page.setViewportSize({ width, height: 900 })
         const layout = page.getByTestId('state-layout')
-        await expect(layout).toHaveCSS('row-gap', width <= 760 ? '16px' : '20px')
+        await expect(layout).toHaveCSS('row-gap', '16px')
         const header = layout.locator('.mrr-page-header')
         await expect.poll(() => header.evaluate((el) => {
           const a = el.querySelector('.mrr-page-header__icon')!.getBoundingClientRect()

@@ -1,6 +1,6 @@
 # 选中影像 ZIP 导出
 
-关联 #519/#504/#171；风险 P1；基线 `d66235c3`。任务分支 `codex/519-selected-zip`，worktree `D:/Project/CodexWorkTress/selected-zip/MRR`，实施代理负责，状态进行中。
+关联 #519/#504/#171；风险 P1；基线 `d66235c3`。任务分支 `codex/519-selected-zip`，worktree `worktrees/selected-zip/MRR`，实施代理负责，状态进行中。
 
 ## 范围与实现
 

@@ -36,8 +36,8 @@ class FrontendTestScopeTest(unittest.TestCase):
 
     def test_backend_only_skips_frontend(self):
         scope = classify_paths([
-            "backend-repo/src/main/java/com/zjcxph/imgapi/controller/AuthController.java",
-            "backend-repo/src/test/java/com/zjcxph/imgapi/controller/AuthControllerTest.java",
+            "backend-repo/src/main/java/com/weepwood/imgapi/controller/AuthController.java",
+            "backend-repo/src/test/java/com/weepwood/imgapi/controller/AuthControllerTest.java",
         ])
 
         self.assertFalse(scope.frontend_changed)

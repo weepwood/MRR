@@ -1,6 +1,6 @@
 # OSS 迁移任务监控与详情恢复
 
-Issue #582；风险 P2。基线 main@224e7865，分支 codex/oss-task-monitoring，worktree `D:\Project\CodexWorkTress\oss-task-monitoring\MRR`，负责人 Codex，状态待合并。
+Issue #582；风险 P2。基线 main@224e7865，分支 codex/oss-task-monitoring，worktree `worktrees/oss-task-monitoring/MRR`，负责人 Codex，状态待合并。
 
 ## 问题与调用链
 

@@ -306,7 +306,7 @@ jobs:
       postgres:
         image: postgres:15
         env:
-          POSTGRES_PASSWORD: weepwood
+          POSTGRES_PASSWORD: ${{ secrets.MRR_TEST_POSTGRES_PASSWORD }}
         ports:
           - 5432:5432
     
@@ -323,7 +323,7 @@ jobs:
         env:
           SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/imgapi
           SPRING_DATASOURCE_USERNAME: postgres
-          SPRING_DATASOURCE_PASSWORD: weepwood
+          SPRING_DATASOURCE_PASSWORD: ${{ secrets.MRR_TEST_POSTGRES_PASSWORD }}
 ```
 
 ---

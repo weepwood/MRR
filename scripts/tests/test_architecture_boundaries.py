@@ -9,7 +9,7 @@ class ArchitectureBoundaryTest(unittest.TestCase):
     def test_controllers_need_no_data_access_exceptions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            controllers = root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller"
+            controllers = root / "backend-repo/src/main/java/com/weepwood/imgapi/controller"
             controllers.mkdir(parents=True)
             for name, dependency in (
                 ("ArchiveExportJobController", "ArchiveExportJobRepository"),
@@ -18,25 +18,25 @@ class ArchitectureBoundaryTest(unittest.TestCase):
                 ("DataRelationController", "DataRelationRepository.ScanPage"),
             ):
                 path = controllers / f"{name}.java"
-                path.write_text(f"class {name} {{ com.zjcxph.imgapi.repository.{dependency} value; }}",
+                path.write_text(f"class {name} {{ com.weepwood.imgapi.repository.{dependency} value; }}",
                                 encoding="utf-8")
             self.assertEqual(len(violations(root)), 4)
 
     def test_controller_mapper_import_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller/NewController.java"
+            path = root / "backend-repo/src/main/java/com/weepwood/imgapi/controller/NewController.java"
             path.parent.mkdir(parents=True)
-            path.write_text("import com.zjcxph.imgapi.mapper.*;", encoding="utf-8")
+            path.write_text("import com.weepwood.imgapi.mapper.*;", encoding="utf-8")
             self.assertTrue(any("NewController" in item for item in violations(root, {})))
 
     def test_controller_cannot_replace_mapper_with_repository_or_jdbc(self):
-        for dependency in ("com.zjcxph.imgapi.repository.SearchRepository",
-                           "com.zjcxph.imgapi.repository.ArchiveManifestRepository.Report",
+        for dependency in ("com.weepwood.imgapi.repository.SearchRepository",
+                           "com.weepwood.imgapi.repository.ArchiveManifestRepository.Report",
                            "org.springframework.jdbc.core.JdbcTemplate", "javax.sql.DataSource", "java.sql.Connection"):
             with self.subTest(dependency=dependency), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                path = root / "backend-repo/src/main/java/com/zjcxph/imgapi/controller/NewController.java"
+                path = root / "backend-repo/src/main/java/com/weepwood/imgapi/controller/NewController.java"
                 path.parent.mkdir(parents=True)
                 path.write_text(f"class NewController {{ {dependency} value; }}", encoding="utf-8")
                 self.assertTrue(any("NewController" in item for item in violations(root, {})))
@@ -56,14 +56,14 @@ class ArchitectureBoundaryTest(unittest.TestCase):
     def test_wildcard_import_does_not_allow_new_mapper_dependency(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            relative = "backend-repo/src/main/java/com/zjcxph/imgapi/controller/LegacyController.java"
+            relative = "backend-repo/src/main/java/com/weepwood/imgapi/controller/LegacyController.java"
             path = root / relative
             path.parent.mkdir(parents=True)
             mappers = path.parent.parent / "mapper"
             mappers.mkdir()
             for name in ("OldMapper", "SearchMapper"):
                 (mappers / f"{name}.java").write_text(f"interface {name} {{}}", encoding="utf-8")
-            path.write_text("import com.zjcxph.imgapi.mapper.*;\nclass LegacyController { OldMapper old; SearchMapper added; }", encoding="utf-8")
+            path.write_text("import com.weepwood.imgapi.mapper.*;\nclass LegacyController { OldMapper old; SearchMapper added; }", encoding="utf-8")
             self.assertTrue(any("controller must" in item for item in violations(root, {relative: {"*", "OldMapper"}})))
 
     def test_lower_layers_cannot_depend_on_pages(self):

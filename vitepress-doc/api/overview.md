@@ -27,8 +27,8 @@ POST /api/auth/login
 Content-Type: application/json
 
 {
-  "username": "br_admin",
-  "password": "br_password"
+  "username": "example-user",
+  "password": "<本次登录密码>"
 }
 ```
 
@@ -38,8 +38,8 @@ Content-Type: application/json
   "code": 200,
   "message": "登录成功",
   "data": {
-    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-    "refreshToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token": "<登录返回的访问令牌>",
+    "refreshToken": "<登录返回的刷新令牌>",
     "expiresIn": 86400000
   }
 }
@@ -51,7 +51,7 @@ Content-Type: application/json
 
 ```http
 GET /api/scans
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+Authorization: Bearer {accessToken}
 ```
 
 ### 刷新 Token

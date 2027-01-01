@@ -1,6 +1,6 @@
 # 旧扫描查询执行时限
 
-关联#99，风险P1。负责人Codex，分支`codex/99-legacy-query-timeout`，worktree `D:/Project/CodexWorkTress/legacy-query-timeout/MRR`；状态进行中，等待PostgreSQL CI。基线main `2b03f9c8`。
+关联#99，风险P1。负责人Codex，分支`codex/99-legacy-query-timeout`，worktree `worktrees/legacy-query-timeout/MRR`；状态进行中，等待PostgreSQL CI。基线main `2b03f9c8`。
 
 ## 调查、计划与范围
 

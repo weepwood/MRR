@@ -1180,8 +1180,8 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 /*
  * 首页默认网格的单行高度与顶部页头卡片（MrrPageHeader 卡片态）等高：
  * 行高下限取页头实测高度 --dashboard-grid-row-min-height（脚本用 ResizeObserver 跟随 .dashboard-header 注入；
- * 首屏测量前退回卡片态几何令牌 --mrr-summary-min-height，2px 描边 + 上下 16px 留白 + 标题/说明行高，默认 90.4px），
- * 让第一行卡片与页头卡片共用同一条水平节奏；跨两行的查询卡为 2 行 + 间距（默认 196.8px）。
+ * 首屏测量前退回卡片态几何令牌 --mrr-summary-min-height，2px 描边 + 上下 16px 留白 + 标题/说明行高），
+ * 让第一行卡片与页头卡片共用同一条水平节奏；跨两行的查询卡为 2 行 + 间距。
  * 页头说明因长用户名换行时页头增高，网格随之同步；超长自定义标题/说明由 minmax(..., auto) 自然撑高，不被裁切。
  * 仅在页头为卡片态（html[data-page-title-style="card"]，默认）、单行宽度（>760px）且未启用带图表的数据组件时生效：
  * ≤760px 页头纵向堆叠操作区，plain 页头样式不是卡片，两者与 has-data-widgets 一样保持内容高度。
@@ -1191,13 +1191,13 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
     grid-auto-rows: minmax(var(--dashboard-grid-row-min-height, var(--mrr-summary-min-height)), auto);
   }
 
-  /* 卡片态单卡与页头等高（默认 90.4px）：头部纵向留白由 16px 收到 8px，两行说明（65.4px）仍完整容纳。 */
+  /* 卡片态单卡与页头等高：头部纵向留白由 16px 收到 8px，两行说明（65.4px）仍完整容纳。 */
   html[data-page-title-style="card"] .dashboard-grid:not(.has-data-widgets) .dashboard-widget__header {
     padding-top: var(--mrr-space-2);
     padding-bottom: var(--mrr-space-2);
   }
 
-  /* 查询卡跨两行：头部与表单间距收到 4px，196px 内容落入 196.8px 的两行轨道。 */
+  /* 查询卡跨两行：头部与表单间距收到 4px，让内容落入两行轨道。 */
   html[data-page-title-style="card"] .dashboard-grid:not(.has-data-widgets) .dashboard-widget.has-content .dashboard-widget__header {
     padding-bottom: var(--mrr-space-1);
   }
@@ -1209,7 +1209,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 
 /*
  * 1181–1400px 的窄 4 列（单卡约 240px）收紧图标、间距与左右留白：
- * 标题（如「病案图片访问审计」）保持单行、说明最多两行，内容仍落入 90.4px 的等高轨道。
+ * 标题（如「病案图片访问审计」）保持单行、说明最多两行，内容仍落入 等高轨道。
  */
 @media (min-width: 1181px) and (max-width: 1400px) {
   .dashboard-grid:not(.has-data-widgets) .dashboard-widget {
@@ -1234,10 +1234,10 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
   --widget-accent: var(--mrr-primary);
   --widget-surface: var(--mrr-card);
   --widget-border: var(--mrr-border);
-  --widget-icon-size: 48px;
-  --widget-glyph-size: 24px;
+  --widget-icon-size: 36px;
+  --widget-glyph-size: 20px;
   --widget-inset: var(--mrr-space-4);
-  --widget-heading-gap: var(--mrr-space-4);
+  --widget-heading-gap: var(--mrr-space-3);
 
   display: flex;
   flex-direction: column;
@@ -1398,7 +1398,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 }
 
 .dashboard-widget.is-action .dashboard-widget__title-row strong {
-  font-size: var(--mrr-font-size-md);
+  font-size: var(--mrr-font-size-lg);
 }
 
 /* 历史与进入直接平铺在卡面上，与标题垂直居中；进入用强调色区分主次。 */
@@ -1478,7 +1478,7 @@ watch(storageKey, () => { loadPreferences(); loadAppearance() }, { immediate: tr
 .dashboard-widget__title-row strong {
   min-width: 0;
   font-size: var(--mrr-font-size-lg);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }

@@ -204,7 +204,7 @@ describe('占位符与提示文字（规则锁定）', () => {
   it('登录品牌文字有静态前景色及能力检测内的现代混色', () => {
     for (const selector of ['.brand-heading > span', '.brand-heading small']) {
       expect(ruleBody(loginView, selector)).toContain('color: var(--mrr-foreground)')
-      expect(ruleBody(loginView, selector, { last: true })).toContain('color-mix(in srgb, var(--mrr-primary) 62%, var(--mrr-foreground))')
+      expect(ruleBody(loginView, selector, { last: true })).toContain('color-mix(in srgb, var(--mrr-primary) 48%, var(--mrr-foreground))')
     }
     const enhancement = loginView.match(/@supports \(color: color-mix\([^)]*\)\) \{([\s\S]*?)^\}/m)
     expect(enhancement?.[1]).toContain('.brand-heading > span')

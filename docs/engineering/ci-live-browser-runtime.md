@@ -1,6 +1,6 @@
 # 主线真实浏览器运行时准备
 
-关联 #508；风险P1（验证链路）。负责人Codex；分支`codex/508-ci-live-chromium`；worktree `D:/Project/CodexWorkTress/ci-live-chromium/MRR`；状态进行中。基线main `43840a1e`。
+关联 #508；风险P1（验证链路）。负责人Codex；分支`codex/508-ci-live-chromium`；worktree `worktrees/ci-live-chromium/MRR`；状态进行中。基线main `43840a1e`。
 
 合并#507后的main run41468040399在真实浏览器步骤报Chromium可执行文件不存在。后端/PG、前端测试与构建均通过，两个真实浏览器用例未成功完成，不能当作已验收。
 

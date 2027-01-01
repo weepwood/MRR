@@ -61,13 +61,13 @@ const settings = defineModel<EffectiveSystemSettings>({ required: true })
         :rows="7"
         resize="vertical"
         spellcheck="false"
-        placeholder="192.168.1.20&#10;192.168.1.0/24&#10;10.20.0.0/16&#10;::1"
+        placeholder="192.0.2.20&#10;192.0.2.0/24&#10;198.51.100.128/25&#10;::1"
       />
 
       <div class="source-examples">
-        <span><code>192.168.1.20</code> 单台电脑</span>
-        <span><code>192.168.1.0/24</code> 一个 IPv4 网段</span>
-        <span><code>10.20.0.0/16</code> 较大内网网段</span>
+        <span><code>192.0.2.20</code> 单台电脑</span>
+        <span><code>192.0.2.0/24</code> 一个 IPv4 网段</span>
+        <span><code>198.51.100.128/25</code> 较小 IPv4 网段</span>
         <span><code>::1</code> 本机 IPv6</span>
       </div>
 

@@ -2,13 +2,13 @@
 
 
 **本文档引用的文件**
-- [SystemInfoController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java)
-- [PressureTestService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/monitoring/PressureTestService.java)
-- [LogRetentionCleaner.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java)
+- [SystemInfoController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java)
+- [PressureTestService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/monitoring/PressureTestService.java)
+- [LogRetentionCleaner.java](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [API_CONTRACT.md](file://backend-repo/API_CONTRACT.md)
-- [SwaggerConfig.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java)
-- [LogRetentionProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java)
+- [SwaggerConfig.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java)
+- [LogRetentionProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java)
 - [system.ts（前端fantastic-admin）](file://frontend-fantastic-admin/src/api/modules/system.ts)
 - [system.ts（前端repo）](file://frontend-repo/src/api/system.ts)
 - [index.vue（前端监控页面）](file://frontend-fantastic-admin/src/views/monitoring/index.vue)
@@ -66,12 +66,12 @@ Config --> Scheduler
 ```
 
 **图表来源**
-- [SystemInfoController.java:1-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L1-L236)
-- [PressureTestService.java:1-293](file://backend-repo/src/main/java/com/zjcxph/imgapi/monitoring/PressureTestService.java#L1-L293)
-- [LogRetentionCleaner.java:1-119](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L1-L119)
+- [SystemInfoController.java:1-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L1-L236)
+- [PressureTestService.java:1-293](file://backend-repo/src/main/java/com/weepwood/imgapi/monitoring/PressureTestService.java#L1-L293)
+- [LogRetentionCleaner.java:1-119](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L1-L119)
 
 **章节来源**
-- [SystemInfoController.java:1-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L1-L236)
+- [SystemInfoController.java:1-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L1-L236)
 - [API_CONTRACT.md:1-44](file://backend-repo/API_CONTRACT.md#L1-L44)
 
 ## 核心组件
@@ -154,10 +154,10 @@ HEALTH_CHECK ||--|| COMPONENT_HEALTH : "包含"
 ```
 
 **图表来源**
-- [SystemInfoController.java:37-180](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L37-L180)
+- [SystemInfoController.java:37-180](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L37-L180)
 
 **章节来源**
-- [SystemInfoController.java:35-180](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L35-L180)
+- [SystemInfoController.java:35-180](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L35-L180)
 
 ## 架构概览
 
@@ -257,9 +257,9 @@ SystemInfoController --> LogRetentionCleaner : "使用"
 ```
 
 **图表来源**
-- [SystemInfoController.java:25-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L25-L236)
-- [PressureTestService.java:32-293](file://backend-repo/src/main/java/com/zjcxph/imgapi/monitoring/PressureTestService.java#L32-L293)
-- [LogRetentionCleaner.java:14-119](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L14-L119)
+- [SystemInfoController.java:25-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L25-L236)
+- [PressureTestService.java:32-293](file://backend-repo/src/main/java/com/weepwood/imgapi/monitoring/PressureTestService.java#L32-L293)
+- [LogRetentionCleaner.java:14-119](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L14-L119)
 
 #### 健康检查流程
 
@@ -281,7 +281,7 @@ Note over Controller,Health : 内存使用率 < 90% 时状态为UP，否则为WA
 ```
 
 **图表来源**
-- [SystemInfoController.java:120-144](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L120-L144)
+- [SystemInfoController.java:120-144](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L120-L144)
 
 #### 内存监控算法
 
@@ -300,11 +300,11 @@ ReturnResult --> End([结束])
 ```
 
 **图表来源**
-- [SystemInfoController.java:72-100](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L72-L100)
-- [SystemInfoController.java:131-141](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L131-L141)
+- [SystemInfoController.java:72-100](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L72-L100)
+- [SystemInfoController.java:131-141](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L131-L141)
 
 **章节来源**
-- [SystemInfoController.java:25-236](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SystemInfoController.java#L25-L236)
+- [SystemInfoController.java:25-236](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SystemInfoController.java#L25-L236)
 
 ### 前端集成分析
 
@@ -400,7 +400,7 @@ SwaggerConfig --> SystemController
 
 **图表来源**
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
-- [SwaggerConfig.java:12-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java#L12-L41)
+- [SwaggerConfig.java:12-41](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java#L12-L41)
 
 ### 配置管理
 
@@ -415,7 +415,7 @@ SwaggerConfig --> SystemController
 
 **章节来源**
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
-- [LogRetentionProperties.java:1-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java#L1-L54)
+- [LogRetentionProperties.java:1-54](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java#L1-L54)
 
 ## 性能考虑
 
@@ -503,8 +503,8 @@ SwaggerConfig --> SystemController
 | 网络连接 | 在线状态 | 在线 | 连接状态 |
 
 **章节来源**
-- [LogRetentionCleaner.java:26-119](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L26-L119)
-- [PressureTestService.java:38-40](file://backend-repo/src/main/java/com/zjcxph/imgapi/monitoring/PressureTestService.java#L38-L40)
+- [LogRetentionCleaner.java:26-119](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L26-L119)
+- [PressureTestService.java:38-40](file://backend-repo/src/main/java/com/weepwood/imgapi/monitoring/PressureTestService.java#L38-L40)
 
 ## 结论
 

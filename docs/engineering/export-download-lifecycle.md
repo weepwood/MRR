@@ -2,7 +2,7 @@
 
 ## 任务与边界
 
-关联 #524，风险 P1。基于 main `d66235c3`，分支 `codex/524-download-lifecycle`，专属 worktree `D:/Project/CodexWorkTress/download-lifecycle/MRR`。当前 Codex 实现，独立代理审查；提交及 CI 证据写入 PR。状态以 Issue/PR 为准。
+关联 #524，风险 P1。基于 main `d66235c3`，分支 `codex/524-download-lifecycle`，专属 worktree `worktrees/download-lifecycle/MRR`。当前 Codex 实现，独立代理审查；提交及 CI 证据写入 PR。状态以 Issue/PR 为准。
 
 自动下载链路为 `useArchiveExportJob.poll → downloadExportJobToBrowser → Blob 保存`；手动重下为 `download → downloadExportJobWithResume → 文件选择器 / Range / Blob`。原先任务失效只清空页面任务，已经发出的下载仍可保存，旧通知和 finally 也可能覆盖新下载状态。
 

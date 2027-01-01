@@ -55,7 +55,7 @@ class CiGateTest(unittest.TestCase):
 
     def test_draft_feedback_defers_full_candidate_but_never_grants_merge_admission(self):
         paths = ['release-baseline.json',
-                 'backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LogInterceptor.java',
+                 'backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LogInterceptor.java',
                  'frontend-fantastic-admin/e2e/list-workspace-ui.spec.ts']
         draft = classify_paths(paths, mode='draft')
         self.assertFalse(draft['release'])
@@ -229,9 +229,9 @@ class CiGateTest(unittest.TestCase):
         self.assertTrue(scope['build'])
 
     def test_authentication_and_sql_cannot_hide_as_ordinary_business_changes(self):
-        for path in ('backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java',
-                     'backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java',
-                     'backend-repo/src/main/java/com/zjcxph/imgapi/service/importer/TabularImportFileReader.java'):
+        for path in ('backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java',
+                     'backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java',
+                     'backend-repo/src/main/java/com/weepwood/imgapi/service/importer/TabularImportFileReader.java'):
             scope = classify_paths([path])
             self.assertTrue(scope['postgres'], path)
         frontend_scope = classify_paths(['frontend-fantastic-admin/src/router/guards.ts'])
@@ -240,9 +240,9 @@ class CiGateTest(unittest.TestCase):
         self.assertTrue(frontend_scope['e2e'])
 
     def test_existing_identity_entrypoints_require_real_checks(self):
-        for path in ('backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java',
-                     'backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java',
-                     'backend-repo/src/main/java/com/zjcxph/imgapi/utils/PasswordUtil.java'):
+        for path in ('backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java',
+                     'backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java',
+                     'backend-repo/src/main/java/com/weepwood/imgapi/utils/PasswordUtil.java'):
             with self.subTest(path=path):
                 scope = classify_paths([path])
                 self.assertTrue(scope['integration'])
@@ -267,12 +267,12 @@ class CiGateTest(unittest.TestCase):
                 self.assertTrue(scope['e2e'])
 
     def test_backend_only_identity_pr_does_not_rebuild_unchanged_frontend(self):
-        scope = classify_paths(['backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java'])
+        scope = classify_paths(['backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java'])
         self.assertTrue(scope['integration'])
         self.assertFalse(scope['integration_frontend'])
 
     def test_identity_pr_with_frontend_changes_keeps_frontend_checks_in_integration(self):
-        scope = classify_paths(['backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java',
+        scope = classify_paths(['backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java',
                                 'frontend-fantastic-admin/src/views/users/index.vue'])
         self.assertTrue(scope['integration'])
         # frontend job 被集成 job 取代，前端检查必须在集成 job 中继续执行
@@ -385,7 +385,7 @@ class CiGateTest(unittest.TestCase):
 
     def test_recovery_has_one_jar_producer_even_with_integration(self):
         restore = 'deploy/windows/restore-database.ps1'
-        identity = 'backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java'
+        identity = 'backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java'
         for mode in ('pr', 'main', 'draft', 'integration'):
             with self.subTest(mode=mode):
                 scope = classify_paths([restore, identity], mode=mode)

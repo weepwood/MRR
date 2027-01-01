@@ -193,9 +193,6 @@ export default defineConfig({
       ],
     },
 
-    socialLinks: [
-      { icon: 'github', link: 'https://github.com/weepwood/MRR' },
-    ],
     footer: {
       message: `内部文档以 VERSION、release-baseline.json 与 main 当前代码为准（v${productVersion}）`,
       copyright: `Copyright © 2024-${new Date().getFullYear()} MRR Team`,

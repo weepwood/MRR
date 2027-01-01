@@ -27,8 +27,8 @@
   --mrr-content-fluid: 2160px;
   --mrr-content-standard: 1440px;
   --mrr-content-narrow: 1120px;
-  --mrr-page-gap: var(--mrr-space-5);
-  --mrr-summary-min-height: calc(2px + var(--mrr-space-4) * 2 + var(--mrr-font-size-title-compact) * 1.3 + 7px + var(--mrr-font-size-sm) * 1.6);
+  --mrr-page-gap: var(--mrr-space-4);
+  --mrr-summary-min-height: calc(2px + var(--mrr-space-4) * 2 + var(--mrr-font-size-title-compact) * 1.3 + var(--mrr-space-2) + var(--mrr-font-size-sm) * 1.6);
 
   /* 4px 基础间距 */
   --mrr-space-1: 4px;
@@ -64,6 +64,9 @@
   --mrr-motion-move: 180ms;
   --mrr-motion-overlay: 220ms;
   --mrr-motion-loop: 1s;
+  --mrr-motion-glow-follow: 520ms;
+  --mrr-motion-glow-drift: 6s;
+  --mrr-motion-glint: 1.4s;
   --mrr-motion-loop-soft: 1.5s;
 
   /*
@@ -140,7 +143,7 @@
   --mrr-textarea-padding-y: 9px;
   --mrr-textarea-line-height: 1.55;
   --mrr-field-focus-bg: var(--mrr-background);
-  --mrr-field-shadow: var(--mrr-shadow-xs);
+  --mrr-field-shadow: 0 0 0 0 transparent;
   --mrr-control-height: var(--mrr-input-height);
   --mrr-control-height-compact: var(--mrr-control-height);
   --mrr-control-height-large: var(--mrr-control-height);
@@ -187,7 +190,7 @@
   --mrr-secondary: hsl(var(--secondary));
   --mrr-secondary-foreground: hsl(var(--secondary-foreground));
   --mrr-muted: hsl(var(--muted));
-  --mrr-section-heading-bg: #f8fafc;
+  --mrr-section-heading-bg: var(--mrr-card);
   --mrr-segmented-track: #edf0f4;
   --mrr-segmented-selection: var(--mrr-card);
   --mrr-switch-track: #8795a9;
@@ -206,7 +209,7 @@
    * 若这里写成 color-mix()，Chrome 86 上整条声明失效会退化成 currentColor（墨色描边）。
    */
   --mrr-border-strong: rgb(15 23 42 / 16%);
-  --mrr-table-stripe-bg: var(--mrr-muted);
+  --mrr-table-stripe-bg: #f7f8fa;
   --mrr-ring: color-mix(in srgb, var(--color-primary) 72%, hsl(var(--ring)));
   --mrr-primary: var(--color-primary);
   --mrr-primary-foreground: #fff;
@@ -222,8 +225,10 @@
   --mrr-app-shell-bg: var(--g-main-area-bg);
   --mrr-navigation-bg: var(--mrr-navigation-bg-solid);
   --mrr-navigation-bg-solid: #fff;
+  --mrr-sidebar-surface: linear-gradient(105deg, #fbfaf8, #f6f7fb);
+  --mrr-table-heading: #f5f6f8;
   --mrr-navigation-border: rgb(15 23 42 / 8%);
-  --mrr-navigation-hover: #f1f4f8;
+  --mrr-navigation-hover: #ebeef3;
 
   /*
    * 主导航窄栏底色与其悬停色。窄栏自身就是灰底，此前直接借用 --mrr-navigation-hover
@@ -349,6 +354,8 @@
     --mrr-destructive-foreground: hsl(var(--destructive-foreground));
     --mrr-destructive-muted: color-mix(in srgb, var(--mrr-destructive) 20%, var(--mrr-card));
     --mrr-navigation-bg-solid: #1e2530;
+    --mrr-sidebar-surface: var(--mrr-navigation-bg-solid);
+    --mrr-table-heading: var(--mrr-muted);
     --mrr-navigation-border: rgb(255 255 255 / 8%);
     --mrr-navigation-hover: #2a3342;
     --mrr-navigation-rail-bg: #2a3342;

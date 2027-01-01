@@ -21,8 +21,10 @@
 
 ## 获取代码
 
+先将环境变量 `MRR_REPOSITORY_URL` 设为已获授权的仓库地址。请勿在地址中嵌入访问凭据。
+
 ```bash
-git clone https://github.com/weepwood/MRR.git
+git clone "$MRR_REPOSITORY_URL" MRR
 cd MRR
 git switch main
 ```

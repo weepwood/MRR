@@ -30,6 +30,7 @@ import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
+import MrrSummaryDialog from '@/components/MrrSummaryDialog/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useCrudList } from '@/composables/useCrudList'
 import { useDesktopTableViewport } from '@/composables/useDesktopTableViewport'
@@ -220,47 +221,43 @@ const isMissing = computed(() => form.status === 'MISSING')
 
 interface MetricCard {
   label: string
-  value: number
+  value: number | string
   note?: string
   icon: string
   tone: MetricTone
   valueTone?: MetricValueTone
 }
 
-const metricCards = computed<MetricCard[]>(() => summary.value
-  ? [
-      {
-        label: '装箱病案',
-        value: summary.value.totalRecords,
-        icon: 'i-lucide:folder-archive',
-        tone: 'blue',
-      },
-      {
-        label: '已用箱数',
-        value: summary.value.totalBoxes,
-        icon: 'i-lucide:package',
-        tone: 'green',
-      },
-      {
-        label: '缺失病案',
-        value: summary.value.missingCount,
-        icon: 'i-lucide:file-question',
-        tone: 'danger',
-        valueTone: summary.value.missingCount > 0 ? 'danger' : 'default',
-      },
-      {
-        label: '异常记录',
-        value: summary.value.abnormalCount,
-        icon: 'i-lucide:triangle-alert',
-        note: '缺失、错箱、冲突及其他异常',
-        tone: 'amber',
-        valueTone: summary.value.abnormalCount > 0 ? 'warning' : 'default',
-      },
-    ]
-  : [])
+const metricCards = computed<MetricCard[]>(() => [
+  {
+    label: '装箱病案',
+    value: summary.value?.totalRecords ?? '未知',
+    icon: 'i-lucide:folder-archive',
+    tone: 'blue',
+  },
+  {
+    label: '已用箱数',
+    value: summary.value?.totalBoxes ?? '未知',
+    icon: 'i-lucide:package',
+    tone: 'green',
+  },
+  {
+    label: '缺失病案',
+    value: summary.value?.missingCount ?? '未知',
+    icon: 'i-lucide:file-question',
+    tone: 'danger',
+    valueTone: (summary.value?.missingCount ?? 0) > 0 ? 'danger' : 'default',
+  },
+  {
+    label: '异常记录',
+    value: summary.value?.abnormalCount ?? '未知',
+    icon: 'i-lucide:triangle-alert',
+    note: '缺失、错箱、冲突及其他异常',
+    tone: 'amber',
+    valueTone: (summary.value?.abnormalCount ?? 0) > 0 ? 'warning' : 'default',
+  },
+])
 
-/* 空库/空筛态下数值指标全零时收纳指标区，为表格让出首屏（N5）。 */
-const hasMetricActivity = computed(() => metricCards.value.some(card => Number(card.value) > 0))
 const resultCount = computed(() => activeView.value === 'records' ? total.value : boxTotal.value)
 
 function statusMeta(status?: string) {
@@ -620,16 +617,24 @@ onMounted(refreshAll)
           @update:model-value="handleViewChange"
         />
       </template>
+      <template v-if="canRead" #badge>
+        <MrrSummaryDialog
+          title="装箱数据概览"
+          description="前四项为全部装箱数据，下方两项对应当前视图和已提交的筛选。"
+          :busy="summaryQuery.loading.value || loading"
+          :message="summaryError ? '装箱概况不可用，请关闭后重试。' : error ? '当前列表不可用，请关闭后重试。' : ''"
+        >
+          <MrrMetricCard v-for="card in metricCards" :key="card.label" v-bind="card" />
+          <MrrMetricCard :label="activeView === 'records' ? '匹配装箱记录' : '匹配箱号数'" icon="i-lucide:search" tone="teal" :value="loading || error ? '未知' : resultCount" />
+          <MrrMetricCard :label="activeView === 'records' ? '本页装箱记录' : '本页箱号数'" icon="i-lucide:list" tone="violet" :value="loading || error ? '未知' : activeRows.length" />
+          <template #note>
+            异常记录包含缺失、错箱、冲突及其他异常。缺失病案已计入异常记录，两者不能相加。
+          </template>
+        </MrrSummaryDialog>
+      </template>
     </MrrPageHeader>
 
     <AppError v-if="summaryError" size="compact" :message="summaryError" @retry="loadSummary" />
-    <section v-else-if="hasMetricActivity" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--dense mrr-metric-grid--mobile-compact" aria-label="装箱概况">
-      <MrrMetricCard
-        v-for="card in metricCards"
-        :key="card.label"
-        v-bind="card"
-      />
-    </section>
 
     <MrrDataTablePanel
       ref="resultsPanel"

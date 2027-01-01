@@ -291,7 +291,7 @@ watch(() => props.resultKey, (next, previous) => {
   --mrr-panel-table-header-height: 36px;
   --mrr-panel-table-row-height: 52px;
   --mrr-panel-table-cell-inset: var(--mrr-card-inset);
-  --mrr-panel-table-header-bg: var(--mrr-card);
+  --mrr-panel-table-header-bg: var(--mrr-table-heading);
   --mrr-panel-table-header-border: 1px;
 
   padding-block: 0;
@@ -299,7 +299,7 @@ watch(() => props.resultKey, (next, previous) => {
 }
 
 .mrr-data-table-panel--quiet .mrr-data-table-panel__content :deep(.el-table) {
-  --el-table-header-bg-color: var(--mrr-card);
+  --el-table-header-bg-color: var(--mrr-table-heading);
   --el-table-border-color: var(--mrr-shell-divider);
 
   border-radius: var(--mrr-panel-table-radius);

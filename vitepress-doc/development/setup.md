@@ -93,9 +93,9 @@ Settings -> Editor -> Code Style -> Java
 
 **运行配置**
 ```
-Main class: com.zjcxph.imgapi.ImageApiApplication
+Main class: com.weepwood.imgapi.ImageApiApplication
 VM options: -Dspring.profiles.active=local
-Environment variables: SPRING_DATASOURCE_PASSWORD=your_password; AES_SECRET_KEY=your-32-byte-key; JWT_SECRET_KEY=your-jwt-signing-key
+Environment variables: SPRING_DATASOURCE_PASSWORD=<由本机安全配置注入>
 ```
 
 ### 前端项目
@@ -125,7 +125,8 @@ CREATE DATABASE imgapi_dev;
 CREATE SCHEMA app;
 
 -- 授权 (可选)
-CREATE USER mrr_dev WITH PASSWORD 'dev_password';
+CREATE USER mrr_dev;
+\password mrr_dev
 GRANT ALL PRIVILEGES ON DATABASE imgapi_dev TO mrr_dev;
 GRANT ALL PRIVILEGES ON SCHEMA app TO mrr_dev;
 ```
@@ -165,13 +166,13 @@ INSERT INTO app.mr_scan (scan_id, patient_id, scan_date, modality) VALUES
 
 ### 后端环境变量
 
-创建 `.env` 文件 (不要提交到 Git):
+在本机设置环境变量，不要将凭据写入仓库。以下命令适用于 PowerShell 7。
 
 ```powershell
 # Copy the tracked template first, then set the actual database password and AES key.
 Copy-Item backend-repo\src\main\resources\application-local.template.properties backend-repo\src\main\resources\application-local.properties
 
-$env:SPRING_DATASOURCE_PASSWORD = 'your-postgresql-password'
+$env:SPRING_DATASOURCE_PASSWORD = Read-Host '开发库密码' -MaskInput
 $env:AES_SECRET_KEY = 'your-32-byte-aes-key'
 $env:JWT_SECRET_KEY = 'your-jwt-signing-key'
 ```
@@ -275,10 +276,10 @@ java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=5005 \
 ```properties
 # 日志级别
 logging.level.root=INFO
-logging.level.com.zjcxph.imgapi=DEBUG
+logging.level.com.weepwood.imgapi=DEBUG
 
 # SQL 日志
-logging.level.com.zjcxph.imgapi.mapper=DEBUG
+logging.level.com.weepwood.imgapi.mapper=DEBUG
 
 # 请求日志
 logging.level.org.springframework.web=DEBUG

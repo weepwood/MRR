@@ -4,11 +4,11 @@
 **本文档引用的文件**
 - [schema.sql](file://mrr-db/schema.sql)
 - [schema-postgresql.sql](file://backend-repo/src/main/resources/schema-postgresql.sql)
-- [Patient.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java)
-- [SearchMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java)
-- [SearchService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java)
-- [SearchServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java)
-- [SearchController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java)
+- [Patient.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java)
+- [SearchMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java)
+- [SearchService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java)
+- [SearchServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java)
+- [SearchController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java)
 - [records.ts](file://frontend-fantastic-admin/src/api/modules/records.ts)
 
 
@@ -123,11 +123,11 @@ class Patient {
 ```
 
 **图表来源**
-- [Patient.java:6-102](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L6-L102)
+- [Patient.java:6-102](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L6-L102)
 
 **章节来源**
 - [schema.sql:16-24](file://mrr-db/schema.sql#L16-L24)
-- [Patient.java:1-103](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L1-L103)
+- [Patient.java:1-103](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L1-L103)
 
 ## 架构概览
 
@@ -153,9 +153,9 @@ Note over Client,Database : 身份证号加密传输<br/>数据库查询患者�
 ```
 
 **图表来源**
-- [SearchController.java:39-55](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L55)
-- [SearchService.java:8-9](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java#L8-L9)
-- [SearchMapper.java:14-15](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L14-L15)
+- [SearchController.java:39-55](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L55)
+- [SearchService.java:8-9](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java#L8-L9)
+- [SearchMapper.java:14-15](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L14-L15)
 
 ### 关联关系设计
 
@@ -293,7 +293,7 @@ ShowError --> Complete
 ```
 
 **图表来源**
-- [Patient.java:21-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L21-L29)
+- [Patient.java:21-29](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L21-L29)
 
 #### 病案号查询流程
 
@@ -315,11 +315,11 @@ Note over User,Database : 支持加密传输和解密处理
 
 **图表来源**
 - [records.ts:9-14](file://frontend-fantastic-admin/src/api/modules/records.ts#L9-L14)
-- [SearchController.java:39-55](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L55)
+- [SearchController.java:39-55](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L55)
 
 **章节来源**
-- [Patient.java:1-103](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Patient.java#L1-L103)
-- [SearchController.java:39-65](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java#L39-L65)
+- [Patient.java:1-103](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Patient.java#L1-L103)
+- [SearchController.java:39-65](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java#L39-L65)
 
 ## 依赖分析
 
@@ -355,9 +355,9 @@ note3 --> note4["表现层"]
 ```
 
 **图表来源**
-- [SearchMapper.java:1-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L1-L16)
-- [SearchService.java:1-10](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java#L1-L10)
-- [SearchServiceImpl.java:1-25](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L1-L25)
+- [SearchMapper.java:1-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L1-L16)
+- [SearchService.java:1-10](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java#L1-L10)
+- [SearchServiceImpl.java:1-25](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L1-L25)
 
 ### 外部依赖
 
@@ -367,9 +367,9 @@ note3 --> note4["表现层"]
 - **Web框架**：Spring Boot RESTful API
 
 **章节来源**
-- [SearchMapper.java:1-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SearchMapper.java#L1-L16)
-- [SearchService.java:1-10](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/SearchService.java#L1-L10)
-- [SearchServiceImpl.java:1-25](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/SearchServiceImpl.java#L1-L25)
+- [SearchMapper.java:1-16](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/SearchMapper.java#L1-L16)
+- [SearchService.java:1-10](file://backend-repo/src/main/java/com/weepwood/imgapi/service/SearchService.java#L1-L10)
+- [SearchServiceImpl.java:1-25](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/SearchServiceImpl.java#L1-L25)
 
 ## 性能考虑
 

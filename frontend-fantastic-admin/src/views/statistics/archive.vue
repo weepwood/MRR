@@ -1837,7 +1837,7 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 24px;
+  padding: var(--mrr-space-6);
   overflow-y: auto;
 }
 
@@ -1849,8 +1849,8 @@ onUnmounted(() => {
   margin-block: auto;
   background: var(--surface);
   border: 1px solid var(--divider);
-  border-radius: var(--mrr-radius-2xl);
-  box-shadow: var(--mrr-shadow-sm);
+  border-radius: var(--mrr-radius-card);
+  box-shadow: none;
 }
 
 .is-empty .search-card {

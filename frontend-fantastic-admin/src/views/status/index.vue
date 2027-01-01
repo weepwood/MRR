@@ -439,7 +439,7 @@ async function historyClosed() {
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: 10px;
-  box-shadow: var(--mrr-shadow-xs);
+  box-shadow: none;
 }
 
 .state-panel {
@@ -690,8 +690,9 @@ async function historyClosed() {
 
 .sample-counts dd {
   margin: var(--mrr-space-1) 0 0;
-  font-size: var(--mrr-font-size-lg);
+  font-size: var(--mrr-font-size-title-compact);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .sample-caption,

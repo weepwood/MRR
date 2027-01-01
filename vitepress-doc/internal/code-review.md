@@ -39,8 +39,8 @@
 
 涉及文件：
 
-- `backend-repo/src/main/java/com/zjcxph/imgapi/utils/RuntimeErrorSanitizer.java`
-- `backend-repo/src/main/java/com/zjcxph/imgapi/service/SystemErrorEventService.java`
+- `backend-repo/src/main/java/com/weepwood/imgapi/utils/RuntimeErrorSanitizer.java`
+- `backend-repo/src/main/java/com/weepwood/imgapi/service/SystemErrorEventService.java`
 - `backend-repo/src/main/resources/db/migration/V20260723163000__add_system_error_event.sql`
 
 现有规则主要覆盖密码、Token、AccessKey、长身份证号、JWT 和部分密钥赋值，但没有覆盖：
@@ -67,7 +67,7 @@
 
 涉及文件：
 
-- `backend-repo/src/main/java/com/zjcxph/imgapi/service/SystemErrorEventService.java`
+- `backend-repo/src/main/java/com/weepwood/imgapi/service/SystemErrorEventService.java`
 
 `flushPending()` 先从队列 `drainTo` 取出最多 250 条，再逐条调用 `mapper.upsert()`。单条写入失败时仅向 `System.err` 输出异常类型，事件不会重新入队，也没有失败计数、重试或监控指标。
 
@@ -86,7 +86,7 @@
 涉及文件：
 
 - `backend-repo/src/main/resources/db/migration/V20260723163000__add_system_error_event.sql`
-- `backend-repo/src/main/java/com/zjcxph/imgapi/mapper/SystemErrorEventMapper.java`
+- `backend-repo/src/main/java/com/weepwood/imgapi/mapper/SystemErrorEventMapper.java`
 
 当前没有清理任务、保留天数或归档流程。虽然相同指纹会聚合，但包含动态文本的第三方 WARN/ERROR 仍可能持续产生新指纹。错误组和堆栈将无限增长。
 
@@ -101,7 +101,7 @@
 
 涉及文件：
 
-- `backend-repo/src/main/java/com/zjcxph/imgapi/utils/RuntimeErrorSanitizer.java`
+- `backend-repo/src/main/java/com/weepwood/imgapi/utils/RuntimeErrorSanitizer.java`
 - `backend-repo/src/main/resources/db/migration/V20260723163000__add_system_error_event.sql`
 
 错误编号格式为 `ERR-yyyyMMdd-8位十六进制`，随机空间约为 2³²。日内生成量较高时会出现生日碰撞风险，而 `error_id` 又有唯一约束；碰撞会导致 `ON CONFLICT (fingerprint)` 无法处理的唯一键异常。

@@ -1,6 +1,6 @@
 # 日志与审计查询的响应归属
 
-关联 #535；风险P1。负责人当前Codex，分支codex/crud-query-lifecycle，专属worktree D:/Project/CodexWorkTress/crud-query-lifecycle/MRR。基线main d66235c3，已通过恢复后的GitHub API与fetch核对。最终状态、提交与CI以PR为准。
+关联 #535；风险P1。负责人当前Codex，分支codex/crud-query-lifecycle，专属worktree worktrees/crud-query-lifecycle/MRR。基线main d66235c3，已通过恢复后的GitHub API与fetch核对。最终状态、提交与CI以PR为准。
 
 ## 问题与职责
 

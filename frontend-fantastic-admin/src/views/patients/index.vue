@@ -33,6 +33,11 @@ import PatientEditDialog from './components/PatientEditDialog.vue'
 
 defineOptions({ name: 'PatientsPage' })
 
+const patientHeader = {
+  title: '患者管理',
+  description: '查询和编辑患者基本信息，并查看身份证完整性与重复患者情况。',
+}
+
 type PatientDetailTab = 'patients' | 'missing' | 'multi'
 
 const error = ref('')
@@ -310,11 +315,17 @@ onBeforeUnmount(() => {
 
 <template>
   <MrrPageShell compact>
-    <MrrPageHeader
-      title="患者管理"
-      description="查询和编辑患者基本信息，并查看身份证完整性与重复患者情况。"
+    <MrrPageHeader v-if="!canReadPatients || readDenied" v-bind="patientHeader" />
+    <AppError v-if="readDenied" :message="error" @retry="retryList" />
+    <PatientAnalyticsPanel
+      v-else-if="canReadPatients"
+      :key="userStore.sessionEpoch"
+      :heading="patientHeader"
+      :refresh-key="analyticsRefreshKey"
+      :active-tab="activeDetailTab"
+      @update:labels="updateDetailTabLabels"
     >
-      <template v-if="canReadPatients && !readDenied" #actions>
+      <template #switch>
         <el-segmented
           :model-value="activeDetailTab"
           aria-label="患者分析视图"
@@ -324,16 +335,6 @@ onBeforeUnmount(() => {
           @update:model-value="handleDetailTabChange"
         />
       </template>
-    </MrrPageHeader>
-
-    <AppError v-if="readDenied" :message="error" @retry="retryList" />
-    <PatientAnalyticsPanel
-      v-else-if="canReadPatients"
-      :key="userStore.sessionEpoch"
-      :refresh-key="analyticsRefreshKey"
-      :active-tab="activeDetailTab"
-      @update:labels="updateDetailTabLabels"
-    >
       <template #patients>
         <MrrDataTablePanel
           ref="listPanel"

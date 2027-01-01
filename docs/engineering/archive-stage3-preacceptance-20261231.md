@@ -15,7 +15,7 @@
 新增隔离运行器范围如下。
 
 ```bash
-cd /Volumes/data/Codex/MRR/Source
+cd "$(git rev-parse --show-toplevel)"
 python3 scripts/local_backend_verify.py --scope stage3-preacceptance
 ```
 
@@ -42,7 +42,7 @@ python3 scripts/local_backend_verify.py --scope stage3-preacceptance
 执行命令如下。
 
 ```bash
-cd /Volumes/data/Codex/MRR/Source/frontend-fantastic-admin
+cd "$(git rev-parse --show-toplevel)"/frontend-fantastic-admin
 MRR_E2E_PORT=19379 pnpm exec playwright test e2e/archive-print-recovery.spec.ts --project=chromium
 ```
 

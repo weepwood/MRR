@@ -1,6 +1,6 @@
 # OSS 只读浏览器失败恢复
 
-Issue #578，风险 P2。基线 origin/main@224e7865；分支 codex/oss-browser-recovery；worktree `D:\Project\CodexWorkTress\oss-browser-recovery\MRR`；负责人 Codex，状态待合并。
+Issue #578，风险 P2。基线 origin/main@224e7865；分支 codex/oss-browser-recovery；worktree `worktrees/oss-browser-recovery/MRR`；负责人 Codex，状态待合并。
 
 ## 调查与最小范围
 

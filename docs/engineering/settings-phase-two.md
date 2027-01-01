@@ -19,7 +19,7 @@
 
 ## 复现与修正
 
-- 甲准备启用双图，乙先修改双图边距。旧页面若仅比较选择器就会启用未核对的边距。现在缺少关联原值或任一项冲突时整批拒绝。见[数据库事务测试](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/DeveloperSettingTransactionPostgresqlIT.java)和[浏览器测试](../../frontend-fantastic-admin/e2e/settings-phase-two.spec.ts)。
+- 甲准备启用双图，乙先修改双图边距。旧页面若仅比较选择器就会启用未核对的边距。现在缺少关联原值或任一项冲突时整批拒绝。见[数据库事务测试](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/DeveloperSettingTransactionPostgresqlIT.java)和[浏览器测试](../../frontend-fantastic-admin/e2e/settings-phase-two.spec.ts)。
 - 独立 Mock 服务加两个 Chromium 上下文复核。乙先把备用双图边距从 2 mm 改为 11 mm，甲的旧页面启用双图收到业务码 409。重新确认只写入模板选择器。乙刷新后恢复打印分组，保存前后分别读回 11 mm 和 2 mm。长图和工具栏两个阅片设置始终保持原值。
 - 甲仅修改备用单图页码，乙把默认双图边距从 8 mm 改为 12 mm。整改中的首版确认框仍宣称默认边距为 8 mm。用例先验证错误文案，修正后只提示调整备用模板，返回修改不会写入。
 - 新增第五组「查询与输出」后，四组主题测试仍只接受四个分组。外调全景测试仍向内部偏好写布局。修正后核对五组名称与各组实际主题色，外调的单页和全景均预置相反的内部布局，继续校验换档、历史和打印入口不开放。

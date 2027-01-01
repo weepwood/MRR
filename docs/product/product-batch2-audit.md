@@ -48,6 +48,6 @@
 - UI-03：新区域完整四主题及窄屏视觉矩阵待按实际缺陷推进；本轮桌面截图与部分既有窄屏任务，不宣称完整视觉收口。
 - 不新增可编辑节点画布、额外监控采集、数据库迁移及发布工程。
 
-证据：/Volumes/data/AI-Development/artifacts/mrr-product2-20261126/，包含 browser、audit、final、evidence 子目录。日志 /tmp/mrr-product2-*.log。所有数据为本地 Mock 或 Playwright 合成 fixture。未上传截图。
+证据：artifacts/mrr-product2-20261126/，包含 browser、audit、final、evidence 子目录。日志 /tmp/mrr-product2-*.log。所有数据为本地 Mock 或 Playwright 合成 fixture。未上传截图。
 
 补充最终事务证据复验：按后端事件字段真实语义构造合成事件，APPLIED 为未关联→目标，VERIFIED 为目标→目标；审批/提议不出现伪造未关联→未关联。双浏览器2/2通过。

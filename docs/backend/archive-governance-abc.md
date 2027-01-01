@@ -33,7 +33,7 @@ P1 本地任务，基线 `acb647d`，分支 `codex/archive-governance-abc`。本
 
 代码提交为 A `faa58285`、B `1c53f7ed`、C `eecb3eb2`。AI 自审覆盖规格、实现和回归断言，未进行独立审批或现场验收。
 
-- 修改前 9 个新增后端场景全部失败。后续单独复现低位异号、患者缺号顺序、同路径非活跃扫描覆盖，以及前端详情迟到和列表提示误写。新增 [15 项跨阶段集成测试](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/ArchiveGovernancePostgresqlIT.java)。撤权、统计回滚和正常交换样本改用一致编号，以便继续到达原断言。旧患者缺号案例由静默计为重复改为明确报错，并检查无新增登记。
+- 修改前 9 个新增后端场景全部失败。后续单独复现低位异号、患者缺号顺序、同路径非活跃扫描覆盖，以及前端详情迟到和列表提示误写。新增 [15 项跨阶段集成测试](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/ArchiveGovernancePostgresqlIT.java)。撤权、统计回滚和正常交换样本改用一致编号，以便继续到达原断言。旧患者缺号案例由静默计为重复改为明确报错，并检查无新增登记。
 - Java 21 与两个独立的本地 PostgreSQL 16 实例执行 Maven clean verify，单元测试 1716 项、集成测试 517 项通过，均无跳过。首轮因缺少 Docker 无法启动第二实例，复跑在仓库外的临时运行器中通过已有的 MRR_TEST_POSTGRES_SECOND_URL 接口传入第二个一次性实例。使用离线依赖，源码快照未生成 Git 构建元数据。
 - 上述全量快照与最终源码只差 ScanDataExchangeService 及对应的同路径停用扫描回归。最终 970 个后端 src 文件逐一比对一致，另跑 archive-history 加诊断、患者及身份专项，209 项单元测试和 175 项集成测试通过，均无跳过。两轮数量不可累加。可用 `python3 scripts/local_backend_verify.py --scope archive-history` 重跑核心用例。
 - 独立 PG16 应用 89 项迁移，以合成 Flyway 履历验证正常和失败分支，故意置失败的版本 20260715232200 导致 psql 返回 3。核对六类低位编号汇总及重复架号代表行。无 pwsh，未执行 Windows 包装脚本。

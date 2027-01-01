@@ -6,7 +6,7 @@ export function createVault(){
   const api=()=>window.go.main.Live
   return {read:()=>api().ReadVault(),run:(...args)=>api().VaultAction(...args)}
  }
- const sample=()=>({...defaults(),host:'192.168.20.15',keep:2})
+ const sample=()=>({...defaults(),host:'10.0.0.2',keep:2})
  function previous(spec,weeks){
   const d=new Date(),[h,m]=spec.clock.split(':').map(Number)
   d.setHours(h,m,0,0)

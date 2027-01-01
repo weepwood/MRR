@@ -9,6 +9,21 @@ vi.mock('@/composables/useMrrChart', () => ({
 }))
 
 describe('mrrChart', () => {
+  it('只标注指定峰值，保留相同值、零值及缺测原值', async () => {
+    const wrapper = mount(MrrDualAxisChart, { props: {
+      categories: ['a', 'b', 'c'],
+      bars: [{ name: '页数', data: [0, 12, 12], highlightIndex: 1 }],
+      lines: [],
+    } })
+    try {
+      const bars = () => (wrapper.getComponent(MrrChart).props('option') as { series: { data: unknown[] }[] }).series[0].data
+      expect(bars()).toEqual([0, expect.objectContaining({ value: 12, itemStyle: { opacity: 1 } }), 12])
+      await wrapper.setProps({ bars: [{ name: '页数', data: [0, '-', 12] }] })
+      expect(bars()).toEqual([0, '-', 12])
+    }
+    finally { wrapper.unmount() }
+  })
+
   it('双轴图提示保留零值和单位，缺测不产生 NaN 或带单位的伪零值', () => {
     const wrapper = mount(MrrDualAxisChart, { props: {
       categories: ['a', 'b'],

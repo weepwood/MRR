@@ -27,7 +27,7 @@
 ## 工程范围
 
 - 风险 P2：新增页面和路由，并为可访问性给共享 FaSelect 增加可选 `id`、给 FaSlider 增加可选 `ariaLabelledby`。未传属性时沿用原行为。
-- 基线 `origin/main@4e59857b`；分支 `codex/ui-component-gallery`；worktree `D:\Project\CodexWorkTress\ui-component-gallery\MRR`；负责人为本次 Codex，状态待合并。
+- 基线 `origin/main@4e59857b`；分支 `codex/ui-component-gallery`；worktree `worktrees/ui-component-gallery/MRR`；负责人为本次 Codex，状态待合并。
 - 使用既有登录守卫、静态路由、组件与设计令牌；不改变后端接口、权限规则、数据库、依赖或部署方式。
 - 与视觉优化 PR #568 独立，展示页当前预览主线实际外观；该 PR 合并后自动沿用全局视觉变化。
 - 可选文件系统路由模式存在既有父布局注册问题，记录于 [#569](https://github.com/weepwood/MRR/issues/569)。本轮默认 frontend 模式已验证，不声称 filesystem 模式已通过，不扩展修复全局路由。

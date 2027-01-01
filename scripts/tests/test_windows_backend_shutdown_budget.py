@@ -11,8 +11,8 @@ class BackendShutdownBudgetTest(unittest.TestCase):
 
     def test_service_stop_timeout_covers_graceful_shutdown_and_executors(self):
         service = (ROOT / 'deploy/windows/services/mrr-backend.xml').read_text(encoding='utf-8')
-        prod = (ROOT / 'deploy/windows/templates/application-prod.properties').read_text(encoding='utf-8')
-        config = (ROOT / 'backend-repo/src/main/java/com/zjcxph/imgapi/config/AsyncConfig.java').read_text(encoding='utf-8')
+        prod = (ROOT / 'deploy/windows/templates/application-prod.template.properties').read_text(encoding='utf-8')
+        config = (ROOT / 'backend-repo/src/main/java/com/weepwood/imgapi/config/AsyncConfig.java').read_text(encoding='utf-8')
 
         stop_timeout = int(re.search(r'<stoptimeout>(\d+) sec</stoptimeout>', service).group(1))
         lifecycle = int(re.search(r'spring\.lifecycle\.timeout-per-shutdown-phase=(\d+)s', prod).group(1))

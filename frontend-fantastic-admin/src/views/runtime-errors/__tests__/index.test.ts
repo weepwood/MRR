@@ -51,7 +51,7 @@ const rowFixture = {
   firstSeenAt: '2026-11-19T02:00:00',
   lastSeenAt: '2026-11-19T03:00:00',
   threadName: 'http-nio-18045-exec-1',
-  loggerName: 'com.zjcxph.imgapi.handler.GlobalExceptionHandler',
+  loggerName: 'com.weepwood.imgapi.handler.GlobalExceptionHandler',
   stackTrace: '',
   acknowledgedBy: null,
   resolvedAt: null,

@@ -1,6 +1,6 @@
 # 内部ZIP直接使用现有后台任务
 
-关联#171，风险P1。负责人Codex；分支`codex/171-zip-direct-job`；worktree `D:/Project/CodexWorkTress/zip-direct-job/MRR`；状态待合并。基线main `2b03f9c8`。
+关联#171，风险P1。负责人Codex；分支`codex/171-zip-direct-job`；worktree `worktrees/zip-direct-job/MRR`；状态待合并。基线main `2b03f9c8`。
 
 ## 已确认调用链和最小范围
 

@@ -1,6 +1,6 @@
 # OSS 永久失败重置的当前状态约束
 
-提案 #584，风险 P1。基线 main@224e7865；分支 codex/oss-retry-confirmation；worktree `D:\Project\CodexWorkTress\oss-retry-confirmation\MRR`；负责人 Codex，状态待合并。
+提案 #584，风险 P1。基线 main@224e7865；分支 codex/oss-retry-confirmation；worktree `worktrees/oss-retry-confirmation/MRR`；负责人 Codex，状态待合并。
 
 ## 调查与范围升级
 

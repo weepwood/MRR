@@ -97,7 +97,7 @@ watch(() => menuStore.actived, (val, oldVal) => {
   flex-direction: column;
   width: var(--g-sub-sidebar-width);
   color: var(--text-primary);
-  background: var(--mrr-navigation-bg-solid);
+  background: var(--mrr-sidebar-surface);
   transition: background-color var(--mrr-motion-feedback) var(--mrr-ease-out), left var(--mrr-motion-move) var(--mrr-ease-switch), width var(--mrr-motion-move) var(--mrr-ease-switch);
 
   &.is-collapse {
@@ -247,10 +247,10 @@ watch(() => menuStore.actived, (val, oldVal) => {
     }
 
     :deep(.sub-menu .menu-item-container-icon) {
-      width: 15px;
-      height: 15px;
-      font-size: 15px;
-      opacity: 0.75;
+      width: 16px;
+      height: 16px;
+      font-size: 16px;
+      opacity: 1;
       transition:
         color var(--mrr-motion-feedback) var(--mrr-ease-out),
         opacity var(--mrr-motion-feedback) var(--mrr-ease-out);

@@ -58,9 +58,9 @@ openssl enc -aes-256-cbc -k secret -P -md sha1
 
 ```bash
 # iptables 示例
-iptables -A INPUT -p tcp --dport 18045 -s 10.0.0.0/8 -j ACCEPT
+iptables -A INPUT -p tcp --dport 18045 -s 192.0.2.0/24 -j ACCEPT
 iptables -A INPUT -p tcp --dport 18045 -j DROP
-iptables -A INPUT -p tcp --dport 5432 -s 10.0.0.0/8 -j ACCEPT
+iptables -A INPUT -p tcp --dport 5432 -s 192.0.2.0/24 -j ACCEPT
 iptables -A INPUT -p tcp --dport 5432 -j DROP
 ```
 
@@ -146,7 +146,7 @@ String maskIdNumber(String idNumber) {
 INSERT INTO app.mr_audit_log
 (user_id, action, target, detail, ip_address)
 VALUES ('u001', 'DELETE_SCAN', 'S001',
-        '删除扫描记录 S001', '192.168.1.100');
+        '删除扫描记录 S001', '192.0.2.100');
 ```
 
 ## 应急响应

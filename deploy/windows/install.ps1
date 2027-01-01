@@ -313,7 +313,7 @@ $templateTokens = @{
 }
 
 Write-TemplateIfMissing `
-    -Source (Join-Path $scriptDir 'templates\application-prod.properties') `
+    -Source (Join-Path $scriptDir 'templates\application-prod.template.properties') `
     -Destination (Join-Path $Root 'config\application-prod.properties') `
     -Tokens $templateTokens -PreserveExisting `
     -AdditionalContent ('archive.export.temp-directory=${ARCHIVE_EXPORT_TEMP_DIRECTORY:' + $rootUri + '/data/exports}')

@@ -2,13 +2,13 @@
 
 
 **本文档引用的文件**
-- [JwtUtil.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java)
-- [AuthSession.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java)
-- [LoginInterceptor.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java)
-- [AuthorizationInterceptor.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java)
-- [AuthContext.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java)
-- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java)
-- [SwaggerConfig.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java)
+- [JwtUtil.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java)
+- [AuthSession.java](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java)
+- [LoginInterceptor.java](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java)
+- [AuthorizationInterceptor.java](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java)
+- [AuthContext.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java)
+- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java)
+- [SwaggerConfig.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 
 
@@ -50,12 +50,12 @@ end
 ```
 
 **图表来源**
-- [JwtUtil.java:1-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L1-L77)
-- [AuthSession.java:1-90](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L1-L90)
+- [JwtUtil.java:1-77](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L1-L77)
+- [AuthSession.java:1-90](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L1-L90)
 
 **章节来源**
-- [JwtUtil.java:1-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L1-L77)
-- [AuthSession.java:1-90](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L1-L90)
+- [JwtUtil.java:1-77](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L1-L77)
+- [AuthSession.java:1-90](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L1-L90)
 
 ## 核心组件
 
@@ -70,7 +70,7 @@ JwtUtil是JWT认证机制的核心工具类，负责令牌的生成、解析和�
 - **签名算法**：使用HMAC256算法确保令牌完整性
 
 **章节来源**
-- [JwtUtil.java:12-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L12-L77)
+- [JwtUtil.java:12-77](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L12-L77)
 
 ### AuthSession会话对象
 
@@ -91,7 +91,7 @@ AuthSession是用户会话数据的载体，封装了用户认证后的所有相
 - `hasPermission(permission)`: 检查用户是否具有指定权限
 
 **章节来源**
-- [AuthSession.java:7-90](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L7-L90)
+- [AuthSession.java:7-90](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L7-L90)
 
 ## 架构概览
 
@@ -120,9 +120,9 @@ Note over AuthInt,Service : 授权阶段
 ```
 
 **图表来源**
-- [LoginInterceptor.java:29-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java#L29-L52)
-- [JwtUtil.java:61-75](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L61-L75)
-- [AuthContext.java:12-22](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L12-L22)
+- [LoginInterceptor.java:29-52](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java#L29-L52)
+- [JwtUtil.java:61-75](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L61-L75)
+- [AuthContext.java:12-22](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L12-L22)
 
 ## 详细组件分析
 
@@ -161,10 +161,10 @@ CheckPermissions --> |否| SignToken
 ```
 
 **图表来源**
-- [JwtUtil.java:28-59](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L28-L59)
+- [JwtUtil.java:28-59](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L28-L59)
 
 **章节来源**
-- [JwtUtil.java:22-59](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L22-L59)
+- [JwtUtil.java:22-59](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L22-L59)
 
 ### 令牌解析与验证机制
 
@@ -195,10 +195,10 @@ SetPermissions --> ReturnSession
 ```
 
 **图表来源**
-- [JwtUtil.java:61-75](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L61-L75)
+- [JwtUtil.java:61-75](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L61-L75)
 
 **章节来源**
-- [JwtUtil.java:61-75](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L61-L75)
+- [JwtUtil.java:61-75](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L61-L75)
 
 ### 登录拦截器实现
 
@@ -228,12 +228,12 @@ LoginInterceptor --> AuthContext : 设置上下文
 ```
 
 **图表来源**
-- [LoginInterceptor.java:17-69](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java#L17-L69)
-- [JwtUtil.java:22-75](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L22-L75)
-- [AuthContext.java:5-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L5-L28)
+- [LoginInterceptor.java:17-69](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java#L17-L69)
+- [JwtUtil.java:22-75](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L22-L75)
+- [AuthContext.java:5-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L5-L28)
 
 **章节来源**
-- [LoginInterceptor.java:29-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java#L29-L52)
+- [LoginInterceptor.java:29-52](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java#L29-L52)
 
 ### 授权拦截器机制
 
@@ -258,10 +258,10 @@ HasPermission --> |是| AllowAccess
 ```
 
 **图表来源**
-- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
+- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
 
 **章节来源**
-- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
+- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
 
 ### 认证上下文管理
 
@@ -280,10 +280,10 @@ note for AuthContext "使用ThreadLocal确保\n每个线程独立的用户上下
 ```
 
 **图表来源**
-- [AuthContext.java:5-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L5-L28)
+- [AuthContext.java:5-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L5-L28)
 
 **章节来源**
-- [AuthContext.java:5-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L5-L28)
+- [AuthContext.java:5-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L5-L28)
 
 ## 依赖关系分析
 
@@ -309,13 +309,13 @@ end
 ```
 
 **图表来源**
-- [JwtUtil.java:3-6](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L3-L6)
-- [LoginInterceptor.java:3-6](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java#L3-L6)
-- [AuthorizationInterceptor.java:3-4](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L3-L4)
+- [JwtUtil.java:3-6](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L3-L6)
+- [LoginInterceptor.java:3-6](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java#L3-L6)
+- [AuthorizationInterceptor.java:3-4](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L3-L4)
 
 **章节来源**
-- [JwtUtil.java:1-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L1-L11)
-- [LoginInterceptor.java:1-16](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java#L1-L16)
+- [JwtUtil.java:1-11](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L1-L11)
+- [LoginInterceptor.java:1-16](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java#L1-L16)
 
 ## 性能考虑
 
@@ -352,8 +352,8 @@ end
 - 验证Spring容器中的拦截器配置
 
 **章节来源**
-- [LoginInterceptor.java:46-51](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/LoginInterceptor.java#L46-L51)
-- [AuthorizationInterceptor.java:58-68](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L58-L68)
+- [LoginInterceptor.java:46-51](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/LoginInterceptor.java#L46-L51)
+- [AuthorizationInterceptor.java:58-68](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L58-L68)
 
 ## 结论
 

@@ -42,7 +42,7 @@ COUNT计划根节点返回1是聚合结果行数，不是匹配记录数。无�
 
 策略：默认保持精确编号、兼容包含仍显式选择，不自动改写用户谓词；不新增同步COUNT，使用size+1/hasMore，有界3秒并保留失败重试。高频短词提示缩小范围，不静默丢弃结果；旧客户端COUNT仍保持原语义和超时，不用估算总数冒充精确总数。未来若需精确总数，单独评估受限、明确触发及可取消的异步方案，未实施。GIN仅是选择性查询候选，继续在医院等量副本评估数据分布、写入峰值与维护成本后审批，不进入Flyway或自动生产DDL。
 
-原始日志、执行计划和报告：`/Volumes/data/Project/MRR-worktrees/mrr-scan-lab-ktu3x8xp`，总日志 `/tmp/mrr-trgm-3m-r2.log`；失败首次 `mrr-scan-lab-ztej_h6b`（已停止），万行冒烟 /tmp/mrr-trgm-selectivity-smoke.log。原三千万独立精确基准不重复。
+原始日志、执行计划和报告：`worktrees/mrr-scan-lab-ktu3x8xp`，总日志 `/tmp/mrr-trgm-3m-r2.log`；失败首次 `mrr-scan-lab-ztej_h6b`（已停止），万行冒烟 /tmp/mrr-trgm-selectivity-smoke.log。原三千万独立精确基准不重复。
 
 
 ## 独立10万行提交写入成本实验（2026-11-25）
@@ -71,4 +71,4 @@ COUNT计划根节点返回1是聚合结果行数，不是匹配记录数。无�
 
 8客户端update无GIN 2283400/2231728 bytes，有GIN3115040/3129416；delete+reinsert无GIN2254224/2264552，有GIN3133296/3114840，WAL增加约38–39%（该实验条件）。TPS/P95两轮波动明显，不能宣称稳定吞吐下降或上升；保留默认精确游标、显式模糊无同步COUNT，不强制稀疏游标采用GIN或重写谓词。GIN仍只作为医院等量副本选择性专项候选，不部署生产；长时间写入、真实混合读写及pending list另行审批测量。
 
-原始报告及逐事务日志：`/Volumes/data/Project/MRR-worktrees/mrr-scan-lab-9xi2ubwn`，`/tmp/mrr-gin-write-cost.log`，实际pg_ctl确认停止。
+原始报告及逐事务日志：`worktrees/mrr-scan-lab-9xi2ubwn`，`/tmp/mrr-gin-write-cost.log`，实际pg_ctl确认停止。

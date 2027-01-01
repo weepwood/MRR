@@ -1,6 +1,6 @@
 # 日志功能分析与完善记录
 
-核对日期：2026-11-11；源码基线 `main@bbaf95c4`。本轮分支关联 [#561](https://github.com/weepwood/MRR/issues/561)，风险 P2，仅修改运行日志工作台的失败恢复；不修改后端、权限、采集开关、数据库或日志保留策略。任务分支 `codex/runtime-log-recovery`，worktree `D:/Project/CodexWorkTress/runtime-log-recovery/MRR`，负责人 Codex。
+核对日期：2026-11-11；源码基线 `main@bbaf95c4`。本轮分支关联 [#561](https://github.com/weepwood/MRR/issues/561)，风险 P2，仅修改运行日志工作台的失败恢复；不修改后端、权限、采集开关、数据库或日志保留策略。任务分支 `codex/runtime-log-recovery`，worktree `worktrees/runtime-log-recovery/MRR`，负责人 Codex。
 
 ## 1. 当前功能与边界
 

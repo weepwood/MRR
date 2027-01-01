@@ -26,22 +26,29 @@ test('用户筛选从首次加载到空结果及恢复均保持顶部指标与�
       await route.fallback()
     }
   })
-  const metrics = page.getByRole('region', { name: '当前页账号状态' })
+  const trigger = page.getByRole('button', { name: '查看账号数据概览' })
+  const metrics = page.locator('.mrr-summary-content')
   const values = metrics.locator('.mrr-metric-card__value')
+  async function closeSummary() {
+    await page.keyboard.press('Escape')
+    await expect(metrics).toBeHidden()
+  }
   const panel = page.getByRole('region', { name: '用户列表', exact: true })
   const keyword = panel.getByRole('textbox', { name: '关键词' })
   try {
     await page.goto('/users')
     await expect.poll(() => Boolean(release)).toBe(true)
-    await expect(values).toHaveText(['—', '—', '—', '—'])
+    await trigger.click()
+    await expect(values).toHaveText(['—', '—', '—', '—', '—', '—'])
     await expect(panel.locator('.el-card__header')).toHaveCount(0)
     await expect(metrics).toHaveAttribute('aria-busy', 'true')
     const position = async () => panel.locator('.users-toolbar').evaluate(el => el.getBoundingClientRect().top)
     const initial = await position()
     hold = false
     release?.()
-    await expect(values).toHaveText(['0', '3', '0', '0'])
+    await expect(values).toHaveText(['3', '3', '0', '3', '0', '0'])
     await expect(metrics).toHaveAttribute('aria-busy', 'false')
+    await closeSummary()
     await expect.poll(async () => Math.abs(await position() - initial)).toBeLessThanOrEqual(1)
 
     hold = true
@@ -49,23 +56,29 @@ test('用户筛选从首次加载到空结果及恢复均保持顶部指标与�
     await keyword.fill('mrr-no-matching-user-98765')
     await keyword.press('Enter')
     await expect.poll(() => Boolean(release)).toBe(true)
-    await expect(values).toHaveText(['0', '3', '0', '0'])
+    await trigger.click()
+    await expect(values).toHaveText(['3', '3', '0', '3', '0', '0'])
     await expect(metrics).toHaveAttribute('aria-busy', 'true')
     hold = false
     release?.()
     await expect(panel.getByText('暂无符合条件的用户记录')).toBeVisible()
-    await expect(values).toHaveText(['0', '0', '0', '0'])
+    await expect(values).toHaveText(['0', '0', '0', '0', '0', '0'])
     await expect(metrics).toHaveAttribute('aria-busy', 'false')
+    await closeSummary()
     await expect.poll(async () => Math.abs(await position() - initial)).toBeLessThanOrEqual(1)
 
     fail = true
     await panel.getByRole('button', { name: '查询', exact: true }).click()
-    await expect(values).toHaveText(['—', '—', '—', '—'])
+    await trigger.click()
+    await expect(values).toHaveText(['—', '—', '—', '—', '—', '—'])
     await expect(metrics).toHaveAttribute('aria-busy', 'false')
+    await closeSummary()
     await expect.poll(async () => Math.abs(await position() - initial)).toBeLessThanOrEqual(1)
     fail = false
     await panel.getByRole('button', { name: '重置', exact: true }).click()
-    await expect(values).toHaveText(['0', '3', '0', '0'])
+    await trigger.click()
+    await expect(values).toHaveText(['3', '3', '0', '3', '0', '0'])
+    await closeSummary()
     await expect.poll(async () => Math.abs(await position() - initial)).toBeLessThanOrEqual(1)
   }
   finally {

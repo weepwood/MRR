@@ -29,7 +29,7 @@ func TestRepositoryTemplates(t *testing.T) {
 		t.Fatal("release manifest not recognized")
 	}
 	pc, q := environment(t)
-	for _, pair := range [][2]string{{"application-prod.properties", prodFile}, {"application-secrets.properties", secretFile}, {"nginx.conf", nginxFile}, {"frontend-mode-embedded.inc", "config/nginx/frontend-mode.inc"}} {
+	for _, pair := range [][2]string{{"application-prod.template.properties", prodFile}, {"application-secrets.properties", secretFile}, {"nginx.conf", nginxFile}, {"frontend-mode-embedded.inc", "config/nginx/frontend-mode.inc"}} {
 		body := load(filepath.Join(base, pair[0]))
 		body = strings.ReplaceAll(body, "{{MRR_URI_ROOT}}", "C:/MRR")
 		if pair[1] == secretFile {

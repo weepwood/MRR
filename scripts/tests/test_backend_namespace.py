@@ -44,7 +44,7 @@ class BackendNamespaceTest(unittest.TestCase):
             key = 'logging.level.' + name
             self.assertIn(key, catalog)
             for path in (RESOURCES / 'application.properties',
-                         ROOT / 'deploy/windows/templates/application-prod.properties'):
+                         ROOT / 'deploy/windows/templates/application-prod.template.properties'):
                 self.assertRegex(path.read_text(encoding='utf-8'), rf'(?m)^{re.escape(key)}=', str(path))
             for path in (MANAGER / 'config.go', MANAGER / 'fields.go'):
                 self.assertIn(f'"{key}"', path.read_text(encoding='utf-8'), str(path))

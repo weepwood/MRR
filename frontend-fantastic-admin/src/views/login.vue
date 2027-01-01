@@ -794,15 +794,15 @@ onBeforeUnmount(() => {
       radial-gradient(ellipse at top right, color-mix(in srgb, var(--light-main) 10%, transparent), transparent 66%),
       radial-gradient(ellipse at bottom left, color-mix(in srgb, var(--light-left) 9%, transparent), transparent 62%);
   }
-  .form-panel :deep(:is(.login-notice, .review-flow)) {
+  .form-panel :deep(.login-notice), .form-panel :deep(.review-flow) {
     --surface-tint: var(--color-info);
     --surface-strength: 9%;
   }
-  .form-panel :deep(:is(.login-fields-card, .form-section)) {
+  .form-panel :deep(.login-fields-card), .form-panel :deep(.form-section) {
     --surface-tint: var(--light-main);
     --surface-strength: 4%;
   }
-  .form-panel :deep(:is(.login-notice, .review-flow, .login-fields-card, .form-section)) {
+  .form-panel :deep(.login-notice), .form-panel :deep(.review-flow), .form-panel :deep(.login-fields-card), .form-panel :deep(.form-section) {
     --surface-light: color-mix(in srgb, var(--mrr-card) 82%, transparent);
 
     background:
@@ -814,7 +814,7 @@ onBeforeUnmount(() => {
       inset 0 -1px 3px color-mix(in srgb, var(--surface-tint) 6%, transparent),
       0 1px 4px color-mix(in srgb, var(--mrr-foreground) 5%, transparent);
   }
-  .form-panel :deep(:is(.login-notice, .review-flow__summary, .login-fields-card__heading) p) {
+  .form-panel :deep(.login-notice p), .form-panel :deep(.review-flow__summary p), .form-panel :deep(.login-fields-card__heading p) {
     color: color-mix(in srgb, var(--mrr-muted-foreground) 82%, var(--mrr-foreground));
   }
 
@@ -827,7 +827,7 @@ onBeforeUnmount(() => {
   }
 
   @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-    .form-panel, .form-panel :deep(:is(.login-notice, .review-flow, .login-fields-card, .form-section)) {
+    .form-panel, .form-panel :deep(.login-notice), .form-panel :deep(.review-flow), .form-panel :deep(.login-fields-card), .form-panel :deep(.form-section) {
       background: var(--mrr-card);
       box-shadow: none;
     }
@@ -910,7 +910,7 @@ onBeforeUnmount(() => {
     }
   }
 
-  .brand-glass.environment-badge:is(:hover, [aria-expanded='true']) {
+  .brand-glass.environment-badge:hover, .brand-glass.environment-badge[aria-expanded='true'] {
     outline: 1px solid color-mix(in srgb, var(--mrr-primary) 55%, transparent);
     outline-offset: -1px;
   }

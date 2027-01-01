@@ -106,7 +106,8 @@ function restoreFocus() {
   transform: translateX(-50%);
 }
 
-.mrr-summary-trigger[aria-expanded="false"]:is(:hover, :focus-visible) span {
+.mrr-summary-trigger[aria-expanded="false"]:hover span,
+.mrr-summary-trigger[aria-expanded="false"]:focus-visible span {
   display: block;
 }
 

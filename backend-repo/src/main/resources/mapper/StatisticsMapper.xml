@@ -2,10 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<mapper namespace="com.zjcxph.imgapi.mapper.StatisticsMapper">
+<mapper namespace="com.weepwood.imgapi.mapper.StatisticsMapper">
 
     <sql id="statisticsKeywordPredicate">
-        <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+        <bind name="keywordPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
         AND (
             bah ILIKE #{keywordPattern}
             OR sjh ILIKE #{keywordPattern}
@@ -40,11 +40,11 @@
             <include refid="statisticsKeywordPredicate"/>
         </if>
         <if test="bah != null and bah != ''">
-            <bind name="bahPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(bah)"/>
+            <bind name="bahPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(bah)"/>
             AND bah ILIKE #{bahPattern}
         </if>
         <if test="sjh != null and sjh != ''">
-            <bind name="sjhPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
+            <bind name="sjhPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(sjh)"/>
             AND sjh ILIKE #{sjhPattern}
         </if>
         <include refid="statisticsPeriodAndType"/>
@@ -109,7 +109,7 @@
         </where>
     </sql>
 
-    <select id="findBatch" resultType="com.zjcxph.imgapi.entity.Statistics">
+    <select id="findBatch" resultType="com.weepwood.imgapi.entity.Statistics">
         SELECT * FROM mr_statistics
         <include refid="batchFilters"/>
         <include refid="statisticsOrder"/>
@@ -132,7 +132,7 @@
         ) matched
     </select>
 
-    <select id="findWithConditionAndPagination" resultType="com.zjcxph.imgapi.entity.Statistics">
+    <select id="findWithConditionAndPagination" resultType="com.weepwood.imgapi.entity.Statistics">
         <choose>
             <!-- 深分页先定位本页主键，避免为跳过的记录读取整行。外层显式恢复稳定顺序。 -->
             <when test="offset >= 10000 and sortBy == 'date' and sortOrder == 'desc'">
@@ -163,7 +163,7 @@
     </select>
 
     <!-- 按日期范围和类型统计 -->
-    <select id="getDateStatisticsByCondition" resultType="com.zjcxph.imgapi.dto.resp.DateStatisticsDTO">
+    <select id="getDateStatisticsByCondition" resultType="com.weepwood.imgapi.dto.resp.DateStatisticsDTO">
         SELECT to_char(app.try_parse_date(replace(date, '.', '-')), 'YYYY-MM-DD') AS date, COUNT(*) as recordCount, SUM(pages) as totalPages
         FROM mr_statistics
         <where>

@@ -46,12 +46,19 @@ function escapeMarkdown(value = '') {
     .replace(/\r?\n/g, ' ')
 }
 
-function escapeMarkdownWithCodeUrls(value = '') {
-  const urlPattern = /(https?:\/\/[^\s<>()`]+)/g
-  return String(value)
-    .split(urlPattern)
-    .map((part, index) => index % 2 === 1 ? `\`${part}\`` : escapeMarkdown(part))
-    .join('')
+// Titles can contain remote URLs and GitHub merge source names.
+function publicTitle(value, repositorySlug) {
+  const owner = repositorySlug?.split('/')[0]
+  let text = String(value ?? '')
+    .replace(/(?:https?:\/\/|git@)[^\s<>()`]+/gi, '项目链接')
+    .replace(/\bfrom [\w.-]+\/[\w./-]+/gi, 'from source branch')
+  if (owner) {
+    text = text.replaceAll(repositorySlug, 'MRR')
+    if (/^[\w-]+$/.test(owner)) {
+      text = text.replace(new RegExp(`(?<![\\w-])${owner}(?![\\w-])`, 'gi'), '项目维护者')
+    }
+  }
+  return escapeMarkdown(text)
 }
 
 function formatCommitTime(committedAt = '') {
@@ -118,10 +125,10 @@ function resolveRepositorySlug() {
   }
 
   try {
-    return normalizeRepositorySlug(runGit(['config', '--get', 'remote.origin.url'])) ?? 'weepwood/MRR'
+    return normalizeRepositorySlug(runGit(['config', '--get', 'remote.origin.url']))
   }
   catch {
-    return 'weepwood/MRR'
+    return null
   }
 }
 
@@ -630,58 +637,45 @@ function groupByDate(entries) {
 
 function renderIssueReference(reference, repositorySlug) {
   const relationship = reference.relationship === 'closes' ? '完成' : '关联'
-  const issueUrl = reference.url ?? `https://github.com/${repositorySlug}/issues/${reference.number}`
-  const title = reference.title ? `：${escapeMarkdownWithCodeUrls(reference.title)}` : ''
-  return `${relationship} [#${reference.number}${title}](${issueUrl})`
+  const title = reference.title ? `：${publicTitle(reference.title, repositorySlug)}` : ''
+  return `${relationship} #${reference.number}${title}`
 }
 
 function renderChangeEntry(entry, repositorySlug) {
   const rawType = entry.rawType ?? (entry.type !== 'other' ? entry.type : '')
   const commitType = rawType ? escapeMarkdown(rawType) : ''
-  const scope = entry.scope ? `(${escapeMarkdown(entry.scope)})` : ''
+  const scope = entry.scope ? `(${publicTitle(entry.scope, repositorySlug)})` : ''
   const breaking = entry.breaking ? ' **BREAKING**' : ''
-  const description = escapeMarkdownWithCodeUrls(entry.description)
+  const description = publicTitle(entry.description, repositorySlug)
   const commitTime = entry.kind === 'commit' ? formatCommitTime(entry.committedAt) : ''
   const committedAt = commitTime
     ? `\`${commitTime}\``
     : ''
   const content = [committedAt, commitType, scope, breaking.trim(), description].filter(Boolean).join(' ')
-  const links = []
-
-  if (entry.kind === 'commit') {
-    const commitUrl = `https://github.com/${repositorySlug}/commit/${entry.hash}`
-    links.push(`[\`${entry.shortHash}\`](${commitUrl})`)
+  const references = []
+  if (entry.pullRequest) references.push(`PR #${entry.pullRequest}`)
+  for (const issue of entry.issueReferences ?? []) {
+    references.push(renderIssueReference(issue, repositorySlug))
   }
 
-  if (entry.pullRequest) {
-    const pullRequestUrl = entry.pullRequestUrl
-      ?? `https://github.com/${repositorySlug}/pull/${entry.pullRequest}`
-    links.push(`[PR #${entry.pullRequest}](${pullRequestUrl})`)
-  }
-
-  for (const issueReference of entry.issueReferences ?? []) {
-    links.push(renderIssueReference(issueReference, repositorySlug))
-  }
-
-  const linkText = links.length > 0 ? `（${links.join(' · ')}）` : ''
-  return `- ${content}${linkText}`
+  return `- ${content}${references.length ? `（${references.join(' · ')}）` : ''}`
 }
 
-function renderIssueEntry(entry) {
-  return `- **Issue** 已完成 [#${entry.number}：${escapeMarkdownWithCodeUrls(entry.title)}](${entry.url})`
+function renderIssueEntry(entry, repositorySlug) {
+  return `- **Issue** 已完成 #${entry.number}：${publicTitle(entry.title, repositorySlug)}`
 }
 
-function renderCommitSource(commitSource, branch) {
+function renderCommitSource(commitSource) {
   if (commitSource?.source === 'remote') {
     return `远程 \`origin/${escapeMarkdown(commitSource.branch)}\`（已刷新）`
   }
   if (commitSource?.source === 'remote-cache') {
     return `远程 \`origin/${escapeMarkdown(commitSource.branch)}\`（使用现有远程引用）`
   }
-  return `本地 \`${escapeMarkdown(commitSource?.branch ?? branch)}\`（远程分支不可用）`
+  return '本地历史（远程分支不可用）'
 }
 
-export function renderDocument({ commits, entries, branch, githubBranch, repositorySlug, githubStatus, commitSource }) {
+export function renderDocument({ commits, entries, githubBranch, repositorySlug, githubStatus, commitSource }) {
   const latest = commits[0]
   const groups = groupByDate(entries)
   const historySummary = commitSource?.historyComplete
@@ -690,7 +684,7 @@ export function renderDocument({ commits, entries, branch, githubBranch, reposit
   const githubSummary = githubStatus.enabled
     ? `已启用（${githubStatus.pullRequestCount} 个已合并 PR、${githubStatus.issueCount} 个已完成 Issue；来源：${githubStatus.source}）`
     : githubStatus.reason
-      ? `已降级为纯 Git 日志（${escapeMarkdown(githubStatus.reason)}）`
+      ? '已降级为纯 Git 日志'
       : '未启用（仅 Git 提交）'
 
   const lines = [
@@ -705,8 +699,8 @@ export function renderDocument({ commits, entries, branch, githubBranch, reposit
     '> 本页由 `vitepress-doc/scripts/generate-git-changelog.mjs` 自动生成，请勿手工维护更新条目。默认刷新并读取远程 `main` 提交；远程不可用时才降级为已有远程引用或本地 Git 历史。',
     '',
     `- GitHub 目标分支：${githubBranch ? `\`${escapeMarkdown(githubBranch)}\`` : '未指定'}`,
-    `- Git 提交来源：${renderCommitSource(commitSource, branch)}`,
-    `- 更新至：${latest ? `${latest.date} · \`${latest.shortHash}\`` : '暂无提交'}`,
+    `- Git 提交来源：${renderCommitSource(commitSource)}`,
+    `- 更新至：${latest ? latest.date : '暂无提交'}`,
     `- 记录范围：${historySummary}`,
     `- GitHub 增强：${githubSummary}`,
     '',
@@ -720,7 +714,7 @@ export function renderDocument({ commits, entries, branch, githubBranch, reposit
       lines.push(`## ${date}`, '')
       for (const entry of dateEntries) {
         lines.push(entry.kind === 'issue'
-          ? renderIssueEntry(entry)
+          ? renderIssueEntry(entry, repositorySlug)
           : renderChangeEntry(entry, repositorySlug))
       }
       lines.push('')
@@ -810,7 +804,7 @@ export async function main() {
     let githubData = null
     let githubStatus = { enabled: false }
 
-    if (isGitHubEnabled()) {
+    if (repositorySlug && isGitHubEnabled()) {
       try {
         githubData = await fetchGitHubChangelogData({
           repositorySlug,

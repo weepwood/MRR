@@ -1,6 +1,6 @@
 # 影像平铺墙旧浏览器比例回退
 
-风险 P2；负责人 Codex；分支 `codex/archive-wall-chrome86`，工作区 `D:/Project/MRR/.claude/worktrees/codex-archive-wall`。整理本地 `27d4e925` 中已实现的兼容修复，独立核对实际布局及交互；不改变影像权限、请求、选择或全屏语义。
+风险 P2；负责人 Codex；分支 `codex/archive-wall-chrome86`，工作区 `worktrees/codex-archive-wall`。整理本地 `27d4e925` 中已实现的兼容修复，独立核对实际布局及交互；不改变影像权限、请求、选择或全屏语义。
 
 ## 问题与实现
 

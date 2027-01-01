@@ -48,8 +48,8 @@ var formFields = []field{
 	{"app.status.retention-days", "运行记录保留天数 · 1 至 3650", "days", "365"},
 	{"oss.access-key-id", "OSS Access Key ID", "private", ""},
 	{"oss.access-key-secret", "OSS Access Key Secret", "private", ""},
-	{"logging.level.com.zjcxph.imgapi", "应用日志 · INFO / WARN / ERROR", "level", "INFO"},
-	{"logging.level.com.zjcxph.imgapi.mapper", "映射日志 · INFO / WARN / ERROR", "level", "WARN"},
+	{"logging.level.com.weepwood.imgapi", "应用日志 · INFO / WARN / ERROR", "level", "INFO"},
+	{"logging.level.com.weepwood.imgapi.mapper", "映射日志 · INFO / WARN / ERROR", "level", "WARN"},
 }
 var jdbcPattern = regexp.MustCompile(`^jdbc:postgresql://([a-zA-Z0-9_.-]+)(?::([1-9][0-9]{0,4}))?/([A-Za-z0-9_-]+)(\?currentSchema=app)?$`)
 var imagePath = regexp.MustCompile(`^[A-Za-z]:/[^<>:"|?*]+$`)

@@ -173,6 +173,8 @@ VITE_GRAFANA_DASHBOARD_UID=mrr-application-overview
 | `prometheus.local.yml` | 采集目标全部指向本机回环，规则复用 `../prometheus/rules/mrr-alerts.yml` |
 | `start-local-stack.ps1` | 依次拉起 postgres_exporter(9187) → Prometheus(9090) → Grafana(3001)；`-Stop` 按 PID 文件停止 |
 
+启动前设置 `MRR_PROMETHEUS_HOME` 和 `MRR_GRAFANA_HOME` 指向各自的安装目录，`MRR_EXPORTER_EXE` 指向 postgres_exporter.exe 的完整路径。也可以直接传入 `-PrometheusHome`、`-GrafanaHome` 和 `-ExporterExe` 覆盖环境变量。使用 `-SkipExporter` 时无需配置导出器或数据库连接。停止服务无需设置这些变量。
+
 ```powershell
 $env:MRR_MONITOR_DSN = 'postgresql://mrr_monitor:密码@127.0.0.1:5432/imgapi?sslmode=disable'
 .\monitoring\local\start-local-stack.ps1

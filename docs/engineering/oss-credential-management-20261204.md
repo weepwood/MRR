@@ -1,6 +1,6 @@
 # OSS 凭据只写管理
 
-P1，关联 #894 与 #120；分支 `codex/oss-credentials`，独立工作区 `D:/Project/CodexWorkTress/oss-credentials/MRR`，基线 `f50b6811cde8478eadf6214a32ffa0fdb6431616`。当前为调查和开发，不代表已安全交付或允许生产部署。
+P1，关联 #894 与 #120；分支 `codex/oss-credentials`，独立工作区 `worktrees/oss-credentials/MRR`，基线 `f50b6811cde8478eadf6214a32ffa0fdb6431616`。当前为调查和开发，不代表已安全交付或允许生产部署。
 
 ## 目标与现状
 
@@ -44,6 +44,6 @@ $ossVaultKey = [Convert]::ToBase64String($ossKeyBytes).TrimEnd('=').Replace('+',
 
 ## PR #895 本地接续复核
 
-- Mac 独立工作区 `/Volumes/data/Project/MRR-worktrees/pr-895-oss-credentials`，主线快进至 `f50b6811`，原 PR `cf4b90fc` 的 CI 单元测试 1372 项中 1 项失败：写接口未显式声明方法级权限。保留原权限，补充 `@RequirePermissions("system:manage")`，不修改测试门禁。
+- Mac 独立工作区 `worktrees/pr-895-oss-credentials`，主线快进至 `f50b6811`，原 PR `cf4b90fc` 的 CI 单元测试 1372 项中 1 项失败：写接口未显式声明方法级权限。保留原权限，补充 `@RequirePermissions("system:manage")`，不修改测试门禁。
 - Java 21 下 `mvn -o -B -ntp -Dtest=ControllerAccessPolicyTest,OssCredentialControllerTest,OssCredentialCipherTest,OssCredentialVaultTest,OssCredentialsProviderTest,LogInterceptorTest test`：44 项通过，278 条 API 路由、1108 次授权探测；`python3 -m unittest scripts.tests.test_windows_secret_bootstrap -q`：5 项通过；`python3 scripts/release_baseline.py validate` 通过；`git diff --check` 通过。
 - 本轮为 AI 自审，未获得独立审批；原提交的 PostgreSQL、浏览器证据尚未在修复后的 SHA 上重新确认。必须等待新 SHA 的必需 CI 和高风险专项验收通过才允许合并；不进行生产部署。

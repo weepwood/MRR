@@ -10,7 +10,7 @@ Related to #99/#350。P2 独立工具与合成基准，禁止连接现场数据�
 
 ```sh
 python3 scripts/benchmark_synthetic_scan.py --pg-bin /opt/homebrew/opt/postgresql@16/bin \
-  --lab-parent /Volumes/data/Project/MRR-worktrees \
+  --lab-parent "${MRR_WORK:?请设置实验临时目录}" \
   --java-home /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home \
   --rows 1000000 --max-seconds 360
 ```
@@ -92,4 +92,4 @@ BAH、SJH共享块112/122→5；兼容COUNT索引后仍读约206000共享块，�
 | 1 | 36314 | 2420.876 | 0.405 | 0.756 | 1.086 | 0 |
 | 8 | 325796 | 21721.759 | 0.323 | 0.811 | 1.028 | 0 |
 
-报告及真实EXPLAIN JSON、同页、索引、pgbench逐事务原始日志完整保留：`/Volumes/data/Project/MRR-worktrees/mrr-scan-lab-3a6p6oh4`，总日志 `/tmp/mrr-synthetic-30m-r1.log`。造数期间发生其他独立开发测试及百万行GIN实验，无严格清空OS缓存，非生产硬件或HTTP端到端吞吐。旧COUNT两次真实5秒超时，不得写作全项通过；GIN另有10万/百万实验，不外推至三千万。生产DDL、Flyway、语句预算未修改。仍须医院副本、数据分布、写入并发、峰值容量与正式发布验收。
+报告及真实EXPLAIN JSON、同页、索引、pgbench逐事务原始日志完整保留：`worktrees/mrr-scan-lab-3a6p6oh4`，总日志 `/tmp/mrr-synthetic-30m-r1.log`。造数期间发生其他独立开发测试及百万行GIN实验，无严格清空OS缓存，非生产硬件或HTTP端到端吞吐。旧COUNT两次真实5秒超时，不得写作全项通过；GIN另有10万/百万实验，不外推至三千万。生产DDL、Flyway、语句预算未修改。仍须医院副本、数据分布、写入并发、峰值容量与正式发布验收。

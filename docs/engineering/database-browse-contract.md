@@ -106,7 +106,7 @@
 
 ## 4. 注册表定义
 
-注册表是唯一的可见性来源，建议落在 `com.zjcxph.imgapi.setting.browse` 或同级新包，用不可变对象 + 构造校验（缺字段启动即失败）。注册表为空是合法状态（等于全关闭）。
+注册表是唯一的可见性来源，建议落在 `com.weepwood.imgapi.setting.browse` 或同级新包，用不可变对象 + 构造校验（缺字段启动即失败）。注册表为空是合法状态（等于全关闭）。
 
 ### 4.1 表级：`DbBrowseTableDefinition`
 
@@ -181,7 +181,7 @@
 
 ### 4.5 登记清单（当前实现，32 张表）
 
-表定义按领域放在 `backend-repo/src/main/java/com/zjcxph/imgapi/setting/browse/catalog/`：
+表定义按领域放在 `backend-repo/src/main/java/com/weepwood/imgapi/setting/browse/catalog/`：
 
 | 目录类 | 覆盖范围 |
 |---|---|

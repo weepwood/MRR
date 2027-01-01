@@ -14,7 +14,7 @@
 - Caffeine Cache
 - Maven Wrapper 3.10.2（无需全局 Maven）
 
-Maven 坐标保留历史名称 `com.zjcxph:imgapi`。后端版本由 `${revision}` 注入，默认值与根目录 `VERSION` 保持一致。用 `python3 scripts/release_baseline.py validate` 检查版本和基线。
+Maven 坐标保留历史名称 `com.weepwood:imgapi`。后端版本由 `${revision}` 注入，默认值与根目录 `VERSION` 保持一致。用 `python3 scripts/release_baseline.py validate` 检查版本和基线。
 
 ## 分层约定
 

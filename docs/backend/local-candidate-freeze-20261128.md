@@ -5,7 +5,7 @@
 - 实测源码：`83a4e280cfa985350724542cc56aa0183ffcc8ea`，Git tree `cd08ee597b54558938dc6a1f3d5124e95f8c7c14`。
 - 相对远端 `74b08bd2d98e5691eaf2ba635ea8c02f542f919f`：24提交、43文件（21生产Java、1 MyBatis XML、20测试Java、1发布说明），+1937/-187。
 - 29个单测类、11个PG集成类，共270 Java + 106 PG16 = 376项，零失败、错误、跳过，40.539s，BUILD SUCCESS。隔离数据库正常停止。含真实回环HTTP、实际文件、日志、事务竞争及统计查询；不代表完整生产部署。
-- 证据目录 `/Volumes/data/AI-Development/artifacts/mrr-final-local-candidate-20261128.Aycc5Q`：head.txt、tree.txt、files.txt、numstat.txt、commits.txt、source.sha256、verify.log、verify.exit、stop.log；43文件摘要校验一致。未重跑历史RED或未受影响全部测试，Jacoco跳过。
+- 证据目录 `artifacts/mrr-final-local-candidate-20261128.Aycc5Q`：head.txt、tree.txt、files.txt、numstat.txt、commits.txt、source.sha256、verify.log、verify.exit、stop.log；43文件摘要校验一致。未重跑历史RED或未受影响全部测试，Jacoco跳过。
 - 累计审查：复用第28节对前12生产Java累计diff的审查，并核对后续全部生产增量及测试变更摘要；不是所有测试逐行独立人工审批。历史迁移、部署、CI无改动。冻结之后只允许已证实的阻塞修复，任何源码变化须重新确定验收范围。
 
 ## 待负责人确认的安全契约（建议，非已批准决策）

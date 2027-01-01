@@ -11,7 +11,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>com.zjcxph</groupId>
+    <groupId>com.weepwood</groupId>
     <artifactId>imgapi</artifactId>
     <version>${revision}</version>
     <name>imageAPI</name>
@@ -315,6 +315,22 @@
                 </configuration>
             </plugin>
 
+            <!-- Keep IDE profiles available locally, but never ship them in a JAR. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>application-mac.properties</exclude>
+                        <exclude>application-mac.yml</exclude>
+                        <exclude>application-mac.yaml</exclude>
+                        <exclude>application-local.properties</exclude>
+                        <exclude>application-local.yml</exclude>
+                        <exclude>application-local.yaml</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+
             <!-- Spring Boot executable JAR and /actuator/info build metadata -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
@@ -415,7 +431,7 @@
                         </goals>
                         <!-- Instrument application bytecode only. Both reports still examine all project classes. -->
                         <configuration>
-                            <includes><include>com.zjcxph.imgapi.*</include></includes>
+                            <includes><include>com.weepwood.imgapi.*</include></includes>
                         </configuration>
                     </execution>
                     <execution>

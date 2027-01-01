@@ -1,7 +1,7 @@
 # 运行参数确认与异步状态保护
 
 Issue #590，风险 P1：运行参数包含登录限流、会话及日志留存。
-分支 `codex/runtime-settings-safety`，工作区 `D:/Project/CodexWorkTress/runtime-settings-safety/MRR`，负责人 Codex，状态：待合并。
+分支 `codex/runtime-settings-safety`，工作区 `worktrees/runtime-settings-safety/MRR`，负责人 Codex，状态：待合并。
 
 ## 问题与调用链
 

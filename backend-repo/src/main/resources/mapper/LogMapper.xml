@@ -2,10 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<mapper namespace="com.zjcxph.imgapi.mapper.LogMapper">
+<mapper namespace="com.weepwood.imgapi.mapper.LogMapper">
 
     <!-- 默认 Date 映射只保留毫秒。搜索游标需要与数据库中的时间和编号精确对应。 -->
-    <resultMap id="searchRow" type="com.zjcxph.imgapi.entity.Log" autoMapping="true">
+    <resultMap id="searchRow" type="com.weepwood.imgapi.entity.Log" autoMapping="true">
         <result property="accessTime" column="accessTime" javaType="java.sql.Timestamp"/>
     </resultMap>
 
@@ -46,12 +46,12 @@
     </sql>
 
     <sql id="logKeywordWithRefererPredicate">
-        <bind name="exactId" value="@com.zjcxph.imgapi.utils.SearchPattern@exactRequestId(keyword)"/>
+        <bind name="exactId" value="@com.weepwood.imgapi.utils.SearchPattern@exactRequestId(keyword)"/>
         <choose>
             <when test="exactId != null">AND request_id = #{exactId}</when>
             <otherwise>
-                <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
-                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+                <bind name="protectedKeyword" value="@com.weepwood.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
+                <bind name="keywordPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
                 AND (
                     <include refid="logKeywordCommonExpression"/> LIKE #{keywordPattern}
                     OR referer LIKE #{keywordPattern}
@@ -62,12 +62,12 @@
     </sql>
 
     <sql id="logKeywordCommonPredicate">
-        <bind name="exactId" value="@com.zjcxph.imgapi.utils.SearchPattern@exactRequestId(keyword)"/>
+        <bind name="exactId" value="@com.weepwood.imgapi.utils.SearchPattern@exactRequestId(keyword)"/>
         <choose>
             <when test="exactId != null">AND request_id = #{exactId}</when>
             <otherwise>
-                <bind name="protectedKeyword" value="@com.zjcxph.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
-                <bind name="keywordPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
+                <bind name="protectedKeyword" value="@com.weepwood.imgapi.utils.AuditPayloadSanitizer@searchKey(keyword)"/>
+                <bind name="keywordPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(keyword)"/>
                 AND (<include refid="logKeywordCommonExpression"/> LIKE #{keywordPattern}
                 <if test="protectedKeyword != null">OR audit_target LIKE '%' || #{protectedKeyword} || '%'</if>)
             </otherwise>
@@ -80,11 +80,11 @@
             <include refid="logKeywordCommonPredicate"/>
         </if>
         <if test="username != null and username != ''">
-            <bind name="usernamePattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(username)"/>
+            <bind name="usernamePattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(username)"/>
             AND username LIKE #{usernamePattern}
         </if>
         <if test="clientIp != null and clientIp != ''">
-            <bind name="clientIpPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(clientIp)"/>
+            <bind name="clientIpPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(clientIp)"/>
             AND client_ip LIKE #{clientIpPattern}
         </if>
         <if test="auditAction != null and auditAction != ''">
@@ -120,7 +120,7 @@
     </select>
 
     <!-- 流式读取与删除批量解耦，不传输会被丢弃的原始路径、来源和代理字段。 -->
-    <select id="streamOlderThan" resultType="com.zjcxph.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
+    <select id="streamOlderThan" resultType="com.weepwood.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
         SELECT id, username, client_ip AS clientIp, endpoint_template AS endpointTemplate,
                request_id AS requestId,
                CASE WHEN audit_action='REPAIR_EVENT' THEN audit_description END AS auditDescription,
@@ -134,15 +134,15 @@
     <sql id="accessLogFilters">
         <if test="keyword != null and keyword != ''"><include refid="logKeywordWithRefererPredicate"/></if>
         <if test="username != null and username != ''">
-            <bind name="usernamePattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(username)"/>
+            <bind name="usernamePattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(username)"/>
             AND username LIKE #{usernamePattern}
         </if>
         <if test="clientIp != null and clientIp != ''">
-            <bind name="ipPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(clientIp)"/>
+            <bind name="ipPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(clientIp)"/>
             AND client_ip LIKE #{ipPattern}
         </if>
         <if test="requestUri != null and requestUri != ''">
-            <bind name="uriPattern" value="@com.zjcxph.imgapi.utils.SearchPattern@containsPattern(requestUri)"/>
+            <bind name="uriPattern" value="@com.weepwood.imgapi.utils.SearchPattern@containsPattern(requestUri)"/>
             AND (request_uri LIKE #{uriPattern} OR endpoint_template LIKE #{uriPattern})
         </if>
         <if test="method != null and method != ''">AND method = #{method}</if>
@@ -180,7 +180,7 @@
     </select>
 
     <!-- 按需读取导出列，不读取请求正文或回查患者信息，避免翻页期间新增日志导致偏移。 -->
-    <select id="streamImageAudit" resultType="com.zjcxph.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
+    <select id="streamImageAudit" resultType="com.weepwood.imgapi.entity.Log" fetchSize="200" resultSetType="FORWARD_ONLY">
         SELECT request_id AS requestId, username, client_ip AS clientIp, endpoint_template AS endpointTemplate,
                access_time AS accessTime, response_status AS responseStatus, execute_time AS executeTime,
                audit_action AS auditAction, audit_target AS auditTarget, audit_description AS auditDescription
@@ -196,7 +196,7 @@
         ORDER BY access_time DESC, id DESC
     </select>
 
-    <select id="searchImageAudit" resultType="com.zjcxph.imgapi.entity.Log">
+    <select id="searchImageAudit" resultType="com.weepwood.imgapi.entity.Log">
         SELECT <include refid="baseColumns"/>
         FROM access_log
         <where><include refid="imageAuditFilters"/></where>
@@ -209,7 +209,7 @@
         <where><include refid="imageAuditFilters"/></where>
     </select>
 
-    <select id="aggregateImageAudit" resultType="com.zjcxph.imgapi.mapper.LogMapper$AuditTotals">
+    <select id="aggregateImageAudit" resultType="com.weepwood.imgapi.mapper.LogMapper$AuditTotals">
         SELECT COUNT(*) AS "totalAccesses",
                COUNT(DISTINCT NULLIF(TRIM(username), '')) AS "uniqueUsers",
                COUNT(DISTINCT NULLIF(NULLIF(TRIM(audit_target), ''), '[REDACTED]')) AS "uniqueTargets",
@@ -224,7 +224,7 @@
         <where><include refid="imageAuditFilters"/></where>
     </select>
 
-    <select id="getImageAuditTrend" resultType="com.zjcxph.imgapi.dto.resp.ImageAuditTrendDTO">
+    <select id="getImageAuditTrend" resultType="com.weepwood.imgapi.dto.resp.ImageAuditTrendDTO">
         SELECT recent.audit_date AS "date", recent.access_count AS "count"
         FROM (
             SELECT CAST(access_time AS DATE) AS audit_date, COUNT(*) AS access_count
@@ -237,7 +237,7 @@
         ORDER BY recent.audit_date ASC
     </select>
 
-    <select id="getTopImageAuditUsers" resultType="com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO">
+    <select id="getTopImageAuditUsers" resultType="com.weepwood.imgapi.dto.resp.ImageAuditCountDTO">
         SELECT username AS "label", COUNT(*) AS "count"
         FROM access_log
         <where><include refid="imageAuditFilters"/> AND NULLIF(TRIM(username), '') IS NOT NULL</where>
@@ -246,7 +246,7 @@
         LIMIT 5
     </select>
 
-    <select id="getTopImageAuditTargets" resultType="com.zjcxph.imgapi.dto.resp.ImageAuditCountDTO">
+    <select id="getTopImageAuditTargets" resultType="com.weepwood.imgapi.dto.resp.ImageAuditCountDTO">
         SELECT audit_target AS "label", COUNT(*) AS "count"
         FROM access_log
         <where><include refid="imageAuditFilters"/> AND NULLIF(TRIM(audit_target), '') IS NOT NULL AND audit_target != 'search'</where>
@@ -302,7 +302,7 @@
         )
     </sql>
 
-    <select id="operationSummary" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Aggregate" timeout="8" useCache="false">
+    <select id="operationSummary" resultType="com.weepwood.imgapi.dto.resp.UserOperationReport$Aggregate" timeout="8" useCache="false">
         <include refid="userOperations"/>
         , buckets AS (
             SELECT action, username, outcome, changed, to_char(access_time, 'YYYY-MM-DD') AS day_key,
@@ -327,7 +327,7 @@
     </select>
 
     <!-- 先在账号的全部可识别操作上断开拒绝序列，再分规则滚动计数。界面结果筛选不可伪造连续拒绝。 -->
-    <select id="operationAlerts" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Alert" timeout="8" useCache="false">
+    <select id="operationAlerts" resultType="com.weepwood.imgapi.dto.resp.UserOperationReport$Alert" timeout="8" useCache="false">
         <include refid="userOperations"/>
         , ordered AS (
             SELECT id, username, access_time, request_id, outcome, action,
@@ -360,7 +360,7 @@
         FROM peaks ORDER BY access_time DESC, id DESC LIMIT 21
     </select>
 
-    <select id="operationRows" resultType="com.zjcxph.imgapi.dto.resp.UserOperationReport$Source" timeout="8" useCache="false">
+    <select id="operationRows" resultType="com.weepwood.imgapi.dto.resp.UserOperationReport$Source" timeout="8" useCache="false">
         <include refid="userOperations"/>
         SELECT id, access_time AS "time", username, client_ip AS "clientIp", request_id AS "requestId",
                action, outcome, status, audit_target AS target, audit_description AS description, inferred

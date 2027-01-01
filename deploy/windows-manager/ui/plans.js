@@ -2,7 +2,7 @@ export const dailyMode='--backup-daily',peerMode='--client-watch'
 export const days=['每天','周一','周二','周三','周四','周五','周六','周日']
 export const scheduleLabel=(day,clock)=>(day?'每'+days[day]:'每天')+' '+clock
 const now=()=>new Date().toLocaleString('sv-SE',{hour12:false}).replace(',','')
-export const clientExample='http://192.168.20.15:8080'
+export const clientExample='http://10.0.0.2:8080'
 
 export function createPlans(){
  if(__LIVE__) {

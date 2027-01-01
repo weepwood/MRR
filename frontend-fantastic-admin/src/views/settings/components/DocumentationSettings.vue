@@ -94,7 +94,7 @@ function openPreview(value: string) {
       </div>
       <div class="route-example">
         <span>独立服务器示例</span>
-        <code>http://192.168.1.20:8080/user-guide/</code>
+        <code>http://192.0.2.20:8080/user-guide/</code>
         <small>适合将帮助文档部署在独立 Nginx 或文档服务器。</small>
       </div>
     </div>

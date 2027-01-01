@@ -40,7 +40,7 @@ class CoverageGateContractTest(unittest.TestCase):
         self.assertTrue(any(e.findtext("m:phase", namespaces=ns) == "verify" for e in reports))
 
     def test_critical_database_tests_cannot_silently_skip_for_missing_docker(self):
-        for path in (ROOT / "backend-repo/src/test/java/com/zjcxph/imgapi/integration").rglob("*PostgresqlIT.java"):
+        for path in (ROOT / "backend-repo/src/test/java/com/weepwood/imgapi/integration").rglob("*PostgresqlIT.java"):
             self.assertNotIn("disabledWithoutDocker", path.read_text(encoding="utf-8"), str(path))
 
     def test_full_coverage_comparison_is_required_before_release(self):
@@ -129,7 +129,7 @@ class LineFloorTest(unittest.TestCase):
                  if execution.findtext('m:goals/m:goal', namespaces=ns) == 'prepare-agent']
         self.assertEqual(len(goals), 1)
         include = goals[0].findtext('m:configuration/m:includes/m:include', namespaces=ns)
-        self.assertEqual(include, 'com.zjcxph.imgapi.*')
+        self.assertEqual(include, 'com.weepwood.imgapi.*')
         sources = list(java.rglob('*.java'))
         self.assertTrue(sources)
         for source in sources:

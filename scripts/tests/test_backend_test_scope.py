@@ -17,8 +17,8 @@ class BackendTestScopeTest(unittest.TestCase):
 
     def test_regular_backend_change_runs_unit_tests_only(self):
         scope = classify_paths([
-            "backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java",
-            "backend-repo/src/test/java/com/zjcxph/imgapi/controller/StatisticsControllerTest.java",
+            "backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java",
+            "backend-repo/src/test/java/com/weepwood/imgapi/controller/StatisticsControllerTest.java",
         ])
 
         self.assertTrue(scope.backend_changed)
@@ -27,10 +27,10 @@ class BackendTestScopeTest(unittest.TestCase):
 
     def test_mapper_and_migration_changes_run_integration_tests(self):
         for path in (
-            "backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ScanMapper.java",
+            "backend-repo/src/main/java/com/weepwood/imgapi/mapper/ScanMapper.java",
             "backend-repo/src/main/resources/mapper/ScanMapper.xml",
             "backend-repo/src/main/resources/db/migration/V20260723090000__example.sql",
-            "backend-repo/src/test/java/com/zjcxph/imgapi/integration/mapper/ScanMapperPostgresqlIT.java",
+            "backend-repo/src/test/java/com/weepwood/imgapi/integration/mapper/ScanMapperPostgresqlIT.java",
             "backend-repo/pom.xml",
         ):
             with self.subTest(path=path):

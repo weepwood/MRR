@@ -1,6 +1,6 @@
 # 关联病案导出创建阶段摘要
 
-关联#485，Parent #171；风险P1。负责人Codex；分支`codex/export-preflight-summary`；worktree `D:/Project/CodexWorkTress/export-preflight-summary/MRR`；状态进行中，等待真实PG16 CI。基线main `2b03f9c8`。
+关联#485，Parent #171；风险P1。负责人Codex；分支`codex/export-preflight-summary`；worktree `worktrees/export-preflight-summary/MRR`；状态进行中，等待真实PG16 CI。基线main `2b03f9c8`。
 
 ## 项目现状与本批目标
 

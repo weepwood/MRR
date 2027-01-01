@@ -4,7 +4,7 @@
 
 - 基线：`main@4e59857b`，2026-11-12 从最新 `origin/main` 创建。
 - 分支：`codex/global-ui-polish`。
-- worktree：`D:\Project\CodexWorkTress\global-ui-polish\MRR`。
+- worktree：`worktrees/global-ui-polish/MRR`。
 - 负责人：本次 Codex；状态：待合并。
 - 风险：P2，共享主题和布局影响多个页面；无接口、权限、数据库、部署方式或依赖变更。
 

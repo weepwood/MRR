@@ -1,6 +1,6 @@
 # 发布构建排除机器专用配置
 
-P1；关联 #879。负责人 Codex，分支 `codex/release-profile-exclusion`，工作区 `D:/Project/MRR/.claude/worktrees/codex-release-profile-exclusion`。本次只处理干净构建中的资源排除与已有本地 JAR 校验；不修改外部配置、不触碰现场数据或历史制品。
+P1；关联 #879。负责人 Codex，分支 `codex/release-profile-exclusion`，工作区 `worktrees/codex-release-profile-exclusion`。本次只处理干净构建中的资源排除与已有本地 JAR 校验；不修改外部配置、不触碰现场数据或历史制品。
 
 ## 问题与范围
 

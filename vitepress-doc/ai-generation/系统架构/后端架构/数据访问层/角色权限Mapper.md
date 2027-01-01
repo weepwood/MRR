@@ -2,16 +2,16 @@
 
 
 **本文档引用的文件**
-- [AuthRoleMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java)
-- [AuthRole.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java)
-- [AuthService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/AuthService.java)
-- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java)
-- [AuthUser.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java)
-- [AuthSession.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java)
-- [RequirePermissions.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java)
-- [AuthorizationInterceptor.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java)
-- [WebConfig.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/WebConfig.java)
-- [UserController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java)
+- [AuthRoleMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java)
+- [AuthRole.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java)
+- [AuthService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/AuthService.java)
+- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java)
+- [AuthUser.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java)
+- [AuthSession.java](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java)
+- [RequirePermissions.java](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java)
+- [AuthorizationInterceptor.java](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java)
+- [WebConfig.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/WebConfig.java)
+- [UserController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java)
 - [schema.sql](file://mrr-db/schema.sql)
 
 
@@ -71,16 +71,16 @@ I --> W
 ```
 
 **图表来源**
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthServiceImpl.java:25-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L25-L34)
-- [UserController.java:27-94](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L94)
-- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
-- [WebConfig.java:35-59](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/WebConfig.java#L35-L59)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthServiceImpl.java:25-34](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L25-L34)
+- [UserController.java:27-94](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L94)
+- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
+- [WebConfig.java:35-59](file://backend-repo/src/main/java/com/weepwood/imgapi/config/WebConfig.java#L35-L59)
 - [schema.sql:58-87](file://mrr-db/schema.sql#L58-L87)
 
 **章节来源**
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java#L5-L52)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java#L5-L52)
 - [schema.sql:58-87](file://mrr-db/schema.sql#L58-L87)
 
 ## 核心组件
@@ -91,12 +91,12 @@ I --> W
 - 数据库表mr_auth_role：存储角色基本信息与权限字符串，包含主键code、名称、描述、权限字符串、排序等字段。
 
 **章节来源**
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java#L5-L52)
-- [AuthService.java:12-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/AuthService.java#L12-L24)
-- [AuthServiceImpl.java:102-105](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L102-L105)
-- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L12)
-- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java#L5-L52)
+- [AuthService.java:12-24](file://backend-repo/src/main/java/com/weepwood/imgapi/service/AuthService.java#L12-L24)
+- [AuthServiceImpl.java:102-105](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L102-L105)
+- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L12)
+- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
 - [schema.sql:58-87](file://mrr-db/schema.sql#L58-L87)
 
 ## 架构概览
@@ -129,10 +129,10 @@ Controller-->>Client : "角色列表响应"
 ```
 
 **图表来源**
-- [UserController.java:66-71](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L66-L71)
-- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
-- [AuthServiceImpl.java:102-105](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L102-L105)
-- [AuthRoleMapper.java:13-14](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L13-L14)
+- [UserController.java:66-71](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L66-L71)
+- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
+- [AuthServiceImpl.java:102-105](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L102-L105)
+- [AuthRoleMapper.java:13-14](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L13-L14)
 - [schema.sql:58-87](file://mrr-db/schema.sql#L58-L87)
 
 ## 详细组件分析
@@ -159,12 +159,12 @@ AuthRoleMapper --> AuthRole : "返回"
 ```
 
 **图表来源**
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java#L5-L52)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java#L5-L52)
 
 **章节来源**
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java#L5-L52)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthRole.java:5-52](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java#L5-L52)
 
 ### 角色权限存储结构与权限字符串处理
 - 存储结构：mr_auth_role表包含code、name、description、permissions、sort_order字段，其中permissions为权限字符串，多个权限以逗号分隔。
@@ -185,15 +185,15 @@ Skip --> Distinct
 ```
 
 **图表来源**
-- [AuthServiceImpl.java:136-145](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L136-L145)
-- [AuthUser.java:116-132](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L116-L132)
-- [AuthSession.java:86-88](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L86-L88)
+- [AuthServiceImpl.java:136-145](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L136-L145)
+- [AuthUser.java:116-132](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L116-L132)
+- [AuthSession.java:86-88](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L86-L88)
 
 **章节来源**
 - [schema.sql:58-65](file://mrr-db/schema.sql#L58-L65)
-- [AuthServiceImpl.java:136-145](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L136-L145)
-- [AuthUser.java:116-132](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L116-L132)
-- [AuthSession.java:86-88](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L86-L88)
+- [AuthServiceImpl.java:136-145](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L136-L145)
+- [AuthUser.java:116-132](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L116-L132)
+- [AuthSession.java:86-88](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L86-L88)
 
 ### 角色状态管理与权限分配业务逻辑
 - 角色状态：mr_auth_role表未直接存储状态字段，但用户状态在mr_auth_user表中以status字段表示。登录流程中会对用户状态进行校验，间接影响角色权限的有效性。
@@ -202,8 +202,8 @@ Skip --> Distinct
 
 **章节来源**
 - [schema.sql:67-78](file://mrr-db/schema.sql#L67-L78)
-- [AuthServiceImpl.java:107-118](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L107-L118)
-- [AuthorizationInterceptor.java:43-48](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L43-L48)
+- [AuthServiceImpl.java:107-118](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L107-L118)
+- [AuthorizationInterceptor.java:43-48](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L43-L48)
 
 ### 权限验证流程与安全考虑
 - 权限声明：控制器方法使用@RequirePermissions注解声明所需权限数组。
@@ -232,14 +232,14 @@ end
 ```
 
 **图表来源**
-- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
-- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L12)
-- [AuthSession.java:81-88](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L81-L88)
+- [AuthorizationInterceptor.java:22-56](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L22-L56)
+- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L12)
+- [AuthSession.java:81-88](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L81-L88)
 
 **章节来源**
-- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
-- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L12)
-- [AuthSession.java:81-88](file://backend-repo/src/main/java/com/zjcxph/imgapi/common/AuthSession.java#L81-L88)
+- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
+- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L12)
+- [AuthSession.java:81-88](file://backend-repo/src/main/java/com/weepwood/imgapi/common/AuthSession.java#L81-L88)
 
 ### 具体SQL示例与查询路径
 - 查询所有角色（带排序）：参考AuthRoleMapper的findAll方法SQL，该SQL从mr_auth_role表按sort_order与code升序返回所有角色。
@@ -247,7 +247,7 @@ end
 - 数据库初始化：schema.sql包含默认角色与权限的插入语句，可作为角色权限配置的参考模板。
 
 **章节来源**
-- [AuthRoleMapper.java:13-17](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L13-L17)
+- [AuthRoleMapper.java:13-17](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L13-L17)
 - [schema.sql:83-87](file://mrr-db/schema.sql#L83-L87)
 
 ## 依赖关系分析
@@ -270,18 +270,18 @@ AR --> DB["mr_auth_role"]
 ```
 
 **图表来源**
-- [UserController.java:27-94](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L94)
-- [AuthServiceImpl.java:25-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L25-L34)
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
-- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/annotation/RequirePermissions.java#L8-L12)
+- [UserController.java:27-94](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L94)
+- [AuthServiceImpl.java:25-34](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L25-L34)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
+- [RequirePermissions.java:8-12](file://backend-repo/src/main/java/com/weepwood/imgapi/annotation/RequirePermissions.java#L8-L12)
 - [schema.sql:58-87](file://mrr-db/schema.sql#L58-L87)
 
 **章节来源**
-- [UserController.java:27-94](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L94)
-- [AuthServiceImpl.java:25-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L25-L34)
-- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L10-L18)
-- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
+- [UserController.java:27-94](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L94)
+- [AuthServiceImpl.java:25-34](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L25-L34)
+- [AuthRoleMapper.java:10-18](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L10-L18)
+- [AuthorizationInterceptor.java:17-77](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L17-L77)
 
 ## 性能考量
 - SQL性能：查询角色列表时使用ORDER BY sort_order, code，建议在sort_order与code上建立合适的索引以优化排序性能。
@@ -300,8 +300,8 @@ AR --> DB["mr_auth_role"]
   - 确认管理员判定逻辑与权限集合包含关系。
 
 **章节来源**
-- [AuthorizationInterceptor.java:37-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/AuthorizationInterceptor.java#L37-L56)
-- [AuthRoleMapper.java:13-17](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java#L13-L17)
+- [AuthorizationInterceptor.java:37-56](file://backend-repo/src/main/java/com/weepwood/imgapi/interceptors/AuthorizationInterceptor.java#L37-L56)
+- [AuthRoleMapper.java:13-17](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java#L13-L17)
 - [schema.sql:58-87](file://mrr-db/schema.sql#L58-L87)
 
 ## 结论

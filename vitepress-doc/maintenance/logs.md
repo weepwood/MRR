@@ -32,8 +32,8 @@ C:\MRR\logs\nginx\
 logging.level.root=INFO
 
 # 应用级别（开发环境建议 DEBUG）
-logging.level.com.zjcxph.imgapi=INFO
-logging.level.com.zjcxph.imgapi.mapper=DEBUG
+logging.level.com.weepwood.imgapi=INFO
+logging.level.com.weepwood.imgapi.mapper=DEBUG
 
 # 第三方库级别
 logging.level.org.springframework.web=INFO
@@ -60,11 +60,11 @@ app.file-log.buffer-cap=3GB
 {
   "@timestamp": "2026-04-13T10:30:45.123+08:00",
   "level": "INFO",
-  "logger": "com.zjcxph.imgapi.controller.ScanController",
+  "logger": "com.weepwood.imgapi.controller.ScanController",
   "message": "查询扫描记录成功",
   "requestId": "a1b2c3d4",
   "userId": "u001",
-  "clientIp": "192.168.1.100",
+  "clientIp": "192.0.2.100",
   "durationMs": 45
 }
 ```

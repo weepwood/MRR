@@ -14,19 +14,19 @@
     <!-- 控制台输出 - JSON格式（生产环境） -->
     <springProfile name="prod,test">
         <appender name="CONSOLE_JSON" class="ch.qos.logback.core.ConsoleAppender">
-            <encoder class="com.zjcxph.imgapi.config.PrivateJsonLogEncoder"/>
+            <encoder class="com.weepwood.imgapi.config.PrivateJsonLogEncoder"/>
         </appender>
     </springProfile>
     
     <!-- 控制台输出 - 人类可读格式（开发环境） -->
     <appender name="CONSOLE_TEXT" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder class="com.zjcxph.imgapi.config.PrivateJsonLogEncoder"/>
+        <encoder class="com.weepwood.imgapi.config.PrivateJsonLogEncoder"/>
     </appender>
     
     <!-- 文件输出 - JSON格式 -->
     <appender name="FILE_JSON" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>${LOG_FILE}</file>
-        <encoder class="com.zjcxph.imgapi.config.PrivateJsonLogEncoder"/>
+        <encoder class="com.weepwood.imgapi.config.PrivateJsonLogEncoder"/>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>${LOG_FILE}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
             <maxFileSize>10MB</maxFileSize>
@@ -68,12 +68,12 @@
     </springProfile>
     
     <!-- 应用日志级别 -->
-    <logger name="com.zjcxph.imgapi" level="INFO" additivity="false">
+    <logger name="com.weepwood.imgapi" level="INFO" additivity="false">
         <appender-ref ref="ASYNC_FILE"/>
     </logger>
     
     <!-- MyBatis SQL 日志（生产环境关闭） -->
-    <logger name="com.zjcxph.imgapi.mapper" level="WARN" additivity="false">
+    <logger name="com.weepwood.imgapi.mapper" level="WARN" additivity="false">
         <appender-ref ref="ASYNC_FILE"/>
     </logger>
     

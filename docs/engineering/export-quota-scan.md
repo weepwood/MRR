@@ -1,6 +1,6 @@
 # 导出临时目录配额核算
 
-关联 #501，Parent #171；风险 P1。负责人 Codex；分支 `codex/171-export-quota-scan`；worktree `D:/Project/CodexWorkTress/export-quota-scan/MRR`；状态进行中。基线 `origin/main / 2b03f9c8`。
+关联 #501，Parent #171；风险 P1。负责人 Codex；分支 `codex/171-export-quota-scan`；worktree `worktrees/export-quota-scan/MRR`；状态进行中。基线 `origin/main / 2b03f9c8`。
 
 ## 调查与计划
 

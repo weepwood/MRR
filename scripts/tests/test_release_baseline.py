@@ -53,7 +53,7 @@ class ReleaseBaselineTest(unittest.TestCase):
             """<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>com.zjcxph</groupId>
+  <groupId>com.weepwood</groupId>
   <artifactId>imgapi</artifactId>
   <version>${revision}</version>
   <properties>

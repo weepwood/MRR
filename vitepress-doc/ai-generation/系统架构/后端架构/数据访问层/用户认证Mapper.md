@@ -2,16 +2,16 @@
 
 
 **本文档引用的文件**
-- [AuthUserMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java)
-- [AuthUser.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java)
-- [AuthRoleMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthRoleMapper.java)
-- [AuthRole.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java)
-- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java)
-- [AuthService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/AuthService.java)
-- [UserController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java)
-- [PasswordUtil.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/PasswordUtil.java)
-- [JwtUtil.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java)
-- [AuthContext.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java)
+- [AuthUserMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java)
+- [AuthUser.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java)
+- [AuthRoleMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthRoleMapper.java)
+- [AuthRole.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java)
+- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java)
+- [AuthService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/AuthService.java)
+- [UserController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java)
+- [PasswordUtil.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/PasswordUtil.java)
+- [JwtUtil.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java)
+- [AuthContext.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java)
 - [schema-postgresql.sql](file://backend-repo/src/main/resources/schema-postgresql.sql)
 
 
@@ -67,13 +67,13 @@ ServiceImpl --> AuthContext
 ```
 
 **图表来源**
-- [UserController.java:27-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L95)
-- [AuthServiceImpl.java:25-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L25-L151)
-- [AuthUserMapper.java:13-78](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L13-L78)
+- [UserController.java:27-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L95)
+- [AuthServiceImpl.java:25-151](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L25-L151)
+- [AuthUserMapper.java:13-78](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L13-L78)
 
 **章节来源**
-- [UserController.java:27-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L27-L95)
-- [AuthServiceImpl.java:25-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L25-L151)
+- [UserController.java:27-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L27-L95)
+- [AuthServiceImpl.java:25-151](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L25-L151)
 
 ## 核心组件
 用户认证Mapper包含以下核心组件：
@@ -125,7 +125,7 @@ MR_AUTH_ROLE ||--o{ MR_AUTH_USER : "role_code"
 | updatedAt | LocalDateTime | 更新时间 | 否 |
 
 **章节来源**
-- [AuthUser.java:13-134](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L13-L134)
+- [AuthUser.java:13-134](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L13-L134)
 - [schema-postgresql.sql:49-59](file://backend-repo/src/main/resources/schema-postgresql.sql#L49-L59)
 
 ## 架构概览
@@ -156,9 +156,9 @@ Controller-->>Client : 返回JWT令牌
 ```
 
 **图表来源**
-- [UserController.java:38-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L38-L47)
-- [AuthServiceImpl.java:36-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L36-L62)
-- [AuthUserMapper.java:16-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L16-L29)
+- [UserController.java:38-47](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L38-L47)
+- [AuthServiceImpl.java:36-62](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L36-L62)
+- [AuthUserMapper.java:16-29](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L16-L29)
 
 ## 详细组件分析
 
@@ -179,7 +179,7 @@ AuthUserMapper接口定义了用户认证相关的所有数据库操作方法：
 1. **新增用户**：支持用户注册和系统初始化
 
 **章节来源**
-- [AuthUserMapper.java:14-78](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L14-L78)
+- [AuthUserMapper.java:14-78](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L14-L78)
 
 ### SQL查询语义分析
 
@@ -213,7 +213,7 @@ WHERE u.username = #{username}
 - 自动处理Java类型与数据库类型的转换
 
 **章节来源**
-- [AuthUserMapper.java:16-59](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L16-L59)
+- [AuthUserMapper.java:16-59](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L16-L59)
 
 ### 用户状态管理
 系统实现了完整的用户状态管理机制：
@@ -231,8 +231,8 @@ note right of deleted : 逻辑删除<br/>不参与认证
 ```
 
 **图表来源**
-- [AuthUserMapper.java:71-72](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L71-L72)
-- [AuthServiceImpl.java:49-51](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L49-L51)
+- [AuthUserMapper.java:71-72](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L71-L72)
+- [AuthServiceImpl.java:49-51](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L49-L51)
 
 ### 权限管理系统
 权限通过CSV格式存储在角色表中，用户实体提供权限解析功能：
@@ -257,12 +257,12 @@ ReturnList --> End
 ```
 
 **图表来源**
-- [AuthUser.java:116-128](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L116-L128)
-- [AuthServiceImpl.java:136-145](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L136-L145)
+- [AuthUser.java:116-128](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L116-L128)
+- [AuthServiceImpl.java:136-145](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L136-L145)
 
 **章节来源**
-- [AuthUser.java:116-132](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthUser.java#L116-L132)
-- [AuthRole.java:6-53](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/AuthRole.java#L6-L53)
+- [AuthUser.java:116-132](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthUser.java#L116-L132)
+- [AuthRole.java:6-53](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/AuthRole.java#L6-L53)
 
 ### 认证流程实现
 
@@ -289,12 +289,12 @@ C-->>U : 返回认证结果
 ```
 
 **图表来源**
-- [AuthServiceImpl.java:36-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L36-L62)
-- [PasswordUtil.java:17-22](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/PasswordUtil.java#L17-L22)
+- [AuthServiceImpl.java:36-62](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L36-L62)
+- [PasswordUtil.java:17-22](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/PasswordUtil.java#L17-L22)
 
 **章节来源**
-- [AuthServiceImpl.java:36-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L36-L62)
-- [PasswordUtil.java:10-22](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/PasswordUtil.java#L10-L22)
+- [AuthServiceImpl.java:36-62](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L36-L62)
+- [PasswordUtil.java:10-22](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/PasswordUtil.java#L10-L22)
 
 ### 数据访问模式
 
@@ -313,7 +313,7 @@ C-->>U : 返回认证结果
 2. **默认值处理**：数据库层面设置默认状态和时间戳
 
 **章节来源**
-- [AuthUserMapper.java:16-76](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L16-L76)
+- [AuthUserMapper.java:16-76](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L16-L76)
 
 ## 依赖关系分析
 
@@ -334,8 +334,8 @@ AuthUser --> AuthRole[AuthRole实体]
 ```
 
 **图表来源**
-- [AuthUserMapper.java:3-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L3-L11)
-- [AuthServiceImpl.java:28-34](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L28-L34)
+- [AuthUserMapper.java:3-11](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L3-L11)
+- [AuthServiceImpl.java:28-34](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L28-L34)
 
 ### 外部依赖
 - **MyBatis框架**：提供ORM映射和SQL执行
@@ -344,8 +344,8 @@ AuthUser --> AuthRole[AuthRole实体]
 - **Apache Commons Codec**：提供SHA-256加密
 
 **章节来源**
-- [AuthUserMapper.java:4-8](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L4-L8)
-- [PasswordUtil.java:3](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/PasswordUtil.java#L3)
+- [AuthUserMapper.java:4-8](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L4-L8)
+- [PasswordUtil.java:3](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/PasswordUtil.java#L3)
 
 ## 性能考虑
 
@@ -376,7 +376,7 @@ AuthUser --> AuthRole[AuthRole实体]
 
 **章节来源**
 - [schema-postgresql.sql:81-82](file://backend-repo/src/main/resources/schema-postgresql.sql#L81-L82)
-- [JwtUtil.java:14-17](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/JwtUtil.java#L14-L17)
+- [JwtUtil.java:14-17](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/JwtUtil.java#L14-L17)
 
 ## 故障排除指南
 
@@ -403,8 +403,8 @@ AuthUser --> AuthRole[AuthRole实体]
 3. **测试边界条件**：验证空值和特殊字符处理
 
 **章节来源**
-- [AuthServiceImpl.java:41-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L41-L54)
-- [AuthUserMapper.java:61-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L61-L62)
+- [AuthServiceImpl.java:41-54](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L41-L54)
+- [AuthUserMapper.java:61-62](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L61-L62)
 
 ## 结论
 用户认证Mapper设计合理，实现了清晰的职责分离和良好的扩展性。通过LEFT JOIN关联查询、完善的权限管理、安全的密码处理和高效的数据库访问模式，构建了一个健壮的用户认证系统。建议在生产环境中重点关注数据库索引优化、JWT密钥管理和密码策略的安全性配置。

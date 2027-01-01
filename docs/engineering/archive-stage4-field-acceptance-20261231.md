@@ -7,8 +7,8 @@
 在仓库根目录执行：
 
 ```bash
-cd /Volumes/data/Codex/MRR/Source
-python3 scripts/build_field_acceptance_package.py --output /Volumes/data/Codex/MRR/Resources/本地产物
+cd "$(git rev-parse --show-toplevel)"
+python3 scripts/build_field_acceptance_package.py --output "${MRR_WORK:?请设置仓库外的临时目录}/field-acceptance"
 ```
 
 生成目录和压缩包：

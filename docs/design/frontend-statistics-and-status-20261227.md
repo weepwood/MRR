@@ -20,7 +20,7 @@
 
 - 本轮只改读取、展示和交互。复用原 API、Store、请求取消机制、Element Plus、Mrr 组件和设计令牌。没有变更接口、数据表、权限判定、审计、医院数据或部署，也没有增加依赖。后端专项由另一会话独立提交，沿用同一仓库短时写入锁。
 - [筛选栏](../../frontend-fantastic-admin/src/components/MrrFilterBar/index.vue)的草稿提示和[分页](../../frontend-fantastic-admin/src/components/MrrDataTablePanel/TablePagination.vue)的自选条数按页启用。患者页沿用已有 [useCrudList](../../frontend-fantastic-admin/src/composables/useCrudList.ts) 的提交快照。预览未提交值不改变导出条件。既有授权与会话失效清空逻辑继续生效。
-- [计数格式](../../frontend-fantastic-admin/src/utils/display-format.ts)只在需要区分未知和零的字段使用。[可用性展示](../../frontend-fantastic-admin/src/features/monitoring/availability.ts)按实际覆盖时长显示结果，校验状态、时区和日期。运维样本按现有 [服务](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/OperationsHistoryService.java)与[查询](../../backend-repo/src/main/java/com/zjcxph/imgapi/repository/OperationsHistoryRepository.java)的区间及顺序读取。采样时间和依赖检查时间分开显示。考虑到总改动规模，统计明细、统计概览与病案数据、患者、可用性和运维历史拆为五个提交，逐个验证回退。
+- [计数格式](../../frontend-fantastic-admin/src/utils/display-format.ts)只在需要区分未知和零的字段使用。[可用性展示](../../frontend-fantastic-admin/src/features/monitoring/availability.ts)按实际覆盖时长显示结果，校验状态、时区和日期。运维样本按现有 [服务](../../backend-repo/src/main/java/com/weepwood/imgapi/service/OperationsHistoryService.java)与[查询](../../backend-repo/src/main/java/com/weepwood/imgapi/repository/OperationsHistoryRepository.java)的区间及顺序读取。采样时间和依赖检查时间分开显示。考虑到总改动规模，统计明细、统计概览与病案数据、患者、可用性和运维历史拆为五个提交，逐个验证回退。
 - [焦点恢复](../../frontend-fantastic-admin/src/components/AppError/focus.ts)只在重试按钮卸载、没有其他活动控件时生效。复核连续失败、用户转移焦点、切换条件、卸载、迟到响应和权限失效。检查新增及受影响的测试输入、断言和等待条件，保留原断言强度，使用合成数据和本地隔离端口。
 - 在默认动效下由 1440 像素切到 350 像素，运维区标题一度滚到视口上方 613 像素。展开并聚焦后等两次动画帧再定位，复测标题距顶部 71 像素。期间若用户移走焦点、自行滚动或切换页签，取消定位。按实际 DOM 位置和固定栏下缘断言，另查只读路径没有运维写入。以上规格、代码和测试均由 AI 自审，未取得独立审批。
 

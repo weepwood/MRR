@@ -9,7 +9,7 @@
 ## 2026-11-24 本地接续（#763，P1）
 
 - #764 已 squash 合并至 main 3bc4a36cffd062804178c6ab31e291b7bccb0e74；governance 45417633142、quality 45417635601 的 scope/pr-gate 成功；文档范围其他任务按计划跳过。原快照保留。
-- #763 从 78290f25 接手，专属本地 worktree `/Volumes/data/Project/MRR-worktrees/230-migration-source-cache-eviction`，分支 `fix/230-migration-source-cache-eviction`；34b41afb 同步最新 main，仅两处文档冲突已处理。
+- #763 从 78290f25 接手，专属本地 worktree `worktrees/230-migration-source-cache-eviction`，分支 `fix/230-migration-source-cache-eviction`；34b41afb 同步最新 main，仅两处文档冲突已处理。
 - 测试先提交 a7990828，Java 21 / Maven Wrapper 定向 RED 实际运行 25 项，1 失败（success 被误标 retry_wait）、1 错误（afterCommit 异常外溢）、0 跳过；原 Mockito 严格参数夹具已修复。
 - 实现 9ffe44a1：各缓存分别隔离 RuntimeException，继续清理剩余缓存，日志仅固定缓存名和异常类型；不改变已完成迁移结果、权限、SQL、TTL 或零行更新既有语义。GREEN 同一专项 25 项，0 失败/错误/跳过（本地 Java 21，`./mvnw -o -B -ntp -Dtest=MigrationServiceImplTest test`）。
 - 状态：本地修复完成，最新远端 CI 待核验；未执行 PG16 集成、生产迁移、现场吞吐或正式发布。失效失败的单个缓存仍可能在 TTL 内保留旧值；在途旧查询回填以及每次遍历成本尚未解决，不能宣称完全一致性。合并前核对最新 head、main、P1 必需检查和风险；必要时另立统一缓存专项，不扩展到无关模块。
@@ -84,70 +84,70 @@
 
 ## 04.2 统一影像网关专项
 
-- #230 P1 分支 `fix/230-gateway-pending-stream`（专属 worktree `/Volumes/data/Project/MRR-worktrees/230-gateway-pending-stream`），从 main 3bc4a36c 建立。异步调度拒绝前已打开上游影像流，原回调未运行导致资源泄漏。e6967007 实际 RED 4项/1失败；a204eed7 采用 Spring MVC CallableProcessingInterceptor 与原 try-with-resources 所有权交接，完成/超时/错误时仅关闭尚未被任务领取的流；外部未启动任务记录一次 FAILED 审计，晚到任务不再读流。GREEN 14项，扩展26项均零失败/错误/跳过。#765 已合并 c0b0f51e，最新 CI 证据见 04.3。
+- #230 P1 分支 `fix/230-gateway-pending-stream`（专属 worktree `worktrees/230-gateway-pending-stream`），从 main 3bc4a36c 建立。异步调度拒绝前已打开上游影像流，原回调未运行导致资源泄漏。e6967007 实际 RED 4项/1失败；a204eed7 采用 Spring MVC CallableProcessingInterceptor 与原 try-with-resources 所有权交接，完成/超时/错误时仅关闭尚未被任务领取的流；外部未启动任务记录一次 FAILED 审计，晚到任务不再读流。GREEN 14项，扩展26项均零失败/错误/跳过。#765 已合并 c0b0f51e，最新 CI 证据见 04.3。
 - 保留既有权限、票据、审计、来源顺序和 direct 默认配置。已开始的任务仍负责关闭源，不提前释放许可。真实 Tomcat 客户端断开、现场并发和大文件 Range 未验收；当前网关为全量200流，不伪造206。遗留 OSS 管理签名URL及直连页面需区分管理端与受控病案下发，单独核对兼容。回滚独立 revert。
-- #230 P1 分支 `fix/230-active-legacy-image-urls`，worktree `/Volumes/data/Project/MRR-worktrees/230-active-legacy-image-urls`。fb6836af 实际 RED 40项/2失败：软删除影像仍返回普通URL和OSS签名。修复复用 ScanService/ScanMapper.findActiveByIds，不读缓存的无过滤记录；普通URL、旧OSS跳转和单记录签名拒绝删除/不存在/非法ID，有效记录保留原行为。扩展66项全部通过；新增实际 PG16 有效/删除记录查询测试，PR #767 已合并 297419bf，head 898e14b6，governance 45422378378、quality 45422378563 成功，实际1141单测、145 PG16集成（ScanMapper 15项）均零失败/错误/跳过。遗留四段路径 `/api/v1/img/image/{BAH}/{BRXH}/{FOLDER}/{FILENAME}` 仍使用路径参数，开发者兼容允许名单依赖此入口；不得在没有调用方证据时直接关闭，下一步设计有界有效记录定位/受控退役及日志脱敏。OSS目录浏览/迁移日志签名与普通调阅分开核对。影像网关当前流式200，不支持Range；导出文件的 HttpByteRange 依赖可随机访问文件，不直接复用到未验证的多来源流。后续应按实际所选来源长度和能力支持单区间、416/If-Range、断开关闭及鉴权审计，不做无界跳读或虚假206。回滚独立 revert。
+- #230 P1 分支 `fix/230-active-legacy-image-urls`，worktree `worktrees/230-active-legacy-image-urls`。fb6836af 实际 RED 40项/2失败：软删除影像仍返回普通URL和OSS签名。修复复用 ScanService/ScanMapper.findActiveByIds，不读缓存的无过滤记录；普通URL、旧OSS跳转和单记录签名拒绝删除/不存在/非法ID，有效记录保留原行为。扩展66项全部通过；新增实际 PG16 有效/删除记录查询测试，PR #767 已合并 297419bf，head 898e14b6，governance 45422378378、quality 45422378563 成功，实际1141单测、145 PG16集成（ScanMapper 15项）均零失败/错误/跳过。遗留四段路径 `/api/v1/img/image/{BAH}/{BRXH}/{FOLDER}/{FILENAME}` 仍使用路径参数，开发者兼容允许名单依赖此入口；不得在没有调用方证据时直接关闭，下一步设计有界有效记录定位/受控退役及日志脱敏。OSS目录浏览/迁移日志签名与普通调阅分开核对。影像网关当前流式200，不支持Range；导出文件的 HttpByteRange 依赖可随机访问文件，不直接复用到未验证的多来源流。后续应按实际所选来源长度和能力支持单区间、416/If-Range、断开关闭及鉴权审计，不做无界跳读或虚假206。回滚独立 revert。
 
 ## 04.3 受控影像来源诊断
 
-- #230/#636 P1 分支 `fix/230-controlled-source-diagnostics`，worktree `/Volumes/data/Project/MRR-worktrees/230-controlled-source-diagnostics`。6b6edf25 实际 RED 1项/1失败：旧 direct HEAD 跟随重定向，访问跳转目标。修复拒绝3xx并区分权限拒绝、不存在、超时、繁忙、HTTP失败；保留 direct 模式兼容，不自动切换。
+- #230/#636 P1 分支 `fix/230-controlled-source-diagnostics`，worktree `worktrees/230-controlled-source-diagnostics`。6b6edf25 实际 RED 1项/1失败：旧 direct HEAD 跟随重定向，访问跳转目标。修复拒绝3xx并区分权限拒绝、不存在、超时、繁忙、HTTP失败；保留 direct 模式兼容，不自动切换。
 - gateway 诊断复用 ImageContentMapper.findActiveById（软删除/不存在不探测）、PathDO.fromScan、ResolvedImageStorage 的实际有序候选、现有认证和并发许可；每个尝试返回固定来源与错误分类，选中流立即关闭，不签发 URL、不额外 HEAD。OSS SDK 状态、Nginx 403、NAS 文件与许可、超时、脱敏及诊断权限专项实际 GREEN 21项，扩展37项零失败/错误/跳过。
 - 探测范围 OPEN_AND_CLOSE，只证明流可打开关闭，不验证完整内容或真实网络吞吐；源适配器现有超时和许可保持，NAS 文件系统及 SDK 关闭可能阻塞/读取剩余数据，尚无统一硬截止时间。无真实病案/生产源访问，不声称现场验证。PR #766 已合并 f5ccc03f，最新 head 85007d4f，governance 45421600547、quality 45421600674 成功，实际1137单测及144 PG16集成均零失败/错误/跳过；回滚独立 revert，不改配置、数据、来源优先级或权限。
 - #763 已合并 8c68eca9；最新 head 8ee2307a，governance 45420699666、quality 45420061742 实际1129单测、144 PostgreSQL16.16集成，零失败/错误/跳过。#765 已合并 c0b0f51e，head c36379a8，governance 45421013514、quality 45421013440 实际1131单测零失败/错误/跳过，PG16按范围跳过（无数据库改动）。两项均为 AI 自审非独立审批。现场吞吐、真实 Tomcat 断开、Range、旧直连管理端兼容和来源网络隔离仍未完成。
 
 ## 04.2 影像 Range 首批（2026-11-24）
 
-- #230 P1，分支 `feat/230-image-range`，worktree `/Volumes/data/Project/MRR-worktrees/230-image-range`。68bc3350 实际 RED 5项/1失败（真实临时文件经NAS适配器，Range返回200）；5e68e84b 引入同一打开句柄长度/定位及内外网关共用响应协议。同步 main 297419bf 后，本地47项零失败/错误/跳过，Java21 Maven Wrapper；#768 已合并 479712c1，head 1ea4c43a，governance 45423606714、quality 45423606729 成功，实际1145单测、145 PG16集成均零失败/错误/跳过。
+- #230 P1，分支 `feat/230-image-range`，worktree `worktrees/230-image-range`。68bc3350 实际 RED 5项/1失败（真实临时文件经NAS适配器，Range返回200）；5e68e84b 引入同一打开句柄长度/定位及内外网关共用响应协议。同步 main 297419bf 后，本地47项零失败/错误/跳过，Java21 Maven Wrapper；#768 已合并 479712c1，head 1ea4c43a，governance 45423606714、quality 45423606729 成功，实际1145单测、145 PG16集成均零失败/错误/跳过。
 - LOCAL/NAS 使用 FileChannel 获取实际打开文件长度、单区间有界读取、206/416、后缀区间、无整图缓存，保留许可所有权及异步流释放。Nginx/HTTP/OSS 从实际 GET 元数据获取长度（未知则不发送），不做额外HEAD，不依据可能过期的数据库长度。非随机访问源忽略Range返回200/Accept-Ranges:none；多区间、未知单位、任何无法校验的If-Range保守200。未提供强ETag或Last-Modified，不声称支持跨版本断点续传。外部先授权再读，成功及失败审计不变，416关闭流。
 - 已执行真实本地临时文件/模拟NAS配置、模拟远端响应、客户端输出异常、异步拒绝与外部审计；非真实医院NAS/OSS/Nginx、Tomcat中断、Windows及大文件吞吐验收。远端原生Range、可靠强校验器、流中内容变动与全局超时仍待专项。独立revert，不改数据库、配置或默认下发模式。
 
 ## 04.2 遗留直连治理首批（2026-11-24）
 
-- #230/#350 P1，分支 `fix/230-legacy-image-lookup`，worktree `/Volumes/data/Project/MRR-worktrees/230-legacy-image-lookup`。5b0fd20c 实际 RED 16项/1失败（无有效记录仍能打开影像）；548995b0 通过 ImageContentMapper 精确匹配 BAH/BRXH/folder/filename，利用现有索引，LIMIT 2、3秒查询超时，拒绝无有效记录404、歧义409及非法路径400。高位病案号无法由四段路径确认上架号时拒绝，不猜测病案。保持已有路由和权限，使用完整 Scan 记录及统一来源解析，绑定审计目标，不再直接拼接物理路径。
+- #230/#350 P1，分支 `fix/230-legacy-image-lookup`，worktree `worktrees/230-legacy-image-lookup`。5b0fd20c 实际 RED 16项/1失败（无有效记录仍能打开影像）；548995b0 通过 ImageContentMapper 精确匹配 BAH/BRXH/folder/filename，利用现有索引，LIMIT 2、3秒查询超时，拒绝无有效记录404、歧义409及非法路径400。高位病案号无法由四段路径确认上架号时拒绝，不猜测病案。保持已有路由和权限，使用完整 Scan 记录及统一来源解析，绑定审计目标，不再直接拼接物理路径。
 - d2eec5f0 实际 RED 9项/1失败（网关模式仍返回 OSS 签名）；67f7e24c 网关模式旧单记录签名接口返回409，direct 模式保留原行为。管理端目录浏览、迁移日志等其他签名入口不在本批改动范围，须单独核验调用方和权限。
 - e4df1511 同步 #768 后复用 ImageContentResponse，统一真实长度、Range及关闭语义；最终定向43项零失败/错误/跳过，之前扩展45项通过。#769 原head 8f4c1fd0，quality 45425139606：1147单测通过、146 PG16中1失败；本地全新PG16.16实际复现16项1失败。JdbcTemplate写入绕过MyBatis事务内一级缓存；补充SQL实际候选数3的断言、清理测试会话缓存后仍严格要求LIMIT 2，PG16全部16项通过（0失败/错误/跳过），业务SQL不改。已合并 #769：35bbae75，head be2269ac，governance 45426127129、quality 45426127420 成功，1147单测、146 PG16集成零失败/错误/跳过。未进行真实旧客户端现场兼容验收，不关闭原路由；独立revert，不改数据库或生产配置。
 
 ## 04.3 来源超时与取消首批（2026-11-24）
 
-- #230/#636/#350 P1，分支 `fix/230-source-cancellation`，worktree `/Volumes/data/Project/MRR-worktrees/230-source-cancellation`。848bfb49 实际 RED 6项/2失败（取消后仍回源，未读OSS流关闭未abort）；9ddc4731 引入单次来源解析/open/size共享单调时钟预算，默认120秒（ARCHIVE_IMAGE_SOURCE_OPEN_BUDGET），约束许可等待、HTTP/Nginx请求及OSS API调用/attempt超时。取消保留线程中断并停止回源；过预算返回的迟到流立即关闭，许可随关闭释放。
+- #230/#636/#350 P1，分支 `fix/230-source-cancellation`，worktree `worktrees/230-source-cancellation`。848bfb49 实际 RED 6项/2失败（取消后仍回源，未读OSS流关闭未abort）；9ddc4731 引入单次来源解析/open/size共享单调时钟预算，默认120秒（ARCHIVE_IMAGE_SOURCE_OPEN_BUDGET），约束许可等待、HTTP/Nginx请求及OSS API调用/attempt超时。取消保留线程中断并停止回源；过预算返回的迟到流立即关闭，许可随关闭释放。
 - OSS未读/部分读取关闭时abort，完整消费正常close，连接获取超时10秒；b54c3a44 同步 #768 解决 OssObjectReader 冲突，保留实际GET长度和取消包装。首轮30项、同步后联合49项零失败/错误/跳过；SDK关闭行为模拟验证、NAS迟到流为模拟，不是实际网络阻塞验收。
 - 预算不是流式正文传输、SDK关闭或原生文件系统调用的硬截止时间。NAS不可中断阻塞、真实连接池回收与断开、按节点熔断/半开及现场压测尚未完成，避免把404/权限失败当成全局来源故障。不变更来源优先级、权限、默认下发模式或生产配置。原head 8f1ff624：governance 45425159179、quality 45425159324 成功，1148单测、145 PG16集成零失败/错误/跳过；同步 #769 后须核验新CI；独立revert。
 
 ## 03 合成扫描性能实验（2026-11-24）
 
-- #99/#350，分支 `perf/99-synthetic-query-lab`，worktree `/Volumes/data/Project/MRR-worktrees/99-synthetic-query-lab`。新增独立实验工具、实际百万行PG16证据和现有缓存并发回源基准，详见 [合成扫描实验](synthetic-scan-benchmark-2026-11-24.md)。实际100万扫描/1万主档，两个表达式索引构建、同页及1/8客户端pgbench完成；完善脚本后1万行冒烟成功；两实例停止。真实Caffeine代理+模拟Mapper 8冷回源/8热零回源，ScanServiceCacheTest 7项通过。1000万/3000万、同键回源合并、真实端到端/现场容量仍待验证。不改生产、现有索引脚本和演示造数上限，独立revert。
+- #99/#350，分支 `perf/99-synthetic-query-lab`，worktree `worktrees/99-synthetic-query-lab`。新增独立实验工具、实际百万行PG16证据和现有缓存并发回源基准，详见 [合成扫描实验](synthetic-scan-benchmark-2026-11-24.md)。实际100万扫描/1万主档，两个表达式索引构建、同页及1/8客户端pgbench完成；完善脚本后1万行冒烟成功；两实例停止。真实Caffeine代理+模拟Mapper 8冷回源/8热零回源，ScanServiceCacheTest 7项通过。1000万/3000万、同键回源合并、真实端到端/现场容量仍待验证。不改生产、现有索引脚本和演示造数上限，独立revert。
 - #770 已合并 20d29651，head 165c0558，governance 45426949813、quality 45426949942 成功，实际1150单测、146 PG16集成，零失败/错误/跳过。其他待合并分支以实际GitHub为准。
 
 ## 04.3 影像正文传输预算（2026-11-24）
 
-- #230/#350 P1，分支 `fix/230-image-transfer-budget`，worktree `/Volumes/data/Project/MRR-worktrees/230-image-transfer-budget`，56d2ccc4 实际RED 5项/1失败（超过截止时间返回的字节仍写出）；4c60fc59 采用单调时钟及16KiB逐块读写、前后预算/中断检查，默认 `ARCHIVE_IMAGE_SOURCE_TRANSFER_BUDGET=PT120S`，从构造响应起含异步等待。d04011ce 同步 main 20d29651 保留打开/正文两项配置，最终35项零失败/错误/跳过；外部失败审计与流关闭保留。所有网关含旧路径复用现有协议。
+- #230/#350 P1，分支 `fix/230-image-transfer-budget`，worktree `worktrees/230-image-transfer-budget`，56d2ccc4 实际RED 5项/1失败（超过截止时间返回的字节仍写出）；4c60fc59 采用单调时钟及16KiB逐块读写、前后预算/中断检查，默认 `ARCHIVE_IMAGE_SOURCE_TRANSFER_BUDGET=PT120S`，从构造响应起含异步等待。d04011ce 同步 main 20d29651 保留打开/正文两项配置，最终35项零失败/错误/跳过；外部失败审计与流关闭保留。所有网关含旧路径复用现有协议。
 - 预算为协作式截止，不能强行结束已阻塞的原生读、网络写或close；已提交的响应不能改写为新HTTP错误。未完成真实Tomcat/Windows/NAS/OSS中断、连接池及大文件压力验收。无权限、来源顺序或生产配置变更，独立revert。#770已合并20d29651，最新165c0558，governance45426949813、quality45426949942，1150单测、146 PG16均零失败/错误/跳过。
 
 ## 04.3 NAS原生打开隔离与节点熔断（2026-11-24）
 
-- #230/#350 P1，分支 `fix/230-nas-open-isolation`，worktree `/Volumes/data/Project/MRR-worktrees/230-nas-open-isolation`。25a46204 实际RED 4项1错误（等待原生模拟阻塞的请求未及时返回）；cfaa8930 有界独立线程池与每配置节点槽位，默认 `ARCHIVE_IMAGE_SOURCE_NAS_OPEN_TIMEOUT=PT30S` 且受打开共享预算约束，取消/超时后迟到结果由工作线程关闭，源许可不提前释放。全局工作线程上限沿用nasMaxConcurrency，节点槽位按配置节点数分配（至少1）；节点数超过全局工作线程数时不能保证每个健康节点有独立线程。
+- #230/#350 P1，分支 `fix/230-nas-open-isolation`，worktree `worktrees/230-nas-open-isolation`。25a46204 实际RED 4项1错误（等待原生模拟阻塞的请求未及时返回）；cfaa8930 有界独立线程池与每配置节点槽位，默认 `ARCHIVE_IMAGE_SOURCE_NAS_OPEN_TIMEOUT=PT30S` 且受打开共享预算约束，取消/超时后迟到结果由工作线程关闭，源许可不提前释放。全局工作线程上限沿用nasMaxConcurrency，节点槽位按配置节点数分配（至少1）；节点数超过全局工作线程数时不能保证每个健康节点有独立线程。
 - ce29e67f 仅对NAS实际进入原生调用后的超时计数，默认3次超时/30秒冷却/单探针半开；成功恢复，旧代际不改变新状态，文件缺失、访问拒绝、未开始I/O的排队或许可饱和不触发熔断，半开中性结果不证明恢复。状态局限于本进程配置节点，重启清零，固定安全分类，不泄露根目录。
 - 同步main 20d29651 后联合34项出现2错误，其中真实原因是成功交接后节点槽位释放竞争，另一个为Mockito连带未完成stub；b70abe57 以一次性释放及调用方成功移交同步处理，保留原资源许可，最终34项零失败/错误/跳过。首轮26项与熔断28项通过。真实Windows/NAS native阻塞、正文read/write/close不可中断、更多节点并发、网络源熔断尚未验收，不承诺操作系统硬取消。独立revert，无生产配置、来源顺序或权限修改。#770已合并20d29651，最新165c0558，1150单测/146 PG16通过；本PR最新CI待核验。
 
 ## 03 同键并发回源合并（2026-11-24）
 
-- #99/#350 P1，`perf/99-scan-single-flight`，worktree `/Volumes/data/Project/MRR-worktrees/99-scan-single-flight`。#771已合并 e17d87e1，head d1b2cbe6，governance45428334878、quality45428335084，1151单测零失败，PG16按范围跳过，CI实测冷键8次/热键0次回源。fb40719e实际RED 9项1失败，预期1实际8；cd38d173复用GenerationAwareScanCache同代际同键加载，最多1000个在途登记（满后按普通查询执行）、数据库查询不持有全局锁；五个原注解使用自定义同步加载，空/空列表/零条ArchiveLookupResult不缓存，异常通知等待者并移除登记，旧代际不加入新请求或回填。未更改缓存键、TTL、签名缓存及DB语义。
+- #99/#350 P1，`perf/99-scan-single-flight`，worktree `worktrees/99-scan-single-flight`。#771已合并 e17d87e1，head d1b2cbe6，governance45428334878、quality45428335084，1151单测零失败，PG16按范围跳过，CI实测冷键8次/热键0次回源。fb40719e实际RED 9项1失败，预期1实际8；cd38d173复用GenerationAwareScanCache同代际同键加载，最多1000个在途登记（满后按普通查询执行）、数据库查询不持有全局锁；五个原注解使用自定义同步加载，空/空列表/零条ArchiveLookupResult不缓存，异常通知等待者并移除登记，旧代际不加入新请求或回填。未更改缓存键、TTL、签名缓存及DB语义。
 - 实际53项定向通过（ScanServiceCacheTest、MigrationServiceImplTest、ScanServiceArchiveLookupTest、ArchiveExportSummaryServiceTest），模拟Mapper冷并发8→1、热0；新代际不等待旧阻塞加载、异常/空结果后重查均通过。非真实端到端吞吐；等待者受首请求实际SQL耗时约束，不声称独立硬超时。同步main dae8bef7，最新CI待验收；独立revert，无生产变更。
 
 ## 04.3 HTTP/Nginx 正文停发及实际SDK中止（2026-11-24）
 
-- #230/#350 P1，分支 `fix/230-http-body-idle-timeout`，worktree `/Volumes/data/Project/MRR-worktrees/230-http-body-idle-timeout`。e5dc75a0 实际RED 2项1错误：loopback HTTP 返回响应头及首字节后停发，原BodyHandlers.ofInputStream读取不能在3秒内完成。7e4668bd 用JDK BodySubscriber单次需求、2项有界事件队列、空闲读取超时，复用各节点既有readTimeout，取消subscription，不新增每读工作线程；保留实际长度、资源许可、认证和来源顺序。24项回归通过。
+- #230/#350 P1，分支 `fix/230-http-body-idle-timeout`，worktree `worktrees/230-http-body-idle-timeout`。e5dc75a0 实际RED 2项1错误：loopback HTTP 返回响应头及首字节后停发，原BodyHandlers.ofInputStream读取不能在3秒内完成。7e4668bd 用JDK BodySubscriber单次需求、2项有界事件队列、空闲读取超时，复用各节点既有readTimeout，取消subscription，不新增每读工作线程；保留实际长度、资源许可、认证和来源顺序。24项回归通过。
 - 增加真实AWS SDK loopback S3协议响应首字节后停发、部分读取关闭abort、下一对象在5秒内读取，非生产凭据/服务；扩展28项零失败/错误/跳过，原始测试 /tmp/mrr-http-oss-final.log。仅证明本机HTTP/SDK路径，并非真实Nginx/NAS/OSS多节点连接池压力或正文网络写硬截止。网络来源按节点熔断待#773合并后复用其状态逻辑，避免建立第二套机制。同步main dae8bef7，最新CI待验收；独立revert，无生产改动。
 
 ## 09 导出断点续传与逐块取消（2026-11-24）
 
-- #171/#519/#523/#524/#350 P1，分支 `fix/230-export-download-if-range`，worktree `/Volumes/data/Project/MRR-worktrees/230-export-download-if-range`。0fb988c7实际RED 1项1失败（旧If-Range仍返回206）；9981bc59 使用已有SHA256强ETag，不匹配/无法校验回退200，匹配仍206；完整和区间下载严格按声明长度输出，提前EOF报错，下载次数日志仅异常类型。保留任务归属、权限、过期及既有单文件配额。
+- #171/#519/#523/#524/#350 P1，分支 `fix/230-export-download-if-range`，worktree `worktrees/230-export-download-if-range`。0fb988c7实际RED 1项1失败（旧If-Range仍返回206）；9981bc59 使用已有SHA256强ETag，不匹配/无法校验回退200，匹配仍206；完整和区间下载严格按声明长度输出，提前EOF报错，下载次数日志仅异常类型。保留任务归属、权限、过期及既有单文件配额。
 - a478aed7实际RED 11项1失败（PDF收到取消后读取5次，期望1）；5f0f639d 在既有readNBytes单图100MiB上限内逐块检查取消，保持输出大小限制。实际36项联合通过。b0a90bb0 新增真实本地临时NAS+loopback HTTP混合来源ZIP条目内容和PDF两页解析，扩展52项零失败/错误/跳过，覆盖任务策略、归属、恢复、失败及预检。并非真实医院混合源或并发下载配额验收；未强制中止已阻塞的原生读写。
 - #771已合并e17d87e1，#772已合并dae8bef7（1152单测/146 PG16），#773已合并8d7f2ece（1155单测/146 PG16）。本分支需同步最新main并复验后合并；独立revert，无生产改动。
 
 ## 03 多键尾延迟及千万级尝试（2026-11-24）
 
-- #99/#350 P2，`perf/99-scan-multikey-benchmark`，worktree `/Volumes/data/Project/MRR-worktrees/99-scan-multikey-benchmark`。b6b99b90 增加逐事务日志与P50/P95/P99、批次已确认进度、失败样本校验。实际10万行多键，1/8客户端65433/230263样本、P99 0.234/0.981ms，零失败、实例停止。实际1000万尝试触发360秒总预算，确认790万批次、报告incomplete且无计划，pg_ctl确认停止；3000万未启动。详见 [合成扫描基准](synthetic-scan-benchmark-2026-11-24.md)。无生产操作，独立revert，保留实验报告。
+- #99/#350 P2，`perf/99-scan-multikey-benchmark`，worktree `worktrees/99-scan-multikey-benchmark`。b6b99b90 增加逐事务日志与P50/P95/P99、批次已确认进度、失败样本校验。实际10万行多键，1/8客户端65433/230263样本、P99 0.234/0.981ms，零失败、实例停止。实际1000万尝试触发360秒总预算，确认790万批次、报告incomplete且无计划，pg_ctl确认停止；3000万未启动。详见 [合成扫描基准](synthetic-scan-benchmark-2026-11-24.md)。无生产操作，独立revert，保留实验报告。
 - #771合并e17d87e1（1151单测，PG16按范围跳过）；#772合并dae8bef7（head45943a77，governance45429093867、quality45429094026，1152单测/146 PG16）；#773合并8d7f2ece（head06e4e749，governance45429869305、quality45429869300，1155单测/146 PG16）。均为AI自审非独立审批，真实现场仍待验收。
 
 - 2026-11-25 第二次1000万实验真实COUNT确认10000000扫描、100000主档，写入372.8秒、已有表索引5919105024字节，6个索引前精确计划完成，兼容模糊COUNT触发5秒语句超时，未构建表达式索引；报告incomplete、实例确认停止。fc92747b记录该证据并仅对可选兼容COUNT明确语句超时继续其他独立测量，保留5秒上限，不视为完整验收。3000万未启动。
@@ -156,25 +156,25 @@
 
 ## 03 缓存多键并发实库回归（2026-11-25）
 
-- #99/#350 P1，`test/99-scan-cache-concurrency`，worktree `/Volumes/data/Project/MRR-worktrees/99-scan-cache-concurrency`。#774 已合并 f2056cdd，head6345e19a、governance45430947318、quality45430948538，1157单测/146 PG16均通过，CI冷8→1、热0。新增不同键独立加载回归，本地ScanServiceCacheTest 11项零失败/错误/跳过（8等待者共享一次异常、下一次加载恢复通过）；新增真实PG16 MyBatis+Spring Cache 两键16线程/64请求、两轮共128次、实际导入提交后更新可见的测试。本地单独PG16启动命令被工具安全检查拦截，未绕过，新集成用例待CI真实执行，不能宣称已通过。仅测试，独立revert，无生产操作。
+- #99/#350 P1，`test/99-scan-cache-concurrency`，worktree `worktrees/99-scan-cache-concurrency`。#774 已合并 f2056cdd，head6345e19a、governance45430947318、quality45430948538，1157单测/146 PG16均通过，CI冷8→1、热0。新增不同键独立加载回归，本地ScanServiceCacheTest 11项零失败/错误/跳过（8等待者共享一次异常、下一次加载恢复通过）；新增真实PG16 MyBatis+Spring Cache 两键16线程/64请求、两轮共128次、实际导入提交后更新可见的测试。本地单独PG16启动命令被工具安全检查拦截，未绕过，新集成用例待CI真实执行，不能宣称已通过。仅测试，独立revert，无生产操作。
 
 - 原head 2c50e95c，quality45433926281，1161单测及147真实PG16零失败/错误/跳过；新实库并发用例在CI执行通过，主线变更后再次验证。#777合并21c8b960。
 
 ## 04.3 网络节点熔断复用（2026-11-25）
 
-- #230/#350 P1，`fix/230-network-source-circuit`，worktree `/Volumes/data/Project/MRR-worktrees/230-network-source-circuit`。eba877bd 修正夹具后实际RED 6项1失败，重复OSS超时第四次仍回源；4b54789d 将NasNodeCircuit泛化为SourceNodeCircuit，HTTP按配置节点、Nginx按已验证authority、OSS按单配置endpoint/bucket各自状态，3次源故障/30秒冷却/单探针；保留NAS原隔离。只计明确连接/读超时、连接拒绝、SDK调用超时及502/503/504、声明长度提前EOF；401/403/404、许可饱和、本地预算耗尽、取消/提前close中性；完整正文或成功HEAD才确认恢复。无新增依赖或公开节点地址。
+- #230/#350 P1，`fix/230-network-source-circuit`，worktree `worktrees/230-network-source-circuit`。eba877bd 修正夹具后实际RED 6项1失败，重复OSS超时第四次仍回源；4b54789d 将NasNodeCircuit泛化为SourceNodeCircuit，HTTP按配置节点、Nginx按已验证authority、OSS按单配置endpoint/bucket各自状态，3次源故障/30秒冷却/单探针；保留NAS原隔离。只计明确连接/读超时、连接拒绝、SDK调用超时及502/503/504、声明长度提前EOF；401/403/404、许可饱和、本地预算耗尽、取消/提前close中性；完整正文或成功HEAD才确认恢复。无新增依赖或公开节点地址。
 - 本地29项及新增真实HTTP两节点503后拒绝第四次/健康节点仍读取的30项联合回归通过；同步 #775 正式合并 main 5612d503 并解决测试冲突，b85653db，最新CI待验收。#775 head f7b8e0a1，governance45432184945、quality45432184906，1159单测零失败/错误/跳过、PG16按范围跳过。未验收现场多节点、连接池压力、原生NAS正文/慢客户端硬阻塞，独立revert，不改生产。
 
 - #778已合并6454b5a4，head55d792ef，quality45435023953，1164单测及147 PG16零失败/错误/跳过。#779原head a6612f36质量45433783245实际1161单测通过，PG16按范围跳过，最新合并树待验收。
 
 ## 03 兼容模糊游标分页（2026-11-25）
 
-- #99/#350 P1，分支 `perf/99-legacy-cursor`，worktree `/Volumes/data/Project/MRR-worktrees/99-legacy-cursor`。4c90d9d9实际RED 18项1失败（精确游标忽略文件名条件）。现有 /api/v1/scan/cursor/condition 增加显式 legacyContains=true，复用旧LIKE及全部筛选谓词、id游标、size+1、不执行COUNT，3秒Mapper语句超时不变；默认精确游标仍为精确编号，遇不支持的非空筛选明确400。旧OFFSET/COUNT接口及其结果语义不变。未修改Flyway或生产索引。
+- #99/#350 P1，分支 `perf/99-legacy-cursor`，worktree `worktrees/99-legacy-cursor`。4c90d9d9实际RED 18项1失败（精确游标忽略文件名条件）。现有 /api/v1/scan/cursor/condition 增加显式 legacyContains=true，复用旧LIKE及全部筛选谓词、id游标、size+1、不执行COUNT，3秒Mapper语句超时不变；默认精确游标仍为精确编号，遇不支持的非空筛选明确400。旧OFFSET/COUNT接口及其结果语义不变。未修改Flyway或生产索引。
 - 实际51项定向零失败/错误/跳过；新增真实PG16包含/前导零/附加筛选、同页OFFSET等价测试，待CI执行。尚未迁移前端或验证千万级模糊游标的稀疏结果性能，不能声称解决旧COUNT瓶颈；后续隔离库评估pg_trgm。main 6454b5a4，#778已合并，1164单测/147 PG16通过。独立revert，无生产操作。
 
 ## 09 下载并发配额与临时文件租约（2026-11-25）
 
-- #171/#519/#523/#524/#350 P1，`fix/230-export-download-leases`，worktree `/Volumes/data/Project/MRR-worktrees/230-export-download-leases`。78d3a240修正macOS路径夹具后实际RED 2项1失败（第三次并发请求未拒绝）；17737864引入ArchiveExportTempFileManager实际FileChannel租约，默认全局8/每用户2（ARCHIVE_EXPORT_MAX_CONCURRENT_DOWNLOADS、ARCHIVE_EXPORT_MAX_CONCURRENT_DOWNLOADS_PER_USER），受现有单文件配额、权限和过期约束；活跃租约阻止过期清理，持实际句柄的长度/Range；429拒绝、416/异步拒绝/客户端写入失败释放，一次性close；复用PendingImageStream所有权拦截。
+- #171/#519/#523/#524/#350 P1，`fix/230-export-download-leases`，worktree `worktrees/230-export-download-leases`。78d3a240修正macOS路径夹具后实际RED 2项1失败（第三次并发请求未拒绝）；17737864引入ArchiveExportTempFileManager实际FileChannel租约，默认全局8/每用户2（ARCHIVE_EXPORT_MAX_CONCURRENT_DOWNLOADS、ARCHIVE_EXPORT_MAX_CONCURRENT_DOWNLOADS_PER_USER），受现有单文件配额、权限和过期约束；活跃租约阻止过期清理，持实际句柄的长度/Range；429拒绝、416/异步拒绝/客户端写入失败释放，一次性close；复用PendingImageStream所有权拦截。
 - 本地43项、9a5969ac新增全局跨用户与异步拒绝后44项零失败/错误/跳过；同步 #776 正式main 913acd6e，最新CI待验收。当前配额为单进程、仅异步导出下载入口，不覆盖其他同步下载接口；默认数值需现场负载评估，真实Windows删除语义、Tomcat慢客户端写阻塞及多实例不在本次已验收范围。独立revert，无生产变更。#776 head4a7a6959、governance45433259307、quality45433259445，1162单测/146 PG16通过。
 
 - #781已合并38ed106c，head c5a95683，quality45436736527，1169单测及148 PG16零失败/错误/跳过。
@@ -188,7 +188,7 @@
 
 ## 03 前端兼容游标及模拟场景修复（2026-11-25）
 
-- #99/#350 P2，`feat/99-records-compatible-cursor`，worktree `/Volumes/data/Project/MRR-worktrees/99-records-compatible-cursor`。#781 已合并38ed106c，1169单测/148真实PG16通过。eca7435a 实际RED 6项1失败；f5a4ae57 接入 legacyContains 显式选择、提交条件快照、游标重置及加载保护，默认精确、旧模式条件不混用，不新增COUNT。记录页原已使用游标。演示数据补充SQL LIKE及前导零语义。
+- #99/#350 P2，`feat/99-records-compatible-cursor`，worktree `worktrees/99-records-compatible-cursor`。#781 已合并38ed106c，1169单测/148真实PG16通过。eca7435a 实际RED 6项1失败；f5a4ae57 接入 legacyContains 显式选择、提交条件快照、游标重置及加载保护，默认精确、旧模式条件不混用，不新增COUNT。记录页原已使用游标。演示数据补充SQL LIKE及前导零语义。
 - 51fb751d 修复 Node 模拟模块直接读取不存在的 import.meta.env.MODE；真实 bundle-import 原TypeError，修复后六模块全部加载成功，保持认证不变。固定Node24.15.0，实际 Chromium 7项（含预热）全部通过，覆盖兼容查询、翻页、条件变化、窄屏双主题。定向Vitest、类型及lint实际通过。最初Node26与固定Node24浏览器均失败，定位修复后重跑通过。依赖安装恢复corepack并保留原Git hooks检查。无生产变更；独立revert。最新PR CI待验收。
 - #780 已合并039307d3（1171单测/148 PG16），#783 已合并92750126（文档范围scope/pr-gate通过，其他跳过）。30m实验另有独立日志，尚不可视作验收通过。
 
@@ -196,7 +196,7 @@
 
 ## 04.3 NAS正文原生操作隔离（2026-11-25）
 
-- #230/#350 P1，分支 `fix/230-nas-body-isolation`，worktree `/Volumes/data/Project/MRR-worktrees/230-nas-body-isolation`。8ae21669实际RED 5项1错误：模拟不响应中断的原生正文read阻塞调用方；b9e5ff15 每个已许可的NAS流一个串行原生I/O所有者，16KiB私有缓冲，读取/seek/close独立等待预算，超时不取消原生任务或提前释放许可，排队一次真实close；保留真实长度与Range seek。新增 ARCHIVE_IMAGE_SOURCE_NAS_BODY_TIMEOUT 默认PT30S。实际36项联合零失败/错误/跳过，覆盖迟到读取、许可持有/恢复、Range、网关及ZIP/PDF。同步#779正式main 8f598234，最新CI待验收。
+- #230/#350 P1，分支 `fix/230-nas-body-isolation`，worktree `worktrees/230-nas-body-isolation`。8ae21669实际RED 5项1错误：模拟不响应中断的原生正文read阻塞调用方；b9e5ff15 每个已许可的NAS流一个串行原生I/O所有者，16KiB私有缓冲，读取/seek/close独立等待预算，超时不取消原生任务或提前释放许可，排队一次真实close；保留真实长度与Range seek。新增 ARCHIVE_IMAGE_SOURCE_NAS_BODY_TIMEOUT 默认PT30S。实际36项联合零失败/错误/跳过，覆盖迟到读取、许可持有/恢复、Range、网关及ZIP/PDF。同步#779正式main 8f598234，最新CI待验收。
 - #779已合并8f598234，head e29c6297，governance45435859334、quality45435859775，1166单测零失败/错误/跳过，PG16按范围跳过。原生正文仍可能永久挂起，实际许可保持直到真实关闭；不声称OS硬取消、Windows/NAS现场测试或Tomcat慢客户端硬截止。正文故障计入节点熔断仍需单独验证；独立revert，无生产变更。
 
 - 追加实际14项定向回归全部通过：模拟原生close忽略中断，超时后重复关闭一次、许可在实际close前不释放；真实嵌入Tomcat+Spring MVC+loopback TCP客户端停止读后RST，流真实关闭、失败审计、下一请求成功；实际AWS SDK Apache 2连接池饱和，第三请求未到源站，部分响应abort后恢复。仅测试配置，非生产50连接池、非真实NAS、非持续静默客户端硬截止。#781已合并38ed106c（1169单测/148 PG16）。最新CI待验收。
@@ -209,8 +209,8 @@
 
 ## 03 pg_trgm 隔离评估（2026-11-25）
 
-- #99/#350 P2，分支 `perf/99-trgm-lab`，worktree `/Volumes/data/Project/MRR-worktrees/99-trgm-lab`。复用合成PG16脚本新增 --trgm，仅新建隔离库构建 BAH/SJH GIN，不改Flyway、生产DDL或查询预算。记录计划实际索引名、共享块、容量、构建时间、5秒超时；1000行插入在事务中回滚，实际总行数不变。10万及100万实跑均结束、实例已停止。详见专题 [GIN隔离实验](synthetic-trgm-benchmark-2026-11-25.md)。
-- 3000万独立原工具运行：`/Volumes/data/Project/MRR-worktrees/mrr-scan-lab-3a6p6oh4`，日志 `/tmp/mrr-synthetic-30m-r1.log`，启动shell PID2140，2400秒总预算、15秒多键、10万/批；本轮尚未结束，不能宣称实际3000万、索引或尾延迟通过。不要并发重复启动；下一轮先读report.json并核查pg_ctl状态。#781已合并38ed106c，1169单测/148 PG16通过。
+- #99/#350 P2，分支 `perf/99-trgm-lab`，worktree `worktrees/99-trgm-lab`。复用合成PG16脚本新增 --trgm，仅新建隔离库构建 BAH/SJH GIN，不改Flyway、生产DDL或查询预算。记录计划实际索引名、共享块、容量、构建时间、5秒超时；1000行插入在事务中回滚，实际总行数不变。10万及100万实跑均结束、实例已停止。详见专题 [GIN隔离实验](synthetic-trgm-benchmark-2026-11-25.md)。
+- 3000万独立原工具运行：`worktrees/mrr-scan-lab-3a6p6oh4`，日志 `/tmp/mrr-synthetic-30m-r1.log`，启动shell PID2140，2400秒总预算、15秒多键、10万/批；本轮尚未结束，不能宣称实际3000万、索引或尾延迟通过。不要并发重复启动；下一轮先读report.json并核查pg_ctl状态。#781已合并38ed106c，1169单测/148 PG16通过。
 
 - #785已合并b7980728，head2c6dff9e，governance45440104179、quality45440104187、deploy-pages-demo45440104039通过，933前端单测/138文件。
 
@@ -237,7 +237,7 @@
 ## 03 三千万级完整隔离基准证据（2026-11-25）
 
 - #99/#350 P2，`docs/99-thirty-million-evidence`，独立worktree。mrr-scan-lab-3a6p6oh4 实际COUNT确认30000000/300000，造数1442.415秒，索引144.977秒，两个902MB valid/ready；同页通过、真实8并发多键325796事务、P99 1.028ms、零失败。旧兼容COUNT前后均5秒超时，报告complete_with_legacy_timeouts，server_stopped=true，pg_ctl确认停止。详见[完整基准报告](synthetic-scan-benchmark-2026-11-24.md)。原始日志保留，勿重复启动。
-- #785已合并b7980728（933前端测试/138文件，演示Pages成功）；#782已合并437f428a（1175单测/148真实PG16）；#784已合并c3590798（scope/pr-gate通过，其他按范围跳过）。#786和#787在最新main同步后仍待CI。已确认#780/#781/#783/#785/#782/#784合并树等价、干净和上游一致，归档本地报告至`/Volumes/data/Project/MRR-worktrees/merged-evidence-2026-11-25`后正常移除其专属worktree与本地分支，远端分支保留。未做生产操作或正式发布。
+- #785已合并b7980728（933前端测试/138文件，演示Pages成功）；#782已合并437f428a（1175单测/148真实PG16）；#784已合并c3590798（scope/pr-gate通过，其他按范围跳过）。#786和#787在最新main同步后仍待CI。已确认#780/#781/#783/#785/#782/#784合并树等价、干净和上游一致，归档本地报告至`worktrees/merged-evidence-2026-11-25`后正常移除其专属worktree与本地分支，远端分支保留。未做生产操作或正式发布。
 
 - #787 已合并ee5cd8d2，head a05e4ec9、governance45442340980、quality45442341293，1176单测零失败/错误/跳过，PG16按范围跳过。
 
@@ -314,7 +314,7 @@
 
 ## 07 V1.0 RC1 候选冻结准备（2026-11-25）
 
-- #350 P1发布链路，维护者已批准准备1.0.0-rc.1，明确不创建正式Tag/Release、不停用旧GET、不重复数据库基准。独立worktree `/Volumes/data/Project/MRR-worktrees/350-v1-rc1`，分支 `release/350-v1-rc1`。#799已合并e0ac2036（head65e5b5be，治理45458426170、质量45458425598、演示45458425802通过；1191单测/150PG16/933前端零失败，Chrome86静态通过有装饰性降级警告）。保留#712/#722现场审批、#752暂缓，不再扩大功能。
+- #350 P1发布链路，维护者已批准准备1.0.0-rc.1，明确不创建正式Tag/Release、不停用旧GET、不重复数据库基准。独立worktree `worktrees/350-v1-rc1`，分支 `release/350-v1-rc1`。#799已合并e0ac2036（head65e5b5be，治理45458426170、质量45458425598、演示45458425802通过；1191单测/150PG16/933前端零失败，Chrome86静态通过有装饰性降级警告）。保留#712/#722现场审批、#752暂缓，不再扩大功能。
 - VERSION/Maven revision/README/正式release-notes/1.0.0-rc.1.md一致，release-baseline及Flyway不变。新增[RC交付与现场清单](v1-rc-delivery-checklist.md)，旧0.9.0预演仅绑定6ac73ed4。Release现有手动dry_run=true默认不变，新增retain_candidate可选默认false；显式true时同轮留存完整ZIP/JAR/独立sha/manifest并使Windows检查完整文件，publish仍须dry_run=false且main，不修改原门禁。RED真实契约1项失败后修复，版本及完整RC候选单测补齐；实际259工具测试（254通过、5按环境跳过），release_baseline及工程文档通过；首次README版本漂移检查失败后修正。同步e0ac2036，独立revert版本与留存选项（不涉及业务/数据），未正式发布。
 - 最新版本PR尚待实际CI及自主复审；通过后合并并记录确切main SHA，核查main quality及手动Release `dry_run=true retain_candidate=true` 的实际run/attempt/sha。完整验证与制品下载检查未执行前不得标记通过；任何后续代码改动重验最终SHA。现场A1–F4/E5/旧协议/容量/RPO/RTO/真实Chrome86及存储全部待授权，安全前向修复，不直接回退应用。源码不预填自己的未来SHA；以PR/Issue及run/manifest记录实际身份。
 
@@ -330,7 +330,7 @@
 
 ## 08 V1.1 独立集成与持久化病案观察（2026-11-25）
 
-- RC1 main 固定 24152bee64f3fabcc337af49ecaa6f0280b09f7c；独立 integration/v1.1 worktree /Volumes/data/Project/MRR-worktrees/v1.1-integration。#801/#802/#803 最终 pr-gate SUCCESS，#802 修复用户会话 store 测试隔离（93a02bcf，7项本地 Vitest）；保留原提交集成至 d21f7671。不向 main 合并，不发布。
+- RC1 main 固定 24152bee64f3fabcc337af49ecaa6f0280b09f7c；独立 integration/v1.1 worktree worktrees/v1.1-integration。#801/#802/#803 最终 pr-gate SUCCESS，#802 修复用户会话 store 测试隔离（93a02bcf，7项本地 Vitest）；保留原提交集成至 d21f7671。不向 main 合并，不发布。
 - #144 P1：14f61b00 新增 V20261125100000（仅V1.1更新兼容基线），持久化版本、页码/扫描ID游标、扫描ID上界、汇总/异常记录、全局单活任务及带租约恢复，使用已有索引与单图正文校验。默认关闭 app.archive-manifest.enabled，维护/只读停止后台校验，双权限接口、可信会话操作者、no-store，不变更医疗事实。每轮1图、最多5000图、异常100条分页；过期租约不可提交。COMPLETED 仅指有界枚举结束，不代表全部校验通过或严格快照；并发新增/删除/页码变化仍可能影响覆盖，禁止以此自动归档。没有复制3000万行明细；完整清单导出、保留策略、现场大病案验收与UI仍待。
 - 测试先行：test-compile RED（缺新repository）；实际新建隔离 PG16.16、48迁移、4集成（2 Manifest、历史保留、空库Flyway）通过并停止；34后端定向及后续11项服务/授权测试通过（有重复权限用例），日志 /tmp/mrr-v11-manifest-red.log、/tmp/mrr-v11-manifest-pg-green.log、/tmp/mrr-v11-manifest-service.log。release_baseline 与 engineering docs 通过。未跑全量 CI、医院库或真实存储；不重复性能基准。回滚先关闭调度，保留新表及审计，采用前向修复，不删生产数据、不修改既有迁移。
 
@@ -619,7 +619,7 @@
 
 ## V1.2 业务视觉集中治理（2026-11-26）
 
-- 工作区 `/Volumes/data/Project/MRR-worktrees/v1.2-table-gallery-contract`，分支 feat/v1.2-table-gallery-contract，基线 dcb01928，含 70c1290e、0614ffe5。关联 #835，P1/P2；无 API、数据库、真实医疗数据或正式部署变更。main 24152bee、V1.1 92896f7c 已核对冻结。线上预览 V1.2 清单仍 c50653f1。
+- 工作区 `worktrees/v1.2-table-gallery-contract`，分支 feat/v1.2-table-gallery-contract，基线 dcb01928，含 70c1290e、0614ffe5。关联 #835，P1/P2；无 API、数据库、真实医疗数据或正式部署变更。main 24152bee、V1.1 92896f7c 已核对冻结。线上预览 V1.2 清单仍 c50653f1。
 - 实施公共筛选实际宽度、高级筛选折叠和已填写计数、响应式固定操作列及选中态、统计/OCR/运维反馈、设置目录容器响应；修复 tooltip 默认键盘拦截。维持原表头、行高、分页与游标契约，未全量重构。详见 [实际业务视觉审查](../design/business-page-visual-audit.md)。
 - 164/164 定向单测；首轮联合38/38，扩展59/62，最终260组截图/280选择器/500标签、所测容器零溢出。小修最终定向5/7：设置、候选键盘、审计明暗通过，日志明暗浮层残留仍阻塞。WebKit 10项无法启动（所需2388未安装）；未执行Firefox、真实Chrome86、正式构建发布与全站跨浏览器验收。证据 /tmp/mrr-v12-closure-{final-unit,final-browser,repair3,webkit,tsc6,lint6,style6}.log。不得合并未通过门禁的版本。
 - 下一步：针对 Element Plus Select 的快速聚焦/关闭时序复现，保留真实关闭断言；分别验证日志/审计，之后重跑累计联合、远端CI、独立预览身份。回滚以本批提交独立 revert（前置两个本地提交同一 PR）；不改 main/V1.1。临时隔离端口配置与合成认证fixture不提交。
@@ -631,7 +631,7 @@
 
 ## V1.2 本地验收优先（2026-11-26）
 
-- 维护者明确要求先在本地持续开发并检查实际页面，按反馈调整，只有收到整理/合并 PR 的明确指令时才推送累计改动并进行合并。现有 #850 保持草稿，远端候选 91083764，main 与 V1.1 冻结；不主动发布预览站。工作区 /Volumes/data/Project/MRR-worktrees/v1.2-table-gallery-contract。
+- 维护者明确要求先在本地持续开发并检查实际页面，按反馈调整，只有收到整理/合并 PR 的明确指令时才推送累计改动并进行合并。现有 #850 保持草稿，远端候选 91083764，main 与 V1.1 冻结；不主动发布预览站。工作区 worktrees/v1.2-table-gallery-contract。
 - 本地用户预览：frontend-fantastic-admin 目录执行 `VITE_APP_DEMO_MODE=true VITE_BUILD_MOCK=true VITE_OPEN_PROXY=false pnpm exec vite --mode mock --host 127.0.0.1 --port 9037 --strictPort`。本轮 PID 23293（仅本次会话记录，重启需重新核验）。实际 Chromium 检查 /ui-components、/logs、/audit-images 成功，观测到 /proxy/ 请求均为本地 9037；已打开本机浏览器组件展厅。开发模式使用 history 路由，不使用 Pages 的 #/ 路由。用户预览端口固定，后续自动化使用不同端口及隔离会话，不关闭其他应用，不使用真实医疗数据。
 - 保留原有风险分级、本地证据、成熟公共组件、中文提交及 AGENTS.md 更新；累计改动待维护者授权后统一进入 #850（届时核验分支和最新门禁），不得宣称本地未推送改动已通过远端 CI。
 - 远端候选 91083764 的 Linux 完整跨浏览器验收 run 45665582083 最终 270 passed / 11 failed（21.6m），日志 /tmp/mrr-pr850-cross-failed.log；定向 WebKit 10/10 不代表完整矩阵通过。后续本地按失败具体断言与实际容器布局分类复现修复，不触发远端 CI，不降低门禁，用户预览继续运行。
@@ -805,42 +805,42 @@ MrrCursorPagination 改用 ElPagination 原生页码、箭头、跳页、条数�
 
 基线02ca32c9。集中复用MrrFilterBar、语义字段宽度、操作分组、容器响应式与高级条件成功应用快照；普通列表、装箱、病案明细、OSS、数据交换5种模式和展厅，数据库动态网格与专业身份工作台保留适用结构。无后端、权限、分页组件、请求参数或医疗数据变更。默认高度33px沿用令牌而非新增32px；原生分页4px间距保持不变。
 
-最终全量前端166文件1110/1110；类型及生产构建、Chrome86静态校验通过，仍有既有依赖兼容警告。首轮Chromium34/37，原记录标签测试经真实关联标签恢复后通过；双引擎较广回归89/94，失败涉及已淘汰分页选择器/旧间距断言、WebKit重复相同条件请求与一次高级条件请求捕获时序。修正后双引擎相关10/10；不将定向复验计作完整94项重跑。最终9037 Mock明暗主题、1920/1440/375、17路由/模式共102组108栏，受检溢出/重叠0、控件实测33px。证据 /Volumes/data/AI-Development/artifacts/mrr-filter-unify-20261126/final，复现scripts/ui-filter-matrix.mjs，日志/tmp/mrr-filter-unify-*.log。未执行远端CI、真实Chrome86及医院终端、全站交互矩阵。保持main 24152bee和9037 Mock，不自动推送合并发布。
+最终全量前端166文件1110/1110；类型及生产构建、Chrome86静态校验通过，仍有既有依赖兼容警告。首轮Chromium34/37，原记录标签测试经真实关联标签恢复后通过；双引擎较广回归89/94，失败涉及已淘汰分页选择器/旧间距断言、WebKit重复相同条件请求与一次高级条件请求捕获时序。修正后双引擎相关10/10；不将定向复验计作完整94项重跑。最终9037 Mock明暗主题、1920/1440/375、17路由/模式共102组108栏，受检溢出/重叠0、控件实测33px。证据 artifacts/mrr-filter-unify-20261126/final，复现scripts/ui-filter-matrix.mjs，日志/tmp/mrr-filter-unify-*.log。未执行远端CI、真实Chrome86及医院终端、全站交互矩阵。保持main 24152bee和9037 Mock，不自动推送合并发布。
 
 ## 筛选默认收起与按钮精修（2026-11-26）
 
-基线6d6bd521；MrrFilterBar首次默认收起，有值显示已填写数量。统一按钮几何，新增/导出使用克制的主题描边和语义前景，窄屏动作尽量合行。原截图复测默认主题按钮外框均33px，差异为视觉重量而非实际高度；gr8r为30px。首轮9037 Mock五种页面/模式×两配色×明暗×四宽度共80组几何无失败，双引擎业务44/44；最终颜色调整后新增双引擎按钮尺寸/对齐8项复验，截图保存在/Volumes/data/AI-Development/artifacts/mrr-filter-compact-20261126。未执行全量CI/生产发布/真实医院终端，不变更查询权限及数据契约。
+基线6d6bd521；MrrFilterBar首次默认收起，有值显示已填写数量。统一按钮几何，新增/导出使用克制的主题描边和语义前景，窄屏动作尽量合行。原截图复测默认主题按钮外框均33px，差异为视觉重量而非实际高度；gr8r为30px。首轮9037 Mock五种页面/模式×两配色×明暗×四宽度共80组几何无失败，双引擎业务44/44；最终颜色调整后新增双引擎按钮尺寸/对齐8项复验，截图保存在artifacts/mrr-filter-compact-20261126。未执行全量CI/生产发布/真实医院终端，不变更查询权限及数据契约。
 
 ## 系统设置工作区精修（2026-11-26）
 
-基线d4d876cd。目录独立卡与桌面sticky，原服务器及自管面板命令迁到分区头部，内容宽度决定并排/换行；窄屏取消固定、分类分组下拉。表单双列、统一间距、常驻草稿提醒、键盘目录导航、搜索避让及外观同步说明。未改保存请求、权限、医疗数据或表格分页。设置及相关双引擎回归62/62；设置单测50/50；最终布局与搜索复验6/6。11分区×明暗×1440/1024/375共66组视觉矩阵0受检溢出，最终服务器命令宽度调整复验12组。截图 /Volumes/data/AI-Development/artifacts/mrr-settings-polish-20261126/{before,after,final}，日志/tmp/mrr-settings-polish-*.log及/tmp/mrr-settings-header-recheck.log。TypeScript、定向lint通过；未运行全量CI、生产构建、真实医院终端或所有配色/交互状态。保留9037 Mock与main 24152bee，不自动推送、合并、发布。
+基线d4d876cd。目录独立卡与桌面sticky，原服务器及自管面板命令迁到分区头部，内容宽度决定并排/换行；窄屏取消固定、分类分组下拉。表单双列、统一间距、常驻草稿提醒、键盘目录导航、搜索避让及外观同步说明。未改保存请求、权限、医疗数据或表格分页。设置及相关双引擎回归62/62；设置单测50/50；最终布局与搜索复验6/6。11分区×明暗×1440/1024/375共66组视觉矩阵0受检溢出，最终服务器命令宽度调整复验12组。截图 artifacts/mrr-settings-polish-20261126/{before,after,final}，日志/tmp/mrr-settings-polish-*.log及/tmp/mrr-settings-header-recheck.log。TypeScript、定向lint通过；未运行全量CI、生产构建、真实医院终端或所有配色/交互状态。保留9037 Mock与main 24152bee，不自动推送、合并、发布。
 
 ## 设置分区外框等宽（2026-11-26）
-基线52eb903c，外部链接与界面外观移除局部根宽度上限，公共布局统一拉伸轨道。外链使用公共卡面令牌，表单内部最大960px、添加按钮内容定宽、真实容器响应式。实际1920视口外链标题和两个卡片均1424px，按钮108px；1440/1024/375以及明暗截图均无受检溢出。11分区×4宽度×明暗×双浏览器176组根边缘断言通过；相关E2E首轮25/26，一项WebKit旧搜索位置断言相差0.0097px，关闭动效并采用1px几何容差后双引擎复验2/2，业务断言不变。截图 /Volumes/data/AI-Development/artifacts/mrr-settings-width-20261126，日志/tmp/mrr-settings-width-*.log。未执行全量CI、生产构建或真实医院终端验收。未改变保存接口和权限，不自动推送合并发布。
+基线52eb903c，外部链接与界面外观移除局部根宽度上限，公共布局统一拉伸轨道。外链使用公共卡面令牌，表单内部最大960px、添加按钮内容定宽、真实容器响应式。实际1920视口外链标题和两个卡片均1424px，按钮108px；1440/1024/375以及明暗截图均无受检溢出。11分区×4宽度×明暗×双浏览器176组根边缘断言通过；相关E2E首轮25/26，一项WebKit旧搜索位置断言相差0.0097px，关闭动效并采用1px几何容差后双引擎复验2/2，业务断言不变。截图 artifacts/mrr-settings-width-20261126，日志/tmp/mrr-settings-width-*.log。未执行全量CI、生产构建或真实医院终端验收。未改变保存接口和权限，不自动推送合并发布。
 
 ## 设置分区取消吸顶（2026-11-26）
 基线29aec938。根据用户实际使用反馈，移除右侧分区标题与命令区的sticky样式、条件和搜索额外偏移；保留左侧分类目录吸顶、等宽及原保存契约。Chromium/WebKit搜索、导航、草稿和滚动不重叠专项14/14，TypeScript及定向lint通过。未执行全量CI、生产构建和全站截图矩阵；不推送、合并或发布。
 
 ## 科室配色默认预览（2026-11-26）
-基线59c92a22。取消重复分区标题/大空态，分为当前配色预览、自定义配色，复用设置分组样式。默认真实科室名称按同一算法预览，主动自定义生成草稿，失败回退明确标注预设参考色板，不自动写入。首轮双浏览器相关6项通过，最终新增预览双浏览器4项通过（其中2项为重复失败回退复验），配色工具单测4项通过。最终实际Mock 6科室×明暗/4宽度共8组截图等宽、无受检溢出，并验证色条实际颜色；TypeScript及定向lint通过。截图 /Volumes/data/AI-Development/artifacts/mrr-department-preview-20261126/final-*.png。未执行全量CI、生产构建和医院实际环境，不改变保存接口与原配色算法，不推送合并发布。
+基线59c92a22。取消重复分区标题/大空态，分为当前配色预览、自定义配色，复用设置分组样式。默认真实科室名称按同一算法预览，主动自定义生成草稿，失败回退明确标注预设参考色板，不自动写入。首轮双浏览器相关6项通过，最终新增预览双浏览器4项通过（其中2项为重复失败回退复验），配色工具单测4项通过。最终实际Mock 6科室×明暗/4宽度共8组截图等宽、无受检溢出，并验证色条实际颜色；TypeScript及定向lint通过。截图 artifacts/mrr-department-preview-20261126/final-*.png。未执行全量CI、生产构建和医院实际环境，不改变保存接口与原配色算法，不推送合并发布。
 
 ## 运行参数工作区精修（2026-11-26）
-基线8c40c0e9。按服务端schema组织配置管理及参数分组，来源/敏感/待保存状态，左说明右控件，部署默认值/范围/已核对生效值，筛选不改变草稿或保存范围。批量填默认跳过需重启项，恢复按钮同样禁止需重启项；不改接口、保存确认及回读逻辑。Mock实际11项，独立目录路由不重复展示。安全单测19/19、双引擎安全8/8、最终布局6/6（16组主题和宽度几何检查，实际截图等待加载遮罩结束）通过。TypeScript与定向lint通过；未执行全量CI/生产构建/正式环境验收。截图 /Volumes/data/AI-Development/artifacts/mrr-runtime-polish-20261126/final，日志/tmp/mrr-runtime-*.log。未修改真实运行配置、不推送合并发布。
+基线8c40c0e9。按服务端schema组织配置管理及参数分组，来源/敏感/待保存状态，左说明右控件，部署默认值/范围/已核对生效值，筛选不改变草稿或保存范围。批量填默认跳过需重启项，恢复按钮同样禁止需重启项；不改接口、保存确认及回读逻辑。Mock实际11项，独立目录路由不重复展示。安全单测19/19、双引擎安全8/8、最终布局6/6（16组主题和宽度几何检查，实际截图等待加载遮罩结束）通过。TypeScript与定向lint通过；未执行全量CI/生产构建/正式环境验收。截图 artifacts/mrr-runtime-polish-20261126/final，日志/tmp/mrr-runtime-*.log。未修改真实运行配置、不推送合并发布。
 
 ## 外观导航、暖色描边与页签动画（2026-11-26）
-基线36a7b31f。窄内容/抽屉四等宽图标保留无障碍名称，MrrSegmentedTabs复用Element Plus原生活动条、180ms连续位移及120ms文字过渡；颜色主题/标题风格/分类/展厅迁移。暖色明亮输入描边#918B83→#99938A、暗黑#929087→#716E66，主要卡面静态边界对比至少3:1，悬停和焦点独立。30项定向单测与36项Chromium/WebKit回归通过，新增测试实际采集动画中间位移、reduced-motion、三种抽屉视口及输入焦点颜色；TypeScript和定向lint通过。截图 /Volumes/data/AI-Development/artifacts/mrr-appearance-tabs-20261126/final，日志/tmp/mrr-appearance-*.log。未执行全量CI、生产构建、实际旧浏览器及全站视觉矩阵；保留main 24152bee、9037 Mock，不推送合并发布。
+基线36a7b31f。窄内容/抽屉四等宽图标保留无障碍名称，MrrSegmentedTabs复用Element Plus原生活动条、180ms连续位移及120ms文字过渡；颜色主题/标题风格/分类/展厅迁移。暖色明亮输入描边#918B83→#99938A、暗黑#929087→#716E66，主要卡面静态边界对比至少3:1，悬停和焦点独立。30项定向单测与36项Chromium/WebKit回归通过，新增测试实际采集动画中间位移、reduced-motion、三种抽屉视口及输入焦点颜色；TypeScript和定向lint通过。截图 artifacts/mrr-appearance-tabs-20261126/final，日志/tmp/mrr-appearance-*.log。未执行全量CI、生产构建、实际旧浏览器及全站视觉矩阵；保留main 24152bee、9037 Mock，不推送合并发布。
 
 ## 外观分区命令与分组统一（2026-11-26）
-基线ea721776。完整设置页命令Teleport至实例专属分区头，去掉独立卡面及重复内边距，抽屉独立入口保持。工作区及其他六组采用同一层卡面、公共分组标题、64px基础行高，保留自动保存与字段禁用联动。首轮Chromium/WebKit相关36/36；最终头部去描边后定向10/10，含64组主题/宽度/页签/浏览器几何断言及真实导出、合成JSON导入和抽屉验证。TypeScript与定向lint通过。截图/Volumes/data/AI-Development/artifacts/mrr-appearance-groups-20261126，日志/tmp/mrr-appearance-group-*.log。未执行全量CI、生产构建和医院实际环境验收，不推送合并发布。
+基线ea721776。完整设置页命令Teleport至实例专属分区头，去掉独立卡面及重复内边距，抽屉独立入口保持。工作区及其他六组采用同一层卡面、公共分组标题、64px基础行高，保留自动保存与字段禁用联动。首轮Chromium/WebKit相关36/36；最终头部去描边后定向10/10，含64组主题/宽度/页签/浏览器几何断言及真实导出、合成JSON导入和抽屉验证。TypeScript与定向lint通过。截图artifacts/mrr-appearance-groups-20261126，日志/tmp/mrr-appearance-group-*.log。未执行全量CI、生产构建和医院实际环境验收，不推送合并发布。
 
 ## 外观标题简化及页签表面（2026-11-26）
-基线acbabe2b。完整设置页仅保留标题及三项命令，去掉正常状态说明（抽屉原样，失败显式反馈），不修改保存契约；公共页签使用静态轨道/选中令牌，明暗两配色区分页面、轨道和选中表面。主题/兼容单测30/30、双引擎页签/布局/动效24/24、合成同步失败2/2，TypeScript及定向lint通过。8组截图位于/Volumes/data/AI-Development/artifacts/mrr-appearance-track-20261126，日志/tmp/mrr-appearance-track-*.log。未执行全量CI、生产构建或医院实际环境验收，不推送合并发布。
+基线acbabe2b。完整设置页仅保留标题及三项命令，去掉正常状态说明（抽屉原样，失败显式反馈），不修改保存契约；公共页签使用静态轨道/选中令牌，明暗两配色区分页面、轨道和选中表面。主题/兼容单测30/30、双引擎页签/布局/动效24/24、合成同步失败2/2，TypeScript及定向lint通过。8组截图位于artifacts/mrr-appearance-track-20261126，日志/tmp/mrr-appearance-track-*.log。未执行全量CI、生产构建或医院实际环境验收，不推送合并发布。
 
 ## 侧栏分组横向间距（2026-11-26）
-基线e412d382。SubSidebar统一竖线、子项背景边界、内距与图标间距变量，移除额外2px缩进。实际经典明亮232px侧栏，竖线间隙2→8px，子项宽190→184px，右侧12px保持；五分组26项展开检查无文字截断。Chromium/WebKit 20/20（含32组配色/明暗/视口几何），键盘、折叠浮层、减少动效及移动导航回归通过。TypeScript、ESLint、Stylelint通过。截图/Volumes/data/AI-Development/artifacts/mrr-sidebar-spacing-20261126，日志/tmp/mrr-sidebar-spacing-e2e.log。未执行全量CI、生产构建及医院终端验收，不修改菜单权限和路由，不推送合并发布。
+基线e412d382。SubSidebar统一竖线、子项背景边界、内距与图标间距变量，移除额外2px缩进。实际经典明亮232px侧栏，竖线间隙2→8px，子项宽190→184px，右侧12px保持；五分组26项展开检查无文字截断。Chromium/WebKit 20/20（含32组配色/明暗/视口几何），键盘、折叠浮层、减少动效及移动导航回归通过。TypeScript、ESLint、Stylelint通过。截图artifacts/mrr-sidebar-spacing-20261126，日志/tmp/mrr-sidebar-spacing-e2e.log。未执行全量CI、生产构建及医院终端验收，不修改菜单权限和路由，不推送合并发布。
 
 ## 侧栏悬停及选中指示线（2026-11-26）
-基线824bffcb。参考 https://github.com/weepwood/UI-Vault/blob/main/demos/components/endfield-nav-tab/index.html 的竖条机制，不引入字体/插画。公共Menu/item.vue叶子链接右侧伪元素，按下10px、实际路由选中22px、宽3px、内距3px，180ms高度/120ms透明度；移除图标缩放与横移，保留一级展开箭头、键盘焦点、减少动效。SubSidebar选中叶子去有色描边，保持布局。首轮双引擎28/28，最终选中描边与动效端点8/8，定向lint/TypeScript通过；实际截图位于/Volumes/data/AI-Development/artifacts/mrr-sidebar-selection-20261126。日志/tmp/mrr-sidebar-selection-*.log。未执行全量CI、生产构建、医院终端验收；不修改菜单路由权限，不推送合并发布。
+基线824bffcb。参考 https://github.com/weepwood/UI-Vault/blob/main/demos/components/endfield-nav-tab/index.html 的竖条机制，不引入字体/插画。公共Menu/item.vue叶子链接右侧伪元素，按下10px、实际路由选中22px、宽3px、内距3px，180ms高度/120ms透明度；移除图标缩放与横移，保留一级展开箭头、键盘焦点、减少动效。SubSidebar选中叶子去有色描边，保持布局。首轮双引擎28/28，最终选中描边与动效端点8/8，定向lint/TypeScript通过；实际截图位于artifacts/mrr-sidebar-selection-20261126。日志/tmp/mrr-sidebar-selection-*.log。未执行全量CI、生产构建、医院终端验收；不修改菜单路由权限，不推送合并发布。
 
 ## 侧栏选中色条连续性修订（2026-11-26）
 基线6ba190f0。用户反馈动画有小问题，源码存在按压短线解除与异步路由激活间的缩回风险；改为固定几何scaleY、真实路由选中驱动、旧线立即隐藏，保留背景按压反馈及右侧位置。Chromium/WebKit 20/20，包含8组真实requestAnimationFrame采样，验证选中后存在中间帧、高度单调、最多一根可见色条及取消按压；TypeScript与定向lint通过。未单独验证快速多路由竞争、真实终端帧率或全量CI/生产构建。未推送、合并、发布。
@@ -849,64 +849,64 @@ MrrCursorPagination 改用 ElPagination 原生页码、箭头、跳页、条数�
 基线0fed73bb。公共Menu/item.vue的伪元素由inline-end改为inline-start 3px，保留路由驱动scaleY与原菜单间距。双浏览器16/16，包含8组逐帧连续性和新增色条与树线、图标间距断言，以及8组侧栏几何回归。ESLint、Stylelint及git diff检查通过。未重新执行全量CI、生产构建、类型全检和真实医院终端验收，不推送合并发布。
 
 ## 侧栏引导线及展开动效精修（2026-11-26）
-基线7de6632c。子菜单起始内距14px，实测色条/图标间距8px；灰色树线只在父项hover淡入，主色选中线持续显示。内联菜单分离原浮层路径，保持实例并测量自然内容高度，220ms缓出可中断height过渡，overflow裁剪、inert/aria-hidden/tabindex及焦点恢复。首轮双引擎28/30，新增2项因全局reduced-motion返回单个0s而非0s,0s的字符串断言失败，改为数值零判定后双引擎2/2复验；含hover、快速反向高度、选中色条连续性、键盘、浮层和移动导航。全五组26项名称无截断，静止时灰色线0根，TypeScript及定向lint通过。截图/Volumes/data/AI-Development/artifacts/mrr-sidebar-branch-20261126，日志/tmp/mrr-sidebar-branch-*.log。未执行全量CI、生产构建、真实旧浏览器/医院终端及深层嵌套菜单专项，不推送合并发布。
+基线7de6632c。子菜单起始内距14px，实测色条/图标间距8px；灰色树线只在父项hover淡入，主色选中线持续显示。内联菜单分离原浮层路径，保持实例并测量自然内容高度，220ms缓出可中断height过渡，overflow裁剪、inert/aria-hidden/tabindex及焦点恢复。首轮双引擎28/30，新增2项因全局reduced-motion返回单个0s而非0s,0s的字符串断言失败，改为数值零判定后双引擎2/2复验；含hover、快速反向高度、选中色条连续性、键盘、浮层和移动导航。全五组26项名称无截断，静止时灰色线0根，TypeScript及定向lint通过。截图artifacts/mrr-sidebar-branch-20261126，日志/tmp/mrr-sidebar-branch-*.log。未执行全量CI、生产构建、真实旧浏览器/医院终端及深层嵌套菜单专项，不推送合并发布。
 
 ## 侧栏常驻浅灰引导线（2026-11-26）
-基线cf2102d3。SubSidebar灰色分组引导线恢复常驻（opacity 0.8，父项hover 1），子菜单引导间距8→12px、外框宽184→180px、蓝线与灰线16px，保持232px侧栏和内部控件间距。Chromium/WebKit专项18/18（含快速反向展开、选中线及32组视口主题几何），实际四种配色主题五组26项名称无截断，截图/Volumes/data/AI-Development/artifacts/mrr-sidebar-guide-restore-20261126。定向lint与diff检查通过。未重新执行全量CI、生产构建、类型全检和医院终端验收，不推送合并发布。
+基线cf2102d3。SubSidebar灰色分组引导线恢复常驻（opacity 0.8，父项hover 1），子菜单引导间距8→12px、外框宽184→180px、蓝线与灰线16px，保持232px侧栏和内部控件间距。Chromium/WebKit专项18/18（含快速反向展开、选中线及32组视口主题几何），实际四种配色主题五组26项名称无截断，截图artifacts/mrr-sidebar-guide-restore-20261126。定向lint与diff检查通过。未重新执行全量CI、生产构建、类型全检和医院终端验收，不推送合并发布。
 
 ## 设置与组件展厅目录导航归一（2026-11-26）
-基线5bb5fd3c，连接本地工作区成功。复用当前实际业务子菜单视觉参数及统一mrr-nav-leaf色条，两个目录共享视觉类、移除旧重复CSS；平级目录不添加树线，保留业务侧栏原缩进/展开。原有20项双引擎回归全部通过；新增8项首轮3/8通过，5项因亚像素及滚动绝对坐标测量差异失败，改为实际行高精度及相对图标几何后最终8/8，覆盖两主题明暗、两目录、点击/hover、减少动效、移动适配。TypeScript、定向ESLint/Stylelint及diff通过。截图/Volumes/data/AI-Development/artifacts/mrr-directory-nav-20261126，日志/tmp/mrr-directory-nav-{e2e,final,tsc}.log。未执行全量CI、生产构建及真实医院终端验收，不推送合并发布。
+基线5bb5fd3c，连接本地工作区成功。复用当前实际业务子菜单视觉参数及统一mrr-nav-leaf色条，两个目录共享视觉类、移除旧重复CSS；平级目录不添加树线，保留业务侧栏原缩进/展开。原有20项双引擎回归全部通过；新增8项首轮3/8通过，5项因亚像素及滚动绝对坐标测量差异失败，改为实际行高精度及相对图标几何后最终8/8，覆盖两主题明暗、两目录、点击/hover、减少动效、移动适配。TypeScript、定向ESLint/Stylelint及diff通过。截图artifacts/mrr-directory-nav-20261126，日志/tmp/mrr-directory-nav-{e2e,final,tsc}.log。未执行全量CI、生产构建及真实医院终端验收，不推送合并发布。
 
 ## 目录容器背景归一（2026-11-26）
-基线8d04a864。设置及展厅使用共享mrr-directory-panel，展厅去除重复外边距；不改变菜单逻辑或响应式契约。Chromium/WebKit 18/18，含四种主题配色下两个目录实际背景、描边、圆角、内距一致性，375px宽度及搜索分类回归。定向ESLint、Stylelint及diff检查通过（首轮注释空行格式修正）。截图/Volumes/data/AI-Development/artifacts/mrr-directory-panel-20261126，日志/tmp/mrr-directory-panel-e2e.log。未执行全量CI、生产构建、类型全检及医院终端验收，不推送合并发布。
+基线8d04a864。设置及展厅使用共享mrr-directory-panel，展厅去除重复外边距；不改变菜单逻辑或响应式契约。Chromium/WebKit 18/18，含四种主题配色下两个目录实际背景、描边、圆角、内距一致性，375px宽度及搜索分类回归。定向ESLint、Stylelint及diff检查通过（首轮注释空行格式修正）。截图artifacts/mrr-directory-panel-20261126，日志/tmp/mrr-directory-panel-e2e.log。未执行全量CI、生产构建、类型全检及医院终端验收，不推送合并发布。
 
 ## 组件展厅目录精简（2026-11-26）
-基线62e10bfe。删除目录底部两行说明及仅为其服务的计算/样式，保留搜索、分类计数、公共卡片和选中色条。实际明暗主题目录高度292px，无受检横向溢出；Chromium/WebKit 16/16，定向lint与diff通过（首轮多余空行已修正）。截图/Volumes/data/AI-Development/artifacts/mrr-gallery-note-20261126，日志/tmp/mrr-gallery-note-e2e.log。后续UI方案为建议，未实施扩展范围；未执行全量CI、生产构建、类型全检和医院终端验收，不推送合并发布。
+基线62e10bfe。删除目录底部两行说明及仅为其服务的计算/样式，保留搜索、分类计数、公共卡片和选中色条。实际明暗主题目录高度292px，无受检横向溢出；Chromium/WebKit 16/16，定向lint与diff通过（首轮多余空行已修正）。截图artifacts/mrr-gallery-note-20261126，日志/tmp/mrr-gallery-note-e2e.log。后续UI方案为建议，未实施扩展范围；未执行全量CI、生产构建、类型全检和医院终端验收，不推送合并发布。
 
 ## 七专项集中 UI 精修第一轮（2026-11-26）
-基线6bc80244、干净工作区。读取架构/治理/设计/交接相关规范，9037 Mock基线7页×明暗×2视口28组通过。修改公共卡头、控件、表格数字、图表空态、档案筛选及网格、展厅15组卡片/单组重置/四组窄宽预览/真实选择状态矩阵，修复历史动效门禁，未改变业务数据、API、权限、分页、导航结构、全站配置。首轮样式/组件单测108/110，旧侧栏220ms硬编码改为overlay令牌及选中色条状态变换登记后最终110/110；首轮双浏览器54/54，扩展断言后二轮14/22（8项因点击隐藏Select输入框超时），修正可见wrapper定位及半选原生属性断言，最终专项8/8。最终矩阵7路由×2配色×2明暗×2视口56/56，无受检外框溢出；另有经典中间矩阵28/28。TypeScript、定向lint、git diff检查通过。证据/Volumes/data/AI-Development/artifacts/mrr-ui-refinement-20261126/{before,after,final,controls}，日志/tmp/mrr-ui-refinement-*.log。风险P2跨模块视觉变化，可用本次提交revert回滚，无数据修复。没有引入新依赖、重新开启Select浮层动效、修改图表统计口径或真实数据；仍未完成全站逐页视觉收口、独立局部主题切换、复杂图表及表单深度重构、全量CI、生产构建、真实Chrome86及医院终端。未推送合并发布。
+基线6bc80244、干净工作区。读取架构/治理/设计/交接相关规范，9037 Mock基线7页×明暗×2视口28组通过。修改公共卡头、控件、表格数字、图表空态、档案筛选及网格、展厅15组卡片/单组重置/四组窄宽预览/真实选择状态矩阵，修复历史动效门禁，未改变业务数据、API、权限、分页、导航结构、全站配置。首轮样式/组件单测108/110，旧侧栏220ms硬编码改为overlay令牌及选中色条状态变换登记后最终110/110；首轮双浏览器54/54，扩展断言后二轮14/22（8项因点击隐藏Select输入框超时），修正可见wrapper定位及半选原生属性断言，最终专项8/8。最终矩阵7路由×2配色×2明暗×2视口56/56，无受检外框溢出；另有经典中间矩阵28/28。TypeScript、定向lint、git diff检查通过。证据artifacts/mrr-ui-refinement-20261126/{before,after,final,controls}，日志/tmp/mrr-ui-refinement-*.log。风险P2跨模块视觉变化，可用本次提交revert回滚，无数据修复。没有引入新依赖、重新开启Select浮层动效、修改图表统计口径或真实数据；仍未完成全站逐页视觉收口、独立局部主题切换、复杂图表及表单深度重构、全量CI、生产构建、真实Chrome86及医院终端。未推送合并发布。
 
 ## 专业构图与局部预览深化（2026-11-26）
-基线bbb7d59e、干净工作区，沿用9037 Mock。实施OCR数字字段适度定宽及说明、用户创建/编辑分组、监控移动双列指标、公共轴/图例和柱形圆角、影像墙3:4比例与中性阅读表面、展厅独立暖色明暗预览和尺寸对照、抽屉限定过渡属性及关闭焦点；清理重复样式，未引入新依赖。首轮14项双浏览器回归通过；共享局部主题规则后首轮单测103/104（旧主题门禁仅允许html），改为验证局部选择器严格配对同块全站选择器，最终104/104；最终6项专项通过，TypeScript和定向lint通过。最终25路由×2配色×2明暗×2视口200/200，无受检外框溢出；逐页检查25个经典亮色桌面截图总览，并复核重点页面和控件截图。初始矩阵200/200但尾部与开发重叠，不作为严格纯基线。最终矩阵启动后仅增加浮层动画规则及测试，相关浮层实际开合由最终E2E覆盖。帧间隔短样本：Chromium 48间隔、中位16.7ms/最大16.8ms；WebKit 42间隔、中位20ms/最大31ms，非生产持续FPS基准。证据/Volumes/data/AI-Development/artifacts/mrr-professional-ui-20261126/{baseline,final,controls}，日志/tmp/mrr-professional-ui-*.log。累计基线55提交/231文件（含既有7个后端文件），已核对变更范围及本轮diff，未完成所有历史提交逐行独立审查。未改变业务API、权限、真实数据、导航与分页；局部预览仅暖色明暗与跟随全站，未实现独立经典反向主题及teleport局部换肤；完整控件状态矩阵和复杂业务页面深度重构仍可继续。未执行全量CI、生产构建、真实Chrome86和医院终端验收，不推送合并发布。
+基线bbb7d59e、干净工作区，沿用9037 Mock。实施OCR数字字段适度定宽及说明、用户创建/编辑分组、监控移动双列指标、公共轴/图例和柱形圆角、影像墙3:4比例与中性阅读表面、展厅独立暖色明暗预览和尺寸对照、抽屉限定过渡属性及关闭焦点；清理重复样式，未引入新依赖。首轮14项双浏览器回归通过；共享局部主题规则后首轮单测103/104（旧主题门禁仅允许html），改为验证局部选择器严格配对同块全站选择器，最终104/104；最终6项专项通过，TypeScript和定向lint通过。最终25路由×2配色×2明暗×2视口200/200，无受检外框溢出；逐页检查25个经典亮色桌面截图总览，并复核重点页面和控件截图。初始矩阵200/200但尾部与开发重叠，不作为严格纯基线。最终矩阵启动后仅增加浮层动画规则及测试，相关浮层实际开合由最终E2E覆盖。帧间隔短样本：Chromium 48间隔、中位16.7ms/最大16.8ms；WebKit 42间隔、中位20ms/最大31ms，非生产持续FPS基准。证据artifacts/mrr-professional-ui-20261126/{baseline,final,controls}，日志/tmp/mrr-professional-ui-*.log。累计基线55提交/231文件（含既有7个后端文件），已核对变更范围及本轮diff，未完成所有历史提交逐行独立审查。未改变业务API、权限、真实数据、导航与分页；局部预览仅暖色明暗与跟随全站，未实现独立经典反向主题及teleport局部换肤；完整控件状态矩阵和复杂业务页面深度重构仍可继续。未执行全量CI、生产构建、真实Chrome86和医院终端验收，不推送合并发布。
 
 ## V1.2 专业页面第三轮（2026-11-26）
-基线5c652bab，干净工作区，9037 Mock。实施外壳公共阴影/分隔、权限管理员全宽分类与普通角色双列、运维问题布局、病案检索提示和空态、影像预览留白/中性表面/不透明工具条、热力图对齐和焦点、排行标签留白、经典局部明暗配色及基础状态矩阵。复用现有主题/组件，无新依赖。104/104样式主题单测、18/18双浏览器首轮（含影像全屏分类、OCR面板、图表布局、运维优先级、经典局部隔离、权限与热力图），7路由×2配色×2明暗×2宽度56/56无受检外框溢出；截图复核发现角色普通卡空列，修正为双列及分类顶部对齐，并修正局部radio选中文字令牌，最终4/4专项复验。TypeScript、定向lint、diff检查通过。矩阵为最终微调前，微调后有权限/展厅双浏览器截图；沿用上一轮25路由200组全站矩阵而非重复。证据/Volumes/data/AI-Development/artifacts/mrr-v12-deep-20261126，日志/tmp/mrr-v12-deep-*.log。累计56提交/238文件，核对提交列表、文件范围、累计diff空白检查与注册恢复服务关键差异；旧变更含7个后端文件，本轮未修改后端。尚未完成全部累计历史逐行审查、数据库专项复验、所有业务交互全覆盖、全量CI、生产构建、真实Chrome86及医院终端。独立经典预览仅配色，部分结构跟随宿主；全量控件状态矩阵和跨全局浮层隔离未完成。保持业务API、权限、表格分页、导航和真实数据契约；不推送合并发布。
+基线5c652bab，干净工作区，9037 Mock。实施外壳公共阴影/分隔、权限管理员全宽分类与普通角色双列、运维问题布局、病案检索提示和空态、影像预览留白/中性表面/不透明工具条、热力图对齐和焦点、排行标签留白、经典局部明暗配色及基础状态矩阵。复用现有主题/组件，无新依赖。104/104样式主题单测、18/18双浏览器首轮（含影像全屏分类、OCR面板、图表布局、运维优先级、经典局部隔离、权限与热力图），7路由×2配色×2明暗×2宽度56/56无受检外框溢出；截图复核发现角色普通卡空列，修正为双列及分类顶部对齐，并修正局部radio选中文字令牌，最终4/4专项复验。TypeScript、定向lint、diff检查通过。矩阵为最终微调前，微调后有权限/展厅双浏览器截图；沿用上一轮25路由200组全站矩阵而非重复。证据artifacts/mrr-v12-deep-20261126，日志/tmp/mrr-v12-deep-*.log。累计56提交/238文件，核对提交列表、文件范围、累计diff空白检查与注册恢复服务关键差异；旧变更含7个后端文件，本轮未修改后端。尚未完成全部累计历史逐行审查、数据库专项复验、所有业务交互全覆盖、全量CI、生产构建、真实Chrome86及医院终端。独立经典预览仅配色，部分结构跟随宿主；全量控件状态矩阵和跨全局浮层隔离未完成。保持业务API、权限、表格分页、导航和真实数据契约；不推送合并发布。
 
 ## V1.2 候选收口（2026-11-26）
-基线4a366326（57提交/243文件），工作区干净。读取治理/架构/前后端工程和交接规范；冻结业务范围。候选卡共享视觉状态，连续影像观察器更新/代次/卸载和失败URL集合有界，展厅新增数字/禁用输入、局部非teleport选择器；保留经典局部尺寸随宿主及全局浮层边界。新增观察器单测（首轮CSS导入由局部mock隔离，卸载后事件记录改用监听spy）；全量前端167套1112项，165套通过、2套4项失败：侧栏常驻DOM与窄屏网格旧断言不符。核实原实现aria-hidden/inert/tabindex及网格计算，修正断言，相关3套29/29通过；未重跑全量，不能称最终全量运行全绿。Chromium/WebKit 24/24，覆盖跨组影像、检索取消、分页、溢出、业务编辑与批量、注册恢复审核和局部选择器实际浮层背景；复核实际展厅截图。TypeScript与独立生产构建通过，Chrome86产物脚本通过并提示1处container范围、35处Selectors Level4、98处未包supports的color-mix及10处时长（包括既有降级/零值）；非真实Chrome86运行证据。后端累计改动仅注册恢复/状态防绕过相关7文件，审查控制器权限、服务管理员校验及事务、Mapper条件更新、前端入口、分页适配和累计diff空白检查。通过资源门禁，新建独立PG16临时集群，Java21 Maven verify定向40/40单测及1/1注册恢复集成，零跳过，退出时只停止自己创建的实例；未复验全数据库专项和真实事务代理竞争。未修改后端或真实数据。截图及独立构建 /Volumes/data/AI-Development/artifacts/mrr-v12-candidate-20261126，日志/tmp/mrr-v12-rc-*.log。沿用上一轮全站200组矩阵与重点56组（非当前提交完整矩阵）；本轮只执行受影响交互，未实现完整状态矩阵、全站逐行代码审查、长时内存基准、全量CI/医院终端验收。无推送/合并/正式发布，保留9037 Mock。候选结论：定向本地验收通过，正式发布仍有上述阻塞，不能认定完全收口。
+基线4a366326（57提交/243文件），工作区干净。读取治理/架构/前后端工程和交接规范；冻结业务范围。候选卡共享视觉状态，连续影像观察器更新/代次/卸载和失败URL集合有界，展厅新增数字/禁用输入、局部非teleport选择器；保留经典局部尺寸随宿主及全局浮层边界。新增观察器单测（首轮CSS导入由局部mock隔离，卸载后事件记录改用监听spy）；全量前端167套1112项，165套通过、2套4项失败：侧栏常驻DOM与窄屏网格旧断言不符。核实原实现aria-hidden/inert/tabindex及网格计算，修正断言，相关3套29/29通过；未重跑全量，不能称最终全量运行全绿。Chromium/WebKit 24/24，覆盖跨组影像、检索取消、分页、溢出、业务编辑与批量、注册恢复审核和局部选择器实际浮层背景；复核实际展厅截图。TypeScript与独立生产构建通过，Chrome86产物脚本通过并提示1处container范围、35处Selectors Level4、98处未包supports的color-mix及10处时长（包括既有降级/零值）；非真实Chrome86运行证据。后端累计改动仅注册恢复/状态防绕过相关7文件，审查控制器权限、服务管理员校验及事务、Mapper条件更新、前端入口、分页适配和累计diff空白检查。通过资源门禁，新建独立PG16临时集群，Java21 Maven verify定向40/40单测及1/1注册恢复集成，零跳过，退出时只停止自己创建的实例；未复验全数据库专项和真实事务代理竞争。未修改后端或真实数据。截图及独立构建 artifacts/mrr-v12-candidate-20261126，日志/tmp/mrr-v12-rc-*.log。沿用上一轮全站200组矩阵与重点56组（非当前提交完整矩阵）；本轮只执行受影响交互，未实现完整状态矩阵、全站逐行代码审查、长时内存基准、全量CI/医院终端验收。无推送/合并/正式发布，保留9037 Mock。候选结论：定向本地验收通过，正式发布仍有上述阻塞，不能认定完全收口。
 
 ## V1.2 重点视觉收口（2026-11-26）
-基线d37496c1，58提交/246文件，工作区干净，9037 Mock。复核历史实际截图，实施热力图宽屏11–18px自适应/窄屏局部滚动、排行标签留白、数据关系卡紧凑与缺失数提示、运行错误详情四分区及共享中性技术表面、展厅日期内联浮层与多行输入、图表失活时取消主题帧和初始化重试。保持业务、权限、数据、导航、分页、影像及全局浮层边界，无新依赖、无后端修改。全量前端167套1112/1112，TypeScript通过；首轮Chromium/WebKit14/14，截图复核后将技术字段桌面双列并补日期局部隔离断言，最终双浏览器6/6。首轮全量早于最终技术字段纯模板微调，最终变更由定向浏览器复验覆盖。浏览器槽位曾被其他项目占用，两次资源门禁拒绝启动，槽位释放后正常执行，未绕过或终止其他任务。证据/Volumes/data/AI-Development/artifacts/mrr-v12-visual-final-20261126/{first,final}，日志/tmp/mrr-v12-visual-final-*.log。累计审查仅核对范围和本轮差异，未完成历史逐行独立审核。沿用上轮隔离PG16 40+1项和生产构建/Chrome86静态校验，不重复已通过专项；本轮未执行新生产构建、真实Chrome86/医院终端、长时内存基准、完整全站矩阵、全部数据库专项或CI。展厅仍非全部控件/全局浮层独立主题。未修改真实医疗数据，未自动推送、合并或发布。
+基线d37496c1，58提交/246文件，工作区干净，9037 Mock。复核历史实际截图，实施热力图宽屏11–18px自适应/窄屏局部滚动、排行标签留白、数据关系卡紧凑与缺失数提示、运行错误详情四分区及共享中性技术表面、展厅日期内联浮层与多行输入、图表失活时取消主题帧和初始化重试。保持业务、权限、数据、导航、分页、影像及全局浮层边界，无新依赖、无后端修改。全量前端167套1112/1112，TypeScript通过；首轮Chromium/WebKit14/14，截图复核后将技术字段桌面双列并补日期局部隔离断言，最终双浏览器6/6。首轮全量早于最终技术字段纯模板微调，最终变更由定向浏览器复验覆盖。浏览器槽位曾被其他项目占用，两次资源门禁拒绝启动，槽位释放后正常执行，未绕过或终止其他任务。证据artifacts/mrr-v12-visual-final-20261126/{first,final}，日志/tmp/mrr-v12-visual-final-*.log。累计审查仅核对范围和本轮差异，未完成历史逐行独立审核。沿用上轮隔离PG16 40+1项和生产构建/Chrome86静态校验，不重复已通过专项；本轮未执行新生产构建、真实Chrome86/医院终端、长时内存基准、完整全站矩阵、全部数据库专项或CI。展厅仍非全部控件/全局浮层独立主题。未修改真实医疗数据，未自动推送、合并或发布。
 
 ## V1.2 影像阅读与生命周期精修（2026-11-26）
-基线43745b3a（59提交/247文件），干净工作区、9037 Mock。复核实际代码及窄屏浏览器截图，修复列表复选框白边、当前预览和键盘焦点区分、原生可访问缩放/适应/旋转按钮、主操作条窄屏避让分类条、公共不透明表面、失败键与引用随列表收敛；排行标签语义色、展厅图表组合加载开关。保持数据、权限、分页、导航、图像显示及分类业务契约。定向20套128/128、TypeScript、lint及diff检查通过；首轮26项中24项影像交互通过、两项循环测试超时，改用可见开关轨道及独立预算，修正列表模式等待后最终4/4。两次资源门禁拒绝启动，未绕过或终止其他项目。图表每浏览器12轮挂载/加载/卸载，Canvas均清零；首次Chromium即时GC第3/6/9/12轮堆32.88/34.59/36.12/37.44MB，DOM6383/6869/7355/7841；补500ms空闲后堆32.90/34.61/24.06/24.17MB，DOM6383/6869/1794/1794，监听器1340/1439/300/300。提示存在延迟回收，未证明长期无泄漏；CDP为当前开发浏览器采样，非生产/医院终端基准，未做堆保留路径审计或长期帧率实验。证据/Volumes/data/AI-Development/artifacts/mrr-v12-reading-20261126/{first,final}，日志/tmp/mrr-v12-reading-*.log。累计核对范围与本轮差异，未完成历史逐行审计、剩余数据库专项、真实Chrome86、全量CI或最终生产构建。沿用既有通过证据不重复；没有后端及真实医疗数据修改，未推送合并发布。候选仍有门禁未完成。
+基线43745b3a（59提交/247文件），干净工作区、9037 Mock。复核实际代码及窄屏浏览器截图，修复列表复选框白边、当前预览和键盘焦点区分、原生可访问缩放/适应/旋转按钮、主操作条窄屏避让分类条、公共不透明表面、失败键与引用随列表收敛；排行标签语义色、展厅图表组合加载开关。保持数据、权限、分页、导航、图像显示及分类业务契约。定向20套128/128、TypeScript、lint及diff检查通过；首轮26项中24项影像交互通过、两项循环测试超时，改用可见开关轨道及独立预算，修正列表模式等待后最终4/4。两次资源门禁拒绝启动，未绕过或终止其他项目。图表每浏览器12轮挂载/加载/卸载，Canvas均清零；首次Chromium即时GC第3/6/9/12轮堆32.88/34.59/36.12/37.44MB，DOM6383/6869/7355/7841；补500ms空闲后堆32.90/34.61/24.06/24.17MB，DOM6383/6869/1794/1794，监听器1340/1439/300/300。提示存在延迟回收，未证明长期无泄漏；CDP为当前开发浏览器采样，非生产/医院终端基准，未做堆保留路径审计或长期帧率实验。证据artifacts/mrr-v12-reading-20261126/{first,final}，日志/tmp/mrr-v12-reading-*.log。累计核对范围与本轮差异，未完成历史逐行审计、剩余数据库专项、真实Chrome86、全量CI或最终生产构建。沿用既有通过证据不重复；没有后端及真实医疗数据修改，未推送合并发布。候选仍有门禁未完成。
 
 ## V1.2 生产构建候选验收（2026-11-26）
-基线788ab995、60提交/249累计文件，工作区干净，9037 Mock。实现中宽761–1100px缩略图/原图并排、窄屏纵向、列表列宽独立、缩略图读取真实padding/gap及滚动相对坐标、患者字段字体与焦点令牌及长值换行；展厅复用公共双轴图表并扩展生命周期测试。TypeScript及正式无Mock生产构建/Chrome86静态校验通过，仍有1处container区间、35处Selectors Level4、98处未包supports的color-mix及10处动效时长提示。首次独立生产Mock构建误包含Node专用nginx-browser模块，浏览器启动失败；停止本轮旧失败测试，保留证据，修正Vite构建排除规则后重建Mock（正式无Mock分支不受该排除规则影响），双浏览器4/4通过。截图初始处于加载状态，改用内置合成病案00800001并等待图片和遮罩，最终2/2通过。每浏览器40轮图表挂载/组合切换/加载/卸载，Canvas均0；Chromium第10/20/30/40轮GC后堆15.874/16.281/16.508/16.636MB，DOM均1734、监听器均300，缓慢堆增长仍待长时与retainer审查，未证明无泄漏。证据/Volumes/data/AI-Development/artifacts/mrr-v12-qualification-20261126，日志/tmp/mrr-v12-qualification-*.log；正式dist和独立mock-dist不得混用发布。累计范围与本轮diff核查，不等于历史逐行审计。未完成全站逐页最终精修、全部控件矩阵/主题隔离、完整数据库专项、真实Chrome86及医院终端、长时堆保留路径与帧率、正式CI；沿用既有通过证据不重复。无后端和真实数据修改，不推送合并发布。
+基线788ab995、60提交/249累计文件，工作区干净，9037 Mock。实现中宽761–1100px缩略图/原图并排、窄屏纵向、列表列宽独立、缩略图读取真实padding/gap及滚动相对坐标、患者字段字体与焦点令牌及长值换行；展厅复用公共双轴图表并扩展生命周期测试。TypeScript及正式无Mock生产构建/Chrome86静态校验通过，仍有1处container区间、35处Selectors Level4、98处未包supports的color-mix及10处动效时长提示。首次独立生产Mock构建误包含Node专用nginx-browser模块，浏览器启动失败；停止本轮旧失败测试，保留证据，修正Vite构建排除规则后重建Mock（正式无Mock分支不受该排除规则影响），双浏览器4/4通过。截图初始处于加载状态，改用内置合成病案00800001并等待图片和遮罩，最终2/2通过。每浏览器40轮图表挂载/组合切换/加载/卸载，Canvas均0；Chromium第10/20/30/40轮GC后堆15.874/16.281/16.508/16.636MB，DOM均1734、监听器均300，缓慢堆增长仍待长时与retainer审查，未证明无泄漏。证据artifacts/mrr-v12-qualification-20261126，日志/tmp/mrr-v12-qualification-*.log；正式dist和独立mock-dist不得混用发布。累计范围与本轮diff核查，不等于历史逐行审计。未完成全站逐页最终精修、全部控件矩阵/主题隔离、完整数据库专项、真实Chrome86及医院终端、长时堆保留路径与帧率、正式CI；沿用既有通过证据不重复。无后端和真实数据修改，不推送合并发布。
 
 ## V1.2 阅读信息密度与发布门禁（2026-11-26）
-基线f18e8b55（61累计提交/254文件），干净工作区，9037 Mock。复核上轮1000px已加载真实合成影像截图：原图起点约583px，患者及分类卡纵向堆叠占空间；本轮在761–1100px调整患者和分类并排、操作同排，保留宽窄屏布局。分类筛选按钮与Element Plus复选框由非法嵌套改为同级，独立键盘语义、条目选中描边及强制色回退，移除选中混色阴影，分类数等宽、长标签可截断且保留title。缩略图焦点和字体归令牌，图表加载优先于空态，排行示例数据改稳定计算引用。定向8套42/42及新增MrrChart单测1/1，TypeScript、lint及正式生产构建/独立生产Mock构建、Chrome86静态校验通过；现代CSS提示仍为1处container、35处Selectors Level4、98处color-mix及10处动效时长。隔离PG16.16临时集群LastActiveAdminPostgresqlIT 4/4零跳过，验证并发停用、降权、最后管理员稳定拒绝码及编辑禁用保护；此测试使用TransactionTemplate，非全部实际Spring代理链验收，未执行真实数据库。浏览器资源门禁因其他项目小时级运行拒绝启动，未绕过、不停止其他任务；新布局真实截图、独立勾选/筛选键盘E2E、120轮生产Mock、帧间隔及堆快照均尚未运行，不得计为通过。新增快照保护要求本地9041及独立Mock产物，保存30/120轮快照及帧间隔；下一次运行使用MRR_LIFECYCLE_CYCLES=120 MRR_LIFECYCLE_HEAP=1和专用生产Mock配置，在门禁允许后分析实际保留路径。帧采样含自动化与GC/快照暂停，不是纯动画性能。证据/Volumes/data/AI-Development/artifacts/mrr-v12-depth-20261126，日志/tmp/mrr-v12-depth-*.log。累计范围和diff检查而非逐行审核；未完成全站新截图、完整状态矩阵、剩余数据库专项、真实Chrome86/医院终端及正式CI。无后端业务修改和真实数据修改，不推送合并发布，保持9037。候选未就绪。
+基线f18e8b55（61累计提交/254文件），干净工作区，9037 Mock。复核上轮1000px已加载真实合成影像截图：原图起点约583px，患者及分类卡纵向堆叠占空间；本轮在761–1100px调整患者和分类并排、操作同排，保留宽窄屏布局。分类筛选按钮与Element Plus复选框由非法嵌套改为同级，独立键盘语义、条目选中描边及强制色回退，移除选中混色阴影，分类数等宽、长标签可截断且保留title。缩略图焦点和字体归令牌，图表加载优先于空态，排行示例数据改稳定计算引用。定向8套42/42及新增MrrChart单测1/1，TypeScript、lint及正式生产构建/独立生产Mock构建、Chrome86静态校验通过；现代CSS提示仍为1处container、35处Selectors Level4、98处color-mix及10处动效时长。隔离PG16.16临时集群LastActiveAdminPostgresqlIT 4/4零跳过，验证并发停用、降权、最后管理员稳定拒绝码及编辑禁用保护；此测试使用TransactionTemplate，非全部实际Spring代理链验收，未执行真实数据库。浏览器资源门禁因其他项目小时级运行拒绝启动，未绕过、不停止其他任务；新布局真实截图、独立勾选/筛选键盘E2E、120轮生产Mock、帧间隔及堆快照均尚未运行，不得计为通过。新增快照保护要求本地9041及独立Mock产物，保存30/120轮快照及帧间隔；下一次运行使用MRR_LIFECYCLE_CYCLES=120 MRR_LIFECYCLE_HEAP=1和专用生产Mock配置，在门禁允许后分析实际保留路径。帧采样含自动化与GC/快照暂停，不是纯动画性能。证据artifacts/mrr-v12-depth-20261126，日志/tmp/mrr-v12-depth-*.log。累计范围和diff检查而非逐行审核；未完成全站新截图、完整状态矩阵、剩余数据库专项、真实Chrome86/医院终端及正式CI。无后端业务修改和真实数据修改，不推送合并发布，保持9037。候选未就绪。
 
 ## V1.2 冻结验收与数据库环境收口（2026-11-26）
-基线e6a83d41（62提交/256文件），全量前端168套1113/1113。PG16.16重点六类31/31，其余31类首轮138/139（一项Docker环境错误），为CodeKeyIndexPostgresqlIT增加显式第二隔离实例连接，默认CI容器不变，两套独立本地集群同名库身份断言复验1/1。合计本轮170个不同用例分批通过，连同上一轮5项为39个PostgresqlIT类175项，无跳过。未更改正式后端、前端或真实数据。实际解析生产CSS得98条混色、35条选择器和1容器查询，56条同选择器回退匹配，其余不能自动判定缺陷；核对关键源码降级，历史经典亮截图联系表，未执行新视觉矩阵。浏览器门禁仍被TODO长时任务占用，实际拒绝启动，未绕过；120轮、堆、帧间隔、独立分类键盘及新布局验收待执行。候选门禁详见 docs/engineering/v1.2-candidate-closure.md，证据 /Volumes/data/AI-Development/artifacts/mrr-v12-closure-20261126/。冻结新设计，累计审查非逐行，真实旧终端与正式CI未完成。保留9037，不推送合并发布。
+基线e6a83d41（62提交/256文件），全量前端168套1113/1113。PG16.16重点六类31/31，其余31类首轮138/139（一项Docker环境错误），为CodeKeyIndexPostgresqlIT增加显式第二隔离实例连接，默认CI容器不变，两套独立本地集群同名库身份断言复验1/1。合计本轮170个不同用例分批通过，连同上一轮5项为39个PostgresqlIT类175项，无跳过。未更改正式后端、前端或真实数据。实际解析生产CSS得98条混色、35条选择器和1容器查询，56条同选择器回退匹配，其余不能自动判定缺陷；核对关键源码降级，历史经典亮截图联系表，未执行新视觉矩阵。浏览器门禁仍被TODO长时任务占用，实际拒绝启动，未绕过；120轮、堆、帧间隔、独立分类键盘及新布局验收待执行。候选门禁详见 docs/engineering/v1.2-candidate-closure.md，证据 artifacts/mrr-v12-closure-20261126/。冻结新设计，累计审查非逐行，真实旧终端与正式CI未完成。保留9037，不推送合并发布。
 
 ## V1.2 冻结基线实际浏览器与堆证据（2026-11-26）
-基线fc7eddd7（63提交/258累计文件），生产Mock沿用e6a83d41产物。真实Chromium/WebKit 4/4：中宽信息区/并排阅读/375px纵向及Space勾选、Enter筛选独立；每端120轮图表，页面Canvas每轮0。Chromium第30/60/90/120轮GC后16.30/16.81/17.00/17.24MB，DOM1734/Document52/监听器300不变；帧1021个16.7/16.8/16.8ms，WebKit1326个15/25/29ms（P50/95/99），各3长帧。双堆快照解析：原生分离节点4/4、Canvas ID替换，增长主要为V8代码对象，另有UndoStack、Performance记录和测试采样数组；非弱最短路径分析不等于完整ephemeron/支配树或无泄漏证明。9037四主题25路由双宽200/200，人工抽查重点截图，不宣称全部视觉逐张评分。展厅生产Mock首轮10/12，两个失败为旧测试全页禁用/加载同名定位；限定radiogroup，lint通过，复验启动被TODO小时级任务门禁拒绝，未通过。累计范围、关键权限/条件SQL/分页/构建/共享CSS核对，非全部逐行。未修改生产源码，不重复1113/175项，未连接真实数据；正式旧终端、Windows、CI及剩余审查仍阻塞。证据/Volumes/data/AI-Development/artifacts/mrr-v12-final-20261126，详见候选门禁。保持9037，不推送合并发布。
+基线fc7eddd7（63提交/258累计文件），生产Mock沿用e6a83d41产物。真实Chromium/WebKit 4/4：中宽信息区/并排阅读/375px纵向及Space勾选、Enter筛选独立；每端120轮图表，页面Canvas每轮0。Chromium第30/60/90/120轮GC后16.30/16.81/17.00/17.24MB，DOM1734/Document52/监听器300不变；帧1021个16.7/16.8/16.8ms，WebKit1326个15/25/29ms（P50/95/99），各3长帧。双堆快照解析：原生分离节点4/4、Canvas ID替换，增长主要为V8代码对象，另有UndoStack、Performance记录和测试采样数组；非弱最短路径分析不等于完整ephemeron/支配树或无泄漏证明。9037四主题25路由双宽200/200，人工抽查重点截图，不宣称全部视觉逐张评分。展厅生产Mock首轮10/12，两个失败为旧测试全页禁用/加载同名定位；限定radiogroup，lint通过，复验启动被TODO小时级任务门禁拒绝，未通过。累计范围、关键权限/条件SQL/分页/构建/共享CSS核对，非全部逐行。未修改生产源码，不重复1113/175项，未连接真实数据；正式旧终端、Windows、CI及剩余审查仍阻塞。证据artifacts/mrr-v12-final-20261126，详见候选门禁。保持9037，不推送合并发布。
 
 ## V1.2 最终本地复验与正式门禁交接（2026-11-26）
-基线ed7839dc，64累计提交/258文件，生产源码自e6a83d41未改。剩余展厅2/2，四主题控件8/8，新增局部暖色暗/全局对话框和抽屉隔离2/2；新用例先误测透明wrapper、再误将抽屉当卡面，修正实际面板和令牌，保留状态及配置断言，未修改样式。5项本地发布预检查通过；远端草稿#850 head91083764，治理run45665595565正文8条失败，本地当前SHA无正式run。准备P1合规草稿，关联#835及历史#128，维护者确认新增P1提案及版本身份，未编辑远端。仓库VERSION仍1.0.0-rc.1；仅mini.local arm64，真实Chrome86/医院终端、Windows候选、正式CI及独立人工累计审查尚无证据。风险导向源码审查、CI范围预演及本地模拟治理不替代正式门禁。未重复1113/175/200/120轮。证据/Volumes/data/AI-Development/artifacts/mrr-v12-rc-20261126，详见候选门禁与PR草稿。保持9037，保护真实数据，不推送合并发布。
+基线ed7839dc，64累计提交/258文件，生产源码自e6a83d41未改。剩余展厅2/2，四主题控件8/8，新增局部暖色暗/全局对话框和抽屉隔离2/2；新用例先误测透明wrapper、再误将抽屉当卡面，修正实际面板和令牌，保留状态及配置断言，未修改样式。5项本地发布预检查通过；远端草稿#850 head91083764，治理run45665595565正文8条失败，本地当前SHA无正式run。准备P1合规草稿，关联#835及历史#128，维护者确认新增P1提案及版本身份，未编辑远端。仓库VERSION仍1.0.0-rc.1；仅mini.local arm64，真实Chrome86/医院终端、Windows候选、正式CI及独立人工累计审查尚无证据。风险导向源码审查、CI范围预演及本地模拟治理不替代正式门禁。未重复1113/175/200/120轮。证据artifacts/mrr-v12-rc-20261126，详见候选门禁与PR草稿。保持9037，保护真实数据，不推送合并发布。
 
 ## V1.2 正式候选准备与分段审查（2026-11-26）
-cc8dbbc4，65未推送/259文件，集成69/266，main120/707；关键权限、查询/序号/游标、公共组件、设置和影像、构建与发布流程二次风险审查，4个后端生产文件全量差异阅读，不等于独立人工全量审计。main继承9项新增Flyway，集成差异无迁移；修正PR草稿范围与回滚说明。VERSION/POM冻结1.0.0-rc.1，正式身份待授权；真实终端未选择，Windows与正式CI未执行。远端refs经ls-remote核对，GitHub API EOF，旧治理失败仍待正式确认。仅文档，保持9037、真实数据安全、无推送合并发布；不重复既有专项。证据/Volumes/data/AI-Development/artifacts/mrr-v12-preparation-20261126，详见v1.2-release-preparation.md。
+cc8dbbc4，65未推送/259文件，集成69/266，main120/707；关键权限、查询/序号/游标、公共组件、设置和影像、构建与发布流程二次风险审查，4个后端生产文件全量差异阅读，不等于独立人工全量审计。main继承9项新增Flyway，集成差异无迁移；修正PR草稿范围与回滚说明。VERSION/POM冻结1.0.0-rc.1，正式身份待授权；真实终端未选择，Windows与正式CI未执行。远端refs经ls-remote核对，GitHub API EOF，旧治理失败仍待正式确认。仅文档，保持9037、真实数据安全、无推送合并发布；不重复既有专项。证据artifacts/mrr-v12-preparation-20261126，详见v1.2-release-preparation.md。
 
 ## 产品研发第一批（2026-11-26）
-基线503b2fb2，暂停正式版本准备，任务池见docs/product/ROADMAP.md。原版UI-Vault四个Skills本地复用，新增项目路由Skill，历史AGENTS归档。影像列表≥100使用现有VueUse固定高度虚拟化，序号直达、独立勾选和异步初始设置保护；新增600张合成病案00800999。数据治理异常样本复用公共筛选、匹配计数、空状态区分，不新增接口。定向Chromium/WebKit：旧列表交互2/2、实际600张样本2/2、规则/关键词筛选与重置2/2；中间失败及复验保留日志，类型检查通过。证据/Volumes/data/AI-Development/artifacts/mrr-product-20261126。未新增依赖，未重跑全量CI/数据库/生产构建；高分辨率引擎、多面板、剩余工作台待研发。9037保持，真实数据未接触，不推送合并发布。
+基线503b2fb2，暂停正式版本准备，任务池见docs/product/ROADMAP.md。原版UI-Vault四个Skills本地复用，新增项目路由Skill，历史AGENTS归档。影像列表≥100使用现有VueUse固定高度虚拟化，序号直达、独立勾选和异步初始设置保护；新增600张合成病案00800999。数据治理异常样本复用公共筛选、匹配计数、空状态区分，不新增接口。定向Chromium/WebKit：旧列表交互2/2、实际600张样本2/2、规则/关键词筛选与重置2/2；中间失败及复验保留日志，类型检查通过。证据artifacts/mrr-product-20261126。未新增依赖，未重跑全量CI/数据库/生产构建；高分辨率引擎、多面板、剩余工作台待研发。9037保持，真实数据未接触，不推送合并发布。
 
 ## 产品研发第二批（2026-11-26）
 基线3f6f5212，P2前端。规则直达、样本加载/失败/重试、工单真实关系证据与流程事件分离、运维授权入口及存储事件筛选；未引入依赖或改变后端事务。跨页调查首轮19/22，患者搜索标签、装箱指标单列、OSS序号列三个历史断言修正，双端复验6/6；运维布局定向2/2，核心首轮10/10，最终事务值证据2/2，21项单测及类型通过。详见docs/product/product-batch2-audit.md，已补UI-Vault复用实践。未完成全部角色/流程、四主题新区域矩阵及统一时段关联；不重启发布准备。9037保持，不推送合并发布。
 
 ## 产品研发第三批（2026-11-26）
-基线8649f59b，P2读取状态修复，规则表不回退独立概览数据，双请求结算后拒绝优先、清理样本及筛选；普通错误保留旧结果。新增两项RED复现，最终独立9041 Mock双浏览器8/8，类型及修改文件ESLint通过；首轮WebKit缓存与选择器定位问题已纠正。详见docs/product/product-batch3-audit.md；证据/Volumes/data/AI-Development/artifacts/mrr-product3-20261126。下一步GOV-03/OPS-02，不推送、合并、发布，不接触真实医疗数据。
+基线8649f59b，P2读取状态修复，规则表不回退独立概览数据，双请求结算后拒绝优先、清理样本及筛选；普通错误保留旧结果。新增两项RED复现，最终独立9041 Mock双浏览器8/8，类型及修改文件ESLint通过；首轮WebKit缓存与选择器定位问题已纠正。详见docs/product/product-batch3-audit.md；证据artifacts/mrr-product3-20261126。下一步GOV-03/OPS-02，不推送、合并、发布，不接触真实医疗数据。
 
 ## 后端治理第一批（2026-11-26）
 基线5926edc8，维护者明确暂停前端主动功能开发，优先后端。实际修复修复预览双读权限、设置事务提交后缓存失效、最新批次样本单SQL；前后测试证据、PG16独立实例4/4与10000样本SQL短时对照见docs/backend/governance-batch1.md；风险任务池docs/backend/ROADMAP.md。不改Flyway、真实数据、远端及正式版本，不将短时SQL指标当HTTP吞吐。
@@ -918,32 +918,32 @@ cc8dbbc4，65未推送/259文件，集成69/266，main120/707；关键权限、�
 基线b60f863b；质量双权限与前端兼容、runId与终态、规则读写预算、认证最小字段、脱敏游标、独立票据竞争。Java171/171、PG16 44/44、前端12/12、双浏览器8/8。真实HTTP4000/4000，P95 7.486ms/P99 10.607ms，未证明提速。详见docs/backend/governance-batch3.md；仍待持久化异步/主动取消、完整权限、长时全链路实验。不修改历史迁移、不推送合并发布。
 
 ## 后端治理第四批（2026-11-26）
-基线a656e088，新增前向迁移、持久化质量任务活动槽/异步接口/协作取消/超期恢复、单SQL认证（4001次，原撤销与用户各4001）、历史错误及CSV防护，276条声明。Java132/132、PG16 60/60；完整应用两轮90秒（10829、10865）及ANALYZE后30秒3579读请求零错误，最后真实任务SUCCESS，前两轮提交503/规则缺统计失败证据保留；真实影像及HMAC审计、降权/撤销通过。未证明吞吐改善；硬预算、小时级对照、完整字段/资源/死锁矩阵、前端异步及真实强杀恢复仍待验证。详见docs/backend/governance-batch4.md，证据/Volumes/data/AI-Development/artifacts/mrr-backend4-20261126/。历史Flyway未改，正式门禁保留，不推送合并发布。
+基线a656e088，新增前向迁移、持久化质量任务活动槽/异步接口/协作取消/超期恢复、单SQL认证（4001次，原撤销与用户各4001）、历史错误及CSV防护，276条声明。Java132/132、PG16 60/60；完整应用两轮90秒（10829、10865）及ANALYZE后30秒3579读请求零错误，最后真实任务SUCCESS，前两轮提交503/规则缺统计失败证据保留；真实影像及HMAC审计、降权/撤销通过。未证明吞吐改善；硬预算、小时级对照、完整字段/资源/死锁矩阵、前端异步及真实强杀恢复仍待验证。详见docs/backend/governance-batch4.md，证据artifacts/mrr-backend4-20261126/。历史Flyway未改，正式门禁保留，不推送合并发布。
 
 ## 后端治理第五批（2026-11-26）
-基线2cf45560，修复异步Servlet ThreadLocal/MDC及追踪编号、审计归属、就绪异常文本、同步质量准入与剩余预算、实际成功时间。Java69/69、最终PG16 63/63；真实子JVM强杀/竞争/过期恢复；首次全套后续任务失败定位为工单测试缓存上下文标准调度器竞争，测试隔离后通过，原断言保留。取消约2秒，1秒预算连接池耗尽后1.5秒拒绝且无写入，硬墙钟未达成。局部认证A/B/B/A与JFR/计划；276路由1100拦截器探测，非全业务响应审计；60秒完整应用7213读请求零错误、逐请求审计ID零漏/重复，1443影像审计HMAC，任务SUCCESS。工单双线程apply单次成功/审计原子性，五类既有事务回归。小时级、硬截止、全字段/资源及死锁矩阵未完成。详见docs/backend/governance-batch5.md；证据/Volumes/data/AI-Development/artifacts/mrr-backend5-20261126/。无新迁移/依赖，正式门禁保留，不推送合并发布。
+基线2cf45560，修复异步Servlet ThreadLocal/MDC及追踪编号、审计归属、就绪异常文本、同步质量准入与剩余预算、实际成功时间。Java69/69、最终PG16 63/63；真实子JVM强杀/竞争/过期恢复；首次全套后续任务失败定位为工单测试缓存上下文标准调度器竞争，测试隔离后通过，原断言保留。取消约2秒，1秒预算连接池耗尽后1.5秒拒绝且无写入，硬墙钟未达成。局部认证A/B/B/A与JFR/计划；276路由1100拦截器探测，非全业务响应审计；60秒完整应用7213读请求零错误、逐请求审计ID零漏/重复，1443影像审计HMAC，任务SUCCESS。工单双线程apply单次成功/审计原子性，五类既有事务回归。小时级、硬截止、全字段/资源及死锁矩阵未完成。详见docs/backend/governance-batch5.md；证据artifacts/mrr-backend5-20261126/。无新迁移/依赖，正式门禁保留，不推送合并发布。
 
 ## 后端治理第六批（2026-11-26）
-基线c3af9452，质量任务连接获取deadline/迟到释放/毫秒SQL超时，历史导出普通用户只认稳定ID，日志值及HMAC格式、历史导出异常脱敏。Java95/95、PG16 65/65，真实Manifest死锁40P01回滚后单次推进；单连接饱和1秒预算实测1005ms拒绝、零新任务；主动取消仍约2秒。实际完整应用7条资源路由11次探测、30秒新脚本3584读请求零错误/零审计漏重，周期对账2392；不是小时级验收。3600秒一次性实验最终结果待核对，网络/收尾硬预算、全部业务字段/资源及跨模块死锁矩阵保留。详见docs/backend/governance-batch6.md；证据/Volumes/data/AI-Development/artifacts/mrr-backend6-20261126/。无新迁移/依赖，不推送合并发布。
+基线c3af9452，质量任务连接获取deadline/迟到释放/毫秒SQL超时，历史导出普通用户只认稳定ID，日志值及HMAC格式、历史导出异常脱敏。Java95/95、PG16 65/65，真实Manifest死锁40P01回滚后单次推进；单连接饱和1秒预算实测1005ms拒绝、零新任务；主动取消仍约2秒。实际完整应用7条资源路由11次探测、30秒新脚本3584读请求零错误/零审计漏重，周期对账2392；不是小时级验收。3600秒一次性实验最终结果待核对，网络/收尾硬预算、全部业务字段/资源及跨模块死锁矩阵保留。详见docs/backend/governance-batch6.md；证据artifacts/mrr-backend6-20261126/。无新迁移/依赖，不推送合并发布。
 
 ## 后端治理第七批（2026-11-26）
-69ccb6b7小时级验收完整通过3600.483秒、429194读请求零错、60检查点、最终漏重0、85839影像审计全保护，退出0。JFR环形1885秒，资源未见持续增长；解除基线冻结。实际修复外部同一当前资源授权、fresh列表/下载、隐私头/字段与空body400；有界内存审计重试、确认丢失核对与明确容量告警。124定向/35PG，真实连接终止、普通及分区切换后各一次落库、实际归属变更403；新代码30.182秒3573读请求/最终零漏重、9外部探测+11既有。持久化审计与全量零丢失、全资源/跨模块故障、网络硬预算、新代码小时级与代表性缓存负载未完成。详见docs/backend/governance-batch7.md；证据/Volumes/data/AI-Development/artifacts/mrr-backend7-20261126/。不推送合并发布。
+69ccb6b7小时级验收完整通过3600.483秒、429194读请求零错、60检查点、最终漏重0、85839影像审计全保护，退出0。JFR环形1885秒，资源未见持续增长；解除基线冻结。实际修复外部同一当前资源授权、fresh列表/下载、隐私头/字段与空body400；有界内存审计重试、确认丢失核对与明确容量告警。124定向/35PG，真实连接终止、普通及分区切换后各一次落库、实际归属变更403；新代码30.182秒3573读请求/最终零漏重、9外部探测+11既有。持久化审计与全量零丢失、全资源/跨模块故障、网络硬预算、新代码小时级与代表性缓存负载未完成。详见docs/backend/governance-batch7.md；证据artifacts/mrr-backend7-20261126/。不推送合并发布。
 
 ## 后端治理第八批（2026-11-26）
-基线24fa7baa。加密有界POSIX审计候选显式启用、默认关闭；真实子JVM强杀、PG停止、TCP拦截真实COMMIT确认、分区退役协作写者通过；性能显著低于默认，不能部署。真实签名12探测、既有外部9、数据库浏览7、既有资源11；历史审计自由文本屏蔽与审计目标保护，OCR回滚后取消竞态条件更新。124定向、53PG；累计17条业务路由定向响应证据。真实响应前准入、Windows/密钥/保留期/异常隔离、多实例旧写者、专用审计、跨业务副作用、长时性能仍待。详见docs/backend/governance-batch8.md，证据/Volumes/data/AI-Development/artifacts/mrr-backend8-20261126/。不推送合并发布。
+基线24fa7baa。加密有界POSIX审计候选显式启用、默认关闭；真实子JVM强杀、PG停止、TCP拦截真实COMMIT确认、分区退役协作写者通过；性能显著低于默认，不能部署。真实签名12探测、既有外部9、数据库浏览7、既有资源11；历史审计自由文本屏蔽与审计目标保护，OCR回滚后取消竞态条件更新。124定向、53PG；累计17条业务路由定向响应证据。真实响应前准入、Windows/密钥/保留期/异常隔离、多实例旧写者、专用审计、跨业务副作用、长时性能仍待。详见docs/backend/governance-batch8.md，证据artifacts/mrr-backend8-20261126/。不推送合并发布。
 候选最终排空后1550请求零漏重/控制队列0；6秒快照86延迟、10秒检查159延迟、51.46RPS/P95 311.380ms，默认118.38RPS/P95 6.829ms；及时性与性能不通过。首轮候选4条合成控制密文在停机时未确认，保留失败证据。
 
 ## 后端治理第九批（2026-11-26）
-基线05ce99b8。v2不可变加密分组段/集合幂等SQL双开关实验候选，默认内存不变；两轮A/B中位A50.39/B95.395RPS、P95 292.709/33.496ms，120.197秒11399成功零漏重/8周期零逾期/控制后队列0。87定向/56PG/1H2；真实双条TCP提交确认丢失、PG停止恢复、分区退役和本地对象副作用与来源变化，迁移完成CAS及历史签发治理。16医疗探测新增8路由，累计25/276。详见docs/backend/governance-batch9.md及audit-durable-admission-design.md；证据/Volumes/data/AI-Development/artifacts/mrr-backend9-20261126/。响应前准入、Windows/密钥、保留期、专用审计、异常隔离、完整WAL、OSS浏览器、跨业务与剩余权限、真实长时和物理写入未收口。仅本地，不推送合并发布。
+基线05ce99b8。v2不可变加密分组段/集合幂等SQL双开关实验候选，默认内存不变；两轮A/B中位A50.39/B95.395RPS、P95 292.709/33.496ms，120.197秒11399成功零漏重/8周期零逾期/控制后队列0。87定向/56PG/1H2；真实双条TCP提交确认丢失、PG停止恢复、分区退役和本地对象副作用与来源变化，迁移完成CAS及历史签发治理。16医疗探测新增8路由，累计25/276。详见docs/backend/governance-batch9.md及audit-durable-admission-design.md；证据artifacts/mrr-backend9-20261126/。响应前准入、Windows/密钥、保留期、专用审计、异常隔离、完整WAL、OSS浏览器、跨业务与剩余权限、真实长时和物理写入未收口。仅本地，不推送合并发布。
 
 ## 后端治理第十批（2026-11-26）
-基线a004e4b5。独立医疗INTENT/OUTCOME gate默认关闭，新前向V20261126221000事件账本及UUID领取，v3 key ring重启式轮换/held保留、OSS浏览管理权限与网关Key签发拒绝、诊断字段保护。77定向/81PG、真实HTTP容量200/503/200、实际子JVM强杀、对象本地写入ACK丢失、20医疗探测；最终1049请求629双阶段配对零漏重、P95 386.573ms性能未通过。累计30/276。报告docs/backend/governance-batch10.md、audit-durable-operations-batch10.md；证据/Volumes/data/AI-Development/artifacts/mrr-backend10-20261126/。默认不切换，前置分组、Windows/物理I/O/热轮换/外部专用审计、保留期、活动WAL、完整资源权限与跨实例事务及长时仍待，仅本地。
+基线a004e4b5。独立医疗INTENT/OUTCOME gate默认关闭，新前向V20261126221000事件账本及UUID领取，v3 key ring重启式轮换/held保留、OSS浏览管理权限与网关Key签发拒绝、诊断字段保护。77定向/81PG、真实HTTP容量200/503/200、实际子JVM强杀、对象本地写入ACK丢失、20医疗探测；最终1049请求629双阶段配对零漏重、P95 386.573ms性能未通过。累计30/276。报告docs/backend/governance-batch10.md、audit-durable-operations-batch10.md；证据artifacts/mrr-backend10-20261126/。默认不切换，前置分组、Windows/物理I/O/热轮换/外部专用审计、保留期、活动WAL、完整资源权限与跨实例事务及长时仍待，仅本地。
 
 ## 后端治理第十一批（2026-11-26）
-基线48de1ea1。分组双阶段/集合精确核对、aged unmatched监控、独立外部严格INTENT、迁移同代次来源保护/提交确认核对/可选条件PUT、迁移历史任务隐私。100定向、PG84首轮/19复验分批覆盖86；真实三轮5063请求3041双阶段配对，最终63.14RPS/P95 117.654ms，默认不切换；外部7类专用配对及真实故障回滚，累计32/276。报告docs/backend/governance-batch11.md，证据/Volumes/data/AI-Development/artifacts/mrr-backend11-20261126/。未完成实际断开、多实例、外部终态、现场OSS与孤儿盘点、剩余权限及长时/Windows/正式门禁。仅本地，不推送合并发布。
+基线48de1ea1。分组双阶段/集合精确核对、aged unmatched监控、独立外部严格INTENT、迁移同代次来源保护/提交确认核对/可选条件PUT、迁移历史任务隐私。100定向、PG84首轮/19复验分批覆盖86；真实三轮5063请求3041双阶段配对，最终63.14RPS/P95 117.654ms，默认不切换；外部7类专用配对及真实故障回滚，累计32/276。报告docs/backend/governance-batch11.md，证据artifacts/mrr-backend11-20261126/。未完成实际断开、多实例、外部终态、现场OSS与孤儿盘点、剩余权限及长时/Windows/正式门禁。仅本地，不推送合并发布。
 
 ## 后端治理第十二批（2026-11-26）
-基线7ea42b78；详见docs/backend/governance-batch12.md及governance-cumulative-review-batch12.md。103定向/89PG、四轮7517请求4510双阶段配对、原分组A63.31/62.12RPS对快照B63.08/60.76，无收益默认不启用。原值OUTCOME恢复、外部凭据SUCCESS事务、本地条件PUT及双实例目录隔离通过；全局迁移启动恢复默认关闭，仅明确独占维护开启。实际客户端断流和外部独立终态缓冲工具操作被拦截未完成；跨主机租约、现场存储/孤儿、剩余权限、平台与长时待验。证据/Volumes/data/AI-Development/artifacts/mrr-backend12-20261126/，仅本地。
+基线7ea42b78；详见docs/backend/governance-batch12.md及governance-cumulative-review-batch12.md。103定向/89PG、四轮7517请求4510双阶段配对、原分组A63.31/62.12RPS对快照B63.08/60.76，无收益默认不启用。原值OUTCOME恢复、外部凭据SUCCESS事务、本地条件PUT及双实例目录隔离通过；全局迁移启动恢复默认关闭，仅明确独占维护开启。实际客户端断流和外部独立终态缓冲工具操作被拦截未完成；跨主机租约、现场存储/孤儿、剩余权限、平台与长时待验。证据artifacts/mrr-backend12-20261126/，仅本地。
 
 ## 后端治理第十三批（2026-11-26）
-基线30f5cc47。真实OCR错配RED及安全查询/缓存修复，迁移字段与错误码投影、任务终态/独占维护、受控Blob预览；74Java/33PG/44前端/54HTTP，累计54/276。docs/backend/governance-batch13.md、governance-stage-freeze-batch13.md、migration-maintenance-batch13.md。实验引擎冻结；222路由、跨主机存储围栏/实际OSS、外部终态与正式平台/长时/独立审查待验。证据/Volumes/data/AI-Development/artifacts/mrr-backend13-20261126/，仅本地。
+基线30f5cc47。真实OCR错配RED及安全查询/缓存修复，迁移字段与错误码投影、任务终态/独占维护、受控Blob预览；74Java/33PG/44前端/54HTTP，累计54/276。docs/backend/governance-batch13.md、governance-stage-freeze-batch13.md、migration-maintenance-batch13.md。实验引擎冻结；222路由、跨主机存储围栏/实际OSS、外部终态与正式平台/长时/独立审查待验。证据artifacts/mrr-backend13-20261126/，仅本地。

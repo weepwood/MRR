@@ -1,6 +1,6 @@
 # 跨标签页会话资料竞态
 
-风险 P1；关联 #480。负责人 Codex，分支 `codex/session-privacy-review`，工作区 `D:/Project/CodexWorkTress/session-privacy-review/MRR`，基线 `9e12efad5edf50b666e36ce1d0f1631779be72c9`。仅本地工作，不连接真实患者数据。
+风险 P1；关联 #480。负责人 Codex，分支 `codex/session-privacy-review`，工作区 `worktrees/session-privacy-review/MRR`，基线 `9e12efad5edf50b666e36ce1d0f1631779be72c9`。仅本地工作，不连接真实患者数据。
 
 ## 范围与事实
 

@@ -4,7 +4,7 @@
 
 ## 调查与任务登记
 
-分支 `codex/504-export-browser-budget`；worktree `D:/Project/CodexWorkTress/export-browser-budget/MRR`；负责人：实施代理；状态：进行中。
+分支 `codex/504-export-browser-budget`；worktree `worktrees/export-browser-budget/MRR`；负责人：实施代理；状态：进行中。
 
 现有链路：档案袋 → `useArchiveExportJob` → 已有统一 Axios → 导出任务 Controller/Service → PostgreSQL 任务表与受控临时文件。Range 写盘已存在；无 picker、前缀不符及若干错误会回退整份 Blob。默认后台文件上限为 10 GiB，而自动下载没有浏览器预算。服务端估算还会将实际估算值压到最大配额，不能用于提前拒绝。
 

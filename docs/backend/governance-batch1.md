@@ -31,6 +31,6 @@
 
 EXPLAIN ANALYZE BUFFERS：旧ID 0.013ms/2共享命中块、旧样本0.201ms/19块；新单语句0.215ms/18块；物理读取均0，返回300条，使用既有run主键及idx_data_quality_issue_run（bitmap扫描500行），无新增索引。单次计划执行时间近似，主要确定收益是查询次数2→1。短时小样本平均值有本机负载与缓存扰动，不宣称生产稳定提速、HTTP或P95/P99结论；未重跑3000万实验。测试服务器已停止。
 
-证据目录：/Volumes/data/AI-Development/artifacts/mrr-backend1-20261126/（logs、sql、scripts），仅合成数据。下一批见 [后端任务池](ROADMAP.md)。
+证据目录：artifacts/mrr-backend1-20261126/（logs、sql、scripts），仅合成数据。下一批见 [后端任务池](ROADMAP.md)。
 
 最终合并定向单元/切片测试87项全部通过，零失败、错误及跳过；补齐匿名401与双管理权限继承断言。

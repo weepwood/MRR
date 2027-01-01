@@ -2,15 +2,15 @@
 
 
 **本文档引用的文件**
-- [StatisticsMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java)
-- [StatisticsService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/StatisticsService.java)
-- [StatisticsServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/StatisticsServiceImpl.java)
-- [StatisticsController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java)
-- [Statistics.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Statistics.java)
-- [BAHStatisticsDTO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHStatisticsDTO.java)
-- [DateStatisticsDTO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/DateStatisticsDTO.java)
+- [StatisticsMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java)
+- [StatisticsService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/StatisticsService.java)
+- [StatisticsServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/StatisticsServiceImpl.java)
+- [StatisticsController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java)
+- [Statistics.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Statistics.java)
+- [BAHStatisticsDTO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHStatisticsDTO.java)
+- [DateStatisticsDTO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/DateStatisticsDTO.java)
 - [schema.sql](file://mrr-db/schema.sql)
-- [StatisticsTest.java](file://backend-repo/src/test/java/com/zjcxph/imgapi/StatisticsTest.java)
+- [StatisticsTest.java](file://backend-repo/src/test/java/com/weepwood/imgapi/StatisticsTest.java)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [statistics.ts](file://frontend-repo/src/api/statistics.ts)
 
@@ -73,14 +73,14 @@ M1 --> E3
 ```
 
 **图表来源**
-- [StatisticsController.java:1-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L1-L281)
-- [StatisticsService.java:1-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/StatisticsService.java#L1-L56)
-- [StatisticsMapper.java:1-168](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L1-L168)
+- [StatisticsController.java:1-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L1-L281)
+- [StatisticsService.java:1-56](file://backend-repo/src/main/java/com/weepwood/imgapi/service/StatisticsService.java#L1-L56)
+- [StatisticsMapper.java:1-168](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L1-L168)
 
 **章节来源**
-- [StatisticsController.java:1-281](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L1-L281)
-- [StatisticsService.java:1-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/StatisticsService.java#L1-L56)
-- [StatisticsMapper.java:1-168](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L1-L168)
+- [StatisticsController.java:1-281](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L1-L281)
+- [StatisticsService.java:1-56](file://backend-repo/src/main/java/com/weepwood/imgapi/service/StatisticsService.java#L1-L56)
+- [StatisticsMapper.java:1-168](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L1-L168)
 
 ## 核心组件
 
@@ -123,10 +123,10 @@ StatisticsMapper --> DateStatisticsDTO : "返回"
 ```
 
 **图表来源**
-- [Statistics.java:1-74](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/Statistics.java#L1-L74)
-- [BAHStatisticsDTO.java:1-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/BAHStatisticsDTO.java#L1-L47)
-- [DateStatisticsDTO.java:1-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/DateStatisticsDTO.java#L1-L47)
-- [StatisticsMapper.java:14-167](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L14-L167)
+- [Statistics.java:1-74](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/Statistics.java#L1-L74)
+- [BAHStatisticsDTO.java:1-47](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/BAHStatisticsDTO.java#L1-L47)
+- [DateStatisticsDTO.java:1-47](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/DateStatisticsDTO.java#L1-L47)
+- [StatisticsMapper.java:14-167](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L14-L167)
 
 ### SQL聚合函数使用
 
@@ -141,7 +141,7 @@ StatisticsMapper实现了多种SQL聚合查询模式，充分利用了PostgreSQL
 | 条件过滤 | WHERE + AND/OR | 多条件组合查询 | O(n) |
 
 **章节来源**
-- [StatisticsMapper.java:116-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L116-L166)
+- [StatisticsMapper.java:116-166](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L116-L166)
 
 ## 架构概览
 
@@ -168,9 +168,9 @@ Note over Client,DB : 完整的统计数据查询流程
 ```
 
 **图表来源**
-- [StatisticsController.java:43-109](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L43-L109)
-- [StatisticsServiceImpl.java:33-46](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/StatisticsServiceImpl.java#L33-L46)
-- [StatisticsMapper.java:24-72](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L24-L72)
+- [StatisticsController.java:43-109](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L43-L109)
+- [StatisticsServiceImpl.java:33-46](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/StatisticsServiceImpl.java#L33-L46)
+- [StatisticsMapper.java:24-72](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L24-L72)
 
 ### 时间维度处理
 
@@ -198,10 +198,10 @@ ProcessResults --> End([返回统计数据])
 ```
 
 **图表来源**
-- [StatisticsController.java:172-186](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L172-L186)
+- [StatisticsController.java:172-186](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L172-L186)
 
 **章节来源**
-- [StatisticsController.java:160-187](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L160-L187)
+- [StatisticsController.java:160-187](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L160-L187)
 
 ## 详细组件分析
 
@@ -229,7 +229,7 @@ StatisticsMapper作为数据访问层的核心接口，设计了全面的统计�
 | getTypeStatistics | 无 | List<`Map<String, Object>`> | 类型统计 |
 
 **章节来源**
-- [StatisticsMapper.java:16-167](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L16-L167)
+- [StatisticsMapper.java:16-167](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L16-L167)
 
 ### 统计计算逻辑
 
@@ -252,7 +252,7 @@ StatisticsMapper作为数据访问层的核心接口，设计了全面的统计�
 4. **趋势分析**：支持按时间范围的条件查询
 
 **章节来源**
-- [StatisticsMapper.java:116-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L116-L151)
+- [StatisticsMapper.java:116-151](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L116-L151)
 
 ### 查询条件处理
 
@@ -273,10 +273,10 @@ CombinedQuery --> FinalQuery["最终SQL查询"]
 ```
 
 **图表来源**
-- [StatisticsMapper.java:24-72](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L24-L72)
+- [StatisticsMapper.java:24-72](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L24-L72)
 
 **章节来源**
-- [StatisticsMapper.java:24-106](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L24-L106)
+- [StatisticsMapper.java:24-106](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L24-L106)
 
 ## 依赖关系分析
 
@@ -310,9 +310,9 @@ Mapper --> DTO2
 ```
 
 **图表来源**
-- [StatisticsController.java:37-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L37-L41)
-- [StatisticsServiceImpl.java:16-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/StatisticsServiceImpl.java#L16-L20)
-- [StatisticsMapper.java:3-8](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/StatisticsMapper.java#L3-L8)
+- [StatisticsController.java:37-41](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L37-L41)
+- [StatisticsServiceImpl.java:16-20](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/StatisticsServiceImpl.java#L16-L20)
+- [StatisticsMapper.java:3-8](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/StatisticsMapper.java#L3-L8)
 
 ### 数据库表结构
 
@@ -416,7 +416,7 @@ ReturnResult --> End
 3. 优化查询结果集的大小
 
 **章节来源**
-- [StatisticsController.java:66-72](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L66-L72)
+- [StatisticsController.java:66-72](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L66-L72)
 
 ### 日志监控
 
@@ -441,11 +441,11 @@ Controller-->>Client : 返回查询结果
 ```
 
 **图表来源**
-- [StatisticsController.java:63-64](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L63-L64)
-- [StatisticsServiceImpl.java:69-71](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/StatisticsServiceImpl.java#L69-L71)
+- [StatisticsController.java:63-64](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L63-L64)
+- [StatisticsServiceImpl.java:69-71](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/StatisticsServiceImpl.java#L69-L71)
 
 **章节来源**
-- [StatisticsController.java:35-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/StatisticsController.java#L35-L41)
+- [StatisticsController.java:35-41](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/StatisticsController.java#L35-L41)
 
 ## 结论
 

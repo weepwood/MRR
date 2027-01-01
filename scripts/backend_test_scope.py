@@ -28,20 +28,20 @@ INTEGRATION_EXACT_PATHS = {
 
 INTEGRATION_PREFIXES = (
     "backend-repo/src/main/resources/",
-    "backend-repo/src/test/java/com/zjcxph/imgapi/integration/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/mapper/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/entity/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/repository/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/config/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/service/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/security/",
-    "backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/",
+    "backend-repo/src/test/java/com/weepwood/imgapi/integration/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/mapper/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/entity/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/repository/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/config/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/service/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/security/",
+    "backend-repo/src/main/java/com/weepwood/imgapi/interceptors/",
 )
 
 REAL_CHECK_PREFIXES = (
-    'backend-repo/src/main/java/com/zjcxph/imgapi/security/',
-    'backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/',
-    'backend-repo/src/main/java/com/zjcxph/imgapi/annotation/',
+    'backend-repo/src/main/java/com/weepwood/imgapi/security/',
+    'backend-repo/src/main/java/com/weepwood/imgapi/interceptors/',
+    'backend-repo/src/main/java/com/weepwood/imgapi/annotation/',
 )
 REAL_CHECK_NAME_PARTS = ('auth', 'jwt', 'user', 'role', 'permission', 'password', 'credential',
                          'session', 'login', 'audit', 'ticket', 'readonly', 'import', 'export', 'exchange')

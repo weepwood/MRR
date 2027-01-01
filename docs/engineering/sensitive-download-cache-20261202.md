@@ -1,6 +1,6 @@
 # 敏感下载响应缓存控制
 
-风险 P1；关联 #98。负责人 Codex；分支 `codex/98-download-no-store`，工作区 `D:/Project/MRR/.claude/worktrees/codex-98-download-cache`。整理本地提交 `11b808d1` 中三条下载响应的缓存修复，并补充异步 HTTP 和权限拒绝验证。
+风险 P1；关联 #98。负责人 Codex；分支 `codex/98-download-no-store`，工作区 `worktrees/codex-98-download-cache`。整理本地提交 `11b808d1` 中三条下载响应的缓存修复，并补充异步 HTTP 和权限拒绝验证。
 
 ## 范围与实现
 

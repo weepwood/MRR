@@ -15,7 +15,7 @@
 - GREEN 初轮 Chromium 3/4，选择器内部输入被占位节点遮挡；改为实际 Element Plus 选择器外框点击，保留全部业务断言。WebKit 初轮因默认缓存缺少2388未执行；复用外置已有缓存。
 - 最终独立9041 Mock，Chromium/WebKit 各4/4，合计8/8：组合筛选、规则定位与旧结果恢复、首次失败到空结果、并发失败后拒绝清理及恢复。
 - vue-tsc -b、修改文件 ESLint、git diff --check 通过。未运行正式CI、真实数据库或全部E2E；未对真实Chrome86执行本轮专项。
-- 证据：/Volumes/data/AI-Development/artifacts/mrr-product3-20261126/（red、green-initial、final）。日志 /tmp/mrr-product3-*.log。测试均为合成数据，不上传。
+- 证据：artifacts/mrr-product3-20261126/（red、green-initial、final）。日志 /tmp/mrr-product3-*.log。测试均为合成数据，不上传。
 - 本地提交工具：Node 26 环境的 corepack 缺失、系统旧链接失效；仅本次提交用临时入口调用已安装且与 packageManager 一致的 pnpm 10.33.0，保留 lint-staged 与 commitlint 原有 hook，不修改共享 hook 或系统工具链。
 - 回滚：撤销本轮独立提交即可，无迁移、无数据修复步骤。
 

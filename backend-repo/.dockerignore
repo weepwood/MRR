@@ -3,3 +3,9 @@ target
 .idea
 *.log
 application-local.properties
+**/application-mac.properties
+**/application-mac.yml
+**/application-mac.yaml
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml

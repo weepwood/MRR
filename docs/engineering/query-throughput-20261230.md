@@ -88,7 +88,7 @@
 
 ### 十万行 CSV 分卷
 
-[导出服务](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/DataExchangeExportService.java)在写出第一个字节前就要确定总行数与续传 ID。原窗口对整卷反复取第十万行。改为先按主键升序限定 100,001 条，再按行号取前十万条内最大的 ID。探测行只参与判断是否还有下一卷。无论 ID 有多少间隔，都不通过加减常数推算游标。保留单语句快照、权限复核、1,000 行 JDBC 抓取批次和逐行输出。
+[导出服务](../../backend-repo/src/main/java/com/weepwood/imgapi/service/DataExchangeExportService.java)在写出第一个字节前就要确定总行数与续传 ID。原窗口对整卷反复取第十万行。改为先按主键升序限定 100,001 条，再按行号取前十万条内最大的 ID。探测行只参与判断是否还有下一卷。无论 ID 有多少间隔，都不通过加减常数推算游标。保留单语句快照、权限复核、1,000 行 JDBC 抓取批次和逐行输出。
 
 | 测试范围 | 原实现 | 修改后 | 说明 |
 |---|---:|---:|---|
@@ -104,7 +104,7 @@ Java 对照在同一 JVM、同一连接池和只读可重复读事务内，交�
 - 单日查询命中 `idx_stats_calendar_page`，缺证件页命中 `idx_patient_missing_date`。按上架号查扫描记录在追加检索索引后转为 `idx_scan_sjh_trgm` 位图索引扫描。长数字与极短关键词选择性不同，不对短词承诺同等收益。
 - 12 万行旧库升级后，三项默认索引合计约 9.38 MiB。原有脚本除已复用的两项外，另九项约 41.76 MiB。新增三项检索索引合计约 12.59 MiB。大小为本次索引关系文件，未包含构建临时空间、WAL、备份和复制成本。空库先建再加载时，三项默认索引约 13.70 MiB，不能简单按行数外推现场空间。
 - 一人多档的精确聚合和年度分析仍要处理大量记录。批量查档 200 项原来已经只需数毫秒，更值得关注的是现场批次大小与检索命中分布。对于稀疏关键词，匹配一条记录的 CSV 性能不代表全表导出。
-- [历史病案查询](../../backend-repo/src/main/java/com/zjcxph/imgapi/mapper/ArchiveHistoryMapper.java)保留同证件号、归属完整性、冲突排除和数量上限检查。没有引入跨用户病案缓存。[影像导出](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ArchiveExportServiceImpl.java)仍涉及原图读取、解码及输出，这两条链路只作代码复核。没有用 SQL 基准推算 HIS 调阅、扫描仪采集、NAS 图片下载或 PDF 合成速度。
+- [历史病案查询](../../backend-repo/src/main/java/com/weepwood/imgapi/mapper/ArchiveHistoryMapper.java)保留同证件号、归属完整性、冲突排除和数量上限检查。没有引入跨用户病案缓存。[影像导出](../../backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ArchiveExportServiceImpl.java)仍涉及原图读取、解码及输出，这两条链路只作代码复核。没有用 SQL 基准推算 HIS 调阅、扫描仪采集、NAS 图片下载或 PDF 合成速度。
 
 ## 验证记录
 

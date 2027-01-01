@@ -17,7 +17,7 @@
 | 环节 | 处理方式 | 核对点 |
 | --- | --- | --- |
 | 普通分区 | 保存所有已确认的差异。按键比较上一次成功读取的原始字符串，未配置用 `null` | 打开确认框后出现的新编辑不会进入已确认请求，清空与关闭均可保存 |
-| 并发 | 在 PostgreSQL 短事务内对设置表加 `SHARE ROW EXCLUSIVE` 锁，核对原值与联动字段后写入 | 普通查询可以继续，设置写入互相等待。并发首次插入、旧值删除和批内单项冲突见[集成测试](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/DeveloperSettingTransactionPostgresqlIT.java) |
+| 并发 | 在 PostgreSQL 短事务内对设置表加 `SHARE ROW EXCLUSIVE` 锁，核对原值与联动字段后写入 | 普通查询可以继续，设置写入互相等待。并发首次插入、旧值删除和批内单项冲突见[集成测试](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/DeveloperSettingTransactionPostgresqlIT.java) |
 | 冲突或丢失回执 | 普通表单重读并核对，保留未提交修改。冲突逐项选择，保留后重新确认 | 核对不可用时禁止重提，不将旧表单当成全局最新值 |
 | 恢复与搜索 | 默认只恢复当组草稿。更多菜单可恢复全部普通分区。搜索只索引名称与说明 | 目录规则、OCR、运行参数、科室配色独立保存。跨区搜索保留普通草稿，切换前提示处理独立草稿 |
 | 生效范围 | 展示全院、内置和缓存来源。档案袋可单独撤回四项本机覆盖 | 非管理阅片用户只读取六项阅读默认值。小图缩放映射保留原行为，工具栏、打印和导出提示定位到其实际入口 |

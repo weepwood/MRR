@@ -2,19 +2,19 @@
 
 
 **本文引用的文件**
-- [ImageApiApplication.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java)
+- [ImageApiApplication.java](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [errors.txt](file://backend-repo/errors.txt)
-- [GlobalExceptionHandler.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/handler/GlobalExceptionHandler.java)
-- [BusinessException.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/exception/BusinessException.java)
+- [GlobalExceptionHandler.java](file://backend-repo/src/main/java/com/weepwood/imgapi/handler/GlobalExceptionHandler.java)
+- [BusinessException.java](file://backend-repo/src/main/java/com/weepwood/imgapi/exception/BusinessException.java)
 - [schema-postgresql.sql](file://backend-repo/src/main/resources/schema-postgresql.sql)
 - [API_CONTRACT.md](file://backend-repo/API_CONTRACT.md)
 - [index.ts（前端API封装）](file://frontend-fantastic-admin/src/api/index.ts)
 - [main.ts（前端入口）](file://frontend-fantastic-admin/src/main.ts)
 - [vite.config.ts（前端代理配置）](file://frontend-fantastic-admin/vite.config.ts)
-- [UserController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java)
-- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java)
-- [AuthContext.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java)
+- [UserController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java)
+- [AuthServiceImpl.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java)
+- [AuthContext.java](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java)
 - [docker-compose.yml](file://docker-compose.yml)
 
 
@@ -62,13 +62,13 @@ DC --> FE_Admin
 ```
 
 图表来源
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 - [schema-postgresql.sql:1-109](file://backend-repo/src/main/resources/schema-postgresql.sql#L1-L109)
 - [docker-compose.yml:1-47](file://docker-compose.yml#L1-L47)
 
 章节来源
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 - [schema-postgresql.sql:1-109](file://backend-repo/src/main/resources/schema-postgresql.sql#L1-L109)
 - [docker-compose.yml:1-47](file://docker-compose.yml#L1-L47)
@@ -83,15 +83,15 @@ DC --> FE_Admin
 - 认证与权限：登录、当前用户、用户与角色列表、更新与禁用用户；基于注解的权限控制。
 
 章节来源
-- [GlobalExceptionHandler.java:1-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/handler/GlobalExceptionHandler.java#L1-L62)
-- [BusinessException.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/exception/BusinessException.java#L1-L20)
+- [GlobalExceptionHandler.java:1-62](file://backend-repo/src/main/java/com/weepwood/imgapi/handler/GlobalExceptionHandler.java#L1-L62)
+- [BusinessException.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/exception/BusinessException.java#L1-L20)
 - [schema-postgresql.sql:1-109](file://backend-repo/src/main/resources/schema-postgresql.sql#L1-L109)
 - [index.ts（前端API封装）:1-118](file://frontend-fantastic-admin/src/api/index.ts#L1-L118)
 - [main.ts（前端入口）:1-33](file://frontend-fantastic-admin/src/main.ts#L1-L33)
 - [vite.config.ts（前端代理配置）:1-64](file://frontend-fantastic-admin/vite.config.ts#L1-L64)
-- [UserController.java:1-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L1-L95)
-- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
-- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L1-L28)
+- [UserController.java:1-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L1-L95)
+- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
+- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L1-L28)
 
 ## 架构总览
 后端采用分层架构：控制器层接收HTTP请求，服务层执行业务逻辑，持久层通过MyBatis访问数据库；全局异常处理器统一输出错误；前后端通过代理转发到后端/v1与/v2路径。
@@ -122,8 +122,8 @@ FE-->>U : 展示结果
 图表来源
 - [API_CONTRACT.md:1-44](file://backend-repo/API_CONTRACT.md#L1-L44)
 - [index.ts（前端API封装）:1-118](file://frontend-fantastic-admin/src/api/index.ts#L1-L118)
-- [UserController.java:1-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L1-L95)
-- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
+- [UserController.java:1-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L1-L95)
+- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
 - [schema-postgresql.sql:1-109](file://backend-repo/src/main/resources/schema-postgresql.sql#L1-L109)
 
 ## 详细组件分析
@@ -161,14 +161,14 @@ AuthServiceImpl --> AuthContext : "读取当前用户"
 ```
 
 图表来源
-- [UserController.java:1-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L1-L95)
-- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
-- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L1-L28)
+- [UserController.java:1-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L1-L95)
+- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
+- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L1-L28)
 
 章节来源
-- [UserController.java:1-95](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L1-L95)
-- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
-- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L1-L28)
+- [UserController.java:1-95](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L1-L95)
+- [AuthServiceImpl.java:1-151](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L1-L151)
+- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L1-L28)
 
 ### 组件B：API调用流程（前端）
 - Axios实例：设置基础URL、超时、响应类型；支持开发环境代理与生产环境直接域名。
@@ -197,7 +197,7 @@ API-->>View : 成功数据/错误提示
 图表来源
 - [index.ts（前端API封装）:1-118](file://frontend-fantastic-admin/src/api/index.ts#L1-L118)
 - [vite.config.ts（前端代理配置）:1-64](file://frontend-fantastic-admin/vite.config.ts#L1-L64)
-- [GlobalExceptionHandler.java:1-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/handler/GlobalExceptionHandler.java#L1-L62)
+- [GlobalExceptionHandler.java:1-62](file://backend-repo/src/main/java/com/weepwood/imgapi/handler/GlobalExceptionHandler.java#L1-L62)
 
 章节来源
 - [index.ts（前端API封装）:1-118](file://frontend-fantastic-admin/src/api/index.ts#L1-L118)
@@ -246,12 +246,12 @@ DC --> FE
 图表来源
 - [main.ts（前端入口）:1-33](file://frontend-fantastic-admin/src/main.ts#L1-L33)
 - [vite.config.ts（前端代理配置）:1-64](file://frontend-fantastic-admin/vite.config.ts#L1-L64)
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 - [docker-compose.yml:1-47](file://docker-compose.yml#L1-L47)
 
 章节来源
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
 - [vite.config.ts（前端代理配置）:1-64](file://frontend-fantastic-admin/vite.config.ts#L1-L64)
 - [docker-compose.yml:1-47](file://docker-compose.yml#L1-L47)
 
@@ -314,7 +314,7 @@ DC --> FE
 - [API_CONTRACT.md:1-44](file://backend-repo/API_CONTRACT.md#L1-L44)
 - [vite.config.ts（前端代理配置）:25-31](file://frontend-fantastic-admin/vite.config.ts#L25-L31)
 - [application.properties:2-6](file://backend-repo/src/main/resources/application.properties#L2-L6)
-- [GlobalExceptionHandler.java:1-62](file://backend-repo/src/main/java/com/zjcxph/imgapi/handler/GlobalExceptionHandler.java#L1-L62)
+- [GlobalExceptionHandler.java:1-62](file://backend-repo/src/main/java/com/weepwood/imgapi/handler/GlobalExceptionHandler.java#L1-L62)
 - [index.ts（前端API封装）:40-63](file://frontend-fantastic-admin/src/api/index.ts#L40-L63)
 
 ### 三、前端加载错误
@@ -350,8 +350,8 @@ DC --> FE
   - 控制器权限注解、服务层用户状态校验、权限分割逻辑。
 
 章节来源
-- [UserController.java:60-93](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java#L60-L93)
-- [AuthServiceImpl.java:45-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java#L45-L54)
+- [UserController.java:60-93](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java#L60-L93)
+- [AuthServiceImpl.java:45-54](file://backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java#L45-L54)
 - [schema-postgresql.sql:41-96](file://backend-repo/src/main/resources/schema-postgresql.sql#L41-L96)
 
 ### 五、文件上传与导出异常
@@ -417,7 +417,7 @@ DC --> FE
   - 使用内存分析工具进行根因定位。
 
 章节来源
-- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/zjcxph/imgapi/utils/AuthContext.java#L1-L28)
+- [AuthContext.java:1-28](file://backend-repo/src/main/java/com/weepwood/imgapi/utils/AuthContext.java#L1-L28)
 
 ### 九、不同环境下的排查清单
 - 开发环境
@@ -453,8 +453,8 @@ DC --> FE
 
 章节来源
 - [errors.txt:32-46](file://backend-repo/errors.txt#L32-L46)
-- [GlobalExceptionHandler.java:32-59](file://backend-repo/src/main/java/com/zjcxph/imgapi/handler/GlobalExceptionHandler.java#L32-L59)
-- [BusinessException.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/exception/BusinessException.java#L1-L20)
+- [GlobalExceptionHandler.java:32-59](file://backend-repo/src/main/java/com/weepwood/imgapi/handler/GlobalExceptionHandler.java#L32-L59)
+- [BusinessException.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/exception/BusinessException.java#L1-L20)
 
 ## 结论
 通过本指南，用户与开发者可以系统地定位与解决MRR系统在数据库连接、API调用、前端加载、权限与认证、文件上传与导出等方面的常见问题。建议在日常运维中结合日志分析、性能监控与容器健康检查，形成闭环的故障预防与快速恢复机制。

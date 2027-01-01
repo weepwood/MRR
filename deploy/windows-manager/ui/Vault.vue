@@ -134,7 +134,7 @@ async function execute(op){
      <p v-if="local">当前 MRR · <b>{{form.database}}</b> · {{form.host}}:{{form.port}}　使用已保存的本机连接</p>
      <p v-else>用另一台常开的 Windows 电脑接收整个 PostgreSQL 16 集群。首次立即全量，以后每周全量，同时持续接收日志。</p>
      <div v-if="!local" class="grid">
-      <label>数据库服务器 IP<input id="vaultHost" autocomplete="off" placeholder="例如 192.168.20.15" v-model.trim="form.host"/></label>
+      <label>数据库服务器 IP<input id="vaultHost" autocomplete="off" placeholder="填写已核准的私网 IPv4 地址" v-model.trim="form.host"/></label>
       <label>端口<input id="vaultPort" inputmode="numeric" v-model.trim="form.port"/></label>
       <label>MRR 数据库名<input id="vaultDB" v-model.trim="form.database"/></label>
      </div>

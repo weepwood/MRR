@@ -3,7 +3,7 @@
 ## 任务与风险
 
 Issue #588，P1。分支 `codex/image-directory-routing`，专属工作区
-`D:/Project/CodexWorkTress/image-directory-routing/MRR`，负责人 Codex，状态：待合并。
+`worktrees/image-directory-routing/MRR`，负责人 Codex，状态：待合并。
 
 现有 `ImageUrlService` 将特殊日期及年月映射写在代码中。新增管理配置时复用
 `mr_system_settings`、`SettingRegistry`、系统设置 API、权限与 SETTING 审计，不新增表、SQL、Flyway、Store 或部署组件。

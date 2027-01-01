@@ -20,7 +20,7 @@
 mvn -DskipTests package
 ```
 
-也可以直接运行 Spring Boot 主类 `com.zjcxph.imgapi.ImageApiApplication`。
+也可以直接运行 Spring Boot 主类 `com.weepwood.imgapi.ImageApiApplication`。
 
 ## 关键配置
 
@@ -29,22 +29,16 @@ mvn -DskipTests package
 - `SERVER_PORT` 默认 `18045`
 - `SPRING_DATASOURCE_URL` 默认 `jdbc:postgresql://localhost:5432/imgapi?currentSchema=app`
 - `SPRING_DATASOURCE_USERNAME` 默认 `postgres`
-- `SPRING_DATASOURCE_PASSWORD` 默认 `weepwood`
-- `IMAGE_URL` 默认 `http://localhost:8005/ba-img`
-- `IMAGE_BASE_PATH` 默认 `./data/img`
-- `IMAGE_USERNAME` 默认 `br_admin`
-- `IMAGE_PASSWORD` 默认 `br_password`
-- `AES_SECRET_KEY` 默认 `change-this-in-production-32-bytes`
+- `SPRING_DATASOURCE_PASSWORD` 由运行环境提供
+- `IMAGE_URL` 由运行环境提供
+- `IMAGE_BASE_PATH` 由运行环境提供
+- `IMAGE_USERNAME` 由运行环境提供
+- `IMAGE_PASSWORD` 由运行环境提供
+- `AES_SECRET_KEY` 由运行环境提供
 
 ## 数据初始化
 
-启动时会自动执行 PostgreSQL 初始化脚本：
-
-- [`src/main/resources/schema-postgresql.sql`](src/main/resources/schema-postgresql.sql)
-
-脚本会创建 `app` schema、业务表、权限表和默认种子数据。`br_admin` 的默认密码为 `br_password`，可通过以下脚本重置：
-
-- [`src/main/resources/reset-br-admin-password.sql`](src/main/resources/reset-br-admin-password.sql)
+当前版本通过 Flyway 管理表结构。请使用安装时发放的临时凭据，首次登录后修改密码。
 
 ## 主要入口
 

@@ -16,24 +16,24 @@
 
 | 序号 | 旧文件与当前对照 | 结论 |
 |---|---|---|
-| 1 | [AccessLogPartitionController.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/controller/AccessLogPartitionController.java) | 保留现行说明。锁等待上限不代表整个切换耗时，当前回退使用持续同步表。 |
-| 2 | [SearchController.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java) | 另案评估。备份新增 V2 外部查询及兼容配置，需先明确调用方、协议和停用计划，不直接开放入口。 |
-| 3 | [RateLimitInterceptor.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/interceptors/RateLimitInterceptor.java) | 保留当前限流与日志模板。备份多出的路径依赖未启用的 V2 接口。 |
-| 4 | [AccessLogPartitionService.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/AccessLogPartitionService.java) | 保留现行中断检查、批次回执和游标校验，避免回退到无效计数归零及详细异常输出。 |
-| 5 | [ArchiveReadAssemblyService.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/ArchiveReadAssemblyService.java) | 保留 REPEATABLE_READ 和连接隔离校验。旧实验改用 READ_COMMITTED，不能保证跨语句快照一致。 |
-| 6 | [DeveloperModeService.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/DeveloperModeService.java) | 保留当前网关模式判断和代理地址处理，旧构造器缺少影像交付配置。 |
-| 7 | [AuthServiceImpl.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/AuthServiceImpl.java) | 保留当前账号版本冲突检查、安全变更审计和分页实现，旧登录逻辑不整段覆盖。 |
-| 8 | [AESUtil.java](../../backend-repo/src/main/java/com/zjcxph/imgapi/utils/AESUtil.java) | 另案评估。旧 V2 工具与外部协议绑定，未做协议验收，不导入自定义实现。 |
+| 1 | [AccessLogPartitionController.java](../../backend-repo/src/main/java/com/weepwood/imgapi/controller/AccessLogPartitionController.java) | 保留现行说明。锁等待上限不代表整个切换耗时，当前回退使用持续同步表。 |
+| 2 | [SearchController.java](../../backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java) | 另案评估。备份新增 V2 外部查询及兼容配置，需先明确调用方、协议和停用计划，不直接开放入口。 |
+| 3 | [RateLimitInterceptor.java](../../backend-repo/src/main/java/com/weepwood/imgapi/interceptors/RateLimitInterceptor.java) | 保留当前限流与日志模板。备份多出的路径依赖未启用的 V2 接口。 |
+| 4 | [AccessLogPartitionService.java](../../backend-repo/src/main/java/com/weepwood/imgapi/service/AccessLogPartitionService.java) | 保留现行中断检查、批次回执和游标校验，避免回退到无效计数归零及详细异常输出。 |
+| 5 | [ArchiveReadAssemblyService.java](../../backend-repo/src/main/java/com/weepwood/imgapi/service/ArchiveReadAssemblyService.java) | 保留 REPEATABLE_READ 和连接隔离校验。旧实验改用 READ_COMMITTED，不能保证跨语句快照一致。 |
+| 6 | [DeveloperModeService.java](../../backend-repo/src/main/java/com/weepwood/imgapi/service/DeveloperModeService.java) | 保留当前网关模式判断和代理地址处理，旧构造器缺少影像交付配置。 |
+| 7 | [AuthServiceImpl.java](../../backend-repo/src/main/java/com/weepwood/imgapi/service/impl/AuthServiceImpl.java) | 保留当前账号版本冲突检查、安全变更审计和分页实现，旧登录逻辑不整段覆盖。 |
+| 8 | [AESUtil.java](../../backend-repo/src/main/java/com/weepwood/imgapi/utils/AESUtil.java) | 另案评估。旧 V2 工具与外部协议绑定，未做协议验收，不导入自定义实现。 |
 | 9 | [V20261123170000__access_log_monthly_partitions.sql](../../backend-repo/src/main/resources/db/migration/V20261123170000__access_log_monthly_partitions.sql) | 保留已入主线的 Flyway 文件。旧触发器、分区回退和锁处理与当前同步流程不同，禁止覆盖。 |
 | 10 | [LogMapper.xml](../../backend-repo/src/main/resources/mapper/LogMapper.xml) | 保留当前精确请求编号检索和统计口径，不恢复旧的宽泛匹配。 |
-| 11 | [AccessLogPartitionPostgresqlIT.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/AccessLogPartitionPostgresqlIT.java) | 现有测试已覆盖过期月、相邻月和默认分区，并验证旧表退役前拒绝清理及事务回滚。 |
-| 12 | [ArchiveGovernancePostgresqlIT.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/ArchiveGovernancePostgresqlIT.java) | 保留当前合成身份冲突、患者信息隐藏、不可覆盖停用扫描等断言。旧夹具会缩减覆盖。 |
-| 13 | [AccessLogPartitionServiceTest.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/service/AccessLogPartitionServiceTest.java) | 现有测试已覆盖保留期开关、1095 天、零天和复制异常，旧设置读取接口已演进。 |
-| 14 | [DeveloperModeServiceTest.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/service/DeveloperModeServiceTest.java) | 保留当前网关模式用例和构造参数，旧版仅用旧构造器。 |
-| 15 | [SearchControllerTest.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/unit/controller/SearchControllerTest.java) | 另案评估。V2 成功、拒绝和兼容开关测试可作为未来验收场景，当前接口没有对应入口。 |
-| 16 | [AuthServiceImplTest.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/unit/service/AuthServiceImplTest.java) | 保留当前账户限流、审计和分页测试，不恢复旧全量用户列表调用。 |
-| 17 | [AESUtilTest.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/unit/utils/AESUtilTest.java) | 另案评估。旧协议工具专用用例依赖未采用的 V2 实现，不增加无法执行的测试。 |
-| 18 | [JwtUtilTest.java](../../backend-repo/src/test/java/com/zjcxph/imgapi/unit/utils/JwtUtilTest.java) | 无新增实质性断言，保留现版。 |
+| 11 | [AccessLogPartitionPostgresqlIT.java](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/AccessLogPartitionPostgresqlIT.java) | 现有测试已覆盖过期月、相邻月和默认分区，并验证旧表退役前拒绝清理及事务回滚。 |
+| 12 | [ArchiveGovernancePostgresqlIT.java](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/ArchiveGovernancePostgresqlIT.java) | 保留当前合成身份冲突、患者信息隐藏、不可覆盖停用扫描等断言。旧夹具会缩减覆盖。 |
+| 13 | [AccessLogPartitionServiceTest.java](../../backend-repo/src/test/java/com/weepwood/imgapi/service/AccessLogPartitionServiceTest.java) | 现有测试已覆盖保留期开关、1095 天、零天和复制异常，旧设置读取接口已演进。 |
+| 14 | [DeveloperModeServiceTest.java](../../backend-repo/src/test/java/com/weepwood/imgapi/service/DeveloperModeServiceTest.java) | 保留当前网关模式用例和构造参数，旧版仅用旧构造器。 |
+| 15 | [SearchControllerTest.java](../../backend-repo/src/test/java/com/weepwood/imgapi/unit/controller/SearchControllerTest.java) | 另案评估。V2 成功、拒绝和兼容开关测试可作为未来验收场景，当前接口没有对应入口。 |
+| 16 | [AuthServiceImplTest.java](../../backend-repo/src/test/java/com/weepwood/imgapi/unit/service/AuthServiceImplTest.java) | 保留当前账户限流、审计和分页测试，不恢复旧全量用户列表调用。 |
+| 17 | [AESUtilTest.java](../../backend-repo/src/test/java/com/weepwood/imgapi/unit/utils/AESUtilTest.java) | 另案评估。旧协议工具专用用例依赖未采用的 V2 实现，不增加无法执行的测试。 |
+| 18 | [JwtUtilTest.java](../../backend-repo/src/test/java/com/weepwood/imgapi/unit/utils/JwtUtilTest.java) | 无新增实质性断言，保留现版。 |
 | 19 | [install.ps1](../../deploy/windows/install.ps1) | 保留安装时已有配置保护、统一私有目录权限和日志轮转，旧脚本直接配置目录权限。 |
 | 20 | [mrrctl.ps1](../../deploy/windows/mrrctl.ps1) | 保留用户文档和内部文档两套授权检查，旧版仅查一个入口。 |
 | 21 | [mrr-backend.xml](../../deploy/windows/services/mrr-backend.xml) | 保留当前 80 秒停机预算和生产模板目录配置，不回退到 75 秒或在服务文件写死目录。 |

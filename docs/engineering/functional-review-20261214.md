@@ -4,7 +4,7 @@
 
 ## P1 · 导出回执有两种不一致仍能续卷
 
-[文件校验](../../frontend-fantastic-admin/src/views/data-exchange/scan-volume.ts)第 22–60 行 → [下载与回执](../../frontend-fantastic-admin/src/views/data-exchange/index.vue)第 205–225 行 → 用户点击下一卷。[服务端分页](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/DataExchangeExportService.java)第 310–340 行按 id 升序取前十万条，以末行 id 续查。
+[文件校验](../../frontend-fantastic-admin/src/views/data-exchange/scan-volume.ts)第 22–60 行 → [下载与回执](../../frontend-fantastic-admin/src/views/data-exchange/index.vue)第 205–225 行 → 用户点击下一卷。[服务端分页](../../backend-repo/src/main/java/com/weepwood/imgapi/service/DataExchangeExportService.java)第 310–340 行按 id 升序取前十万条，以末行 id 续查。
 
 复用 scan-volume.test.ts 的 header、row 和 meta，各自单独执行以下合成输入。两例都返回 count 为 100000 的有效回执。
 
@@ -27,7 +27,7 @@
 
 ## 迁移活性尚需故障验证
 
-[迁移协调器](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/MigrationBatchExecutor.java)第 457–465、485–495 行等待全部在途写入结束后才释放执行租约。单次等待一秒的循环没有总时限，Future.get 也没有时限。若底层调用持续不返回，停止操作可能长期等待。未证明发生死锁。应在隔离存储中模拟迟迟不返回的上传，观察停止反馈、告警和恢复，确认旧写入结束前没有第二个写者。不要靠提前释放租约解决。
+[迁移协调器](../../backend-repo/src/main/java/com/weepwood/imgapi/service/impl/MigrationBatchExecutor.java)第 457–465、485–495 行等待全部在途写入结束后才释放执行租约。单次等待一秒的循环没有总时限，Future.get 也没有时限。若底层调用持续不返回，停止操作可能长期等待。未证明发生死锁。应在隔离存储中模拟迟迟不返回的上传，观察停止反馈、告警和恢复，确认旧写入结束前没有第二个写者。不要靠提前释放租约解决。
 
 ## 验证范围
 

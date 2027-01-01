@@ -1,6 +1,6 @@
 # 影像来源流的关闭所有权
 
-关联 #503，Related to #171；风险 P1。负责人 Codex；分支 `codex/503-source-permit-close`；worktree `D:/Project/CodexWorkTress/source-permit-close/MRR`；状态进行中。基线 `origin/main / 2b03f9c8`。
+关联 #503，Related to #171；风险 P1。负责人 Codex；分支 `codex/503-source-permit-close`；worktree `worktrees/source-permit-close/MRR`；状态进行中。基线 `origin/main / 2b03f9c8`。
 
 ## 调查与最小方案
 

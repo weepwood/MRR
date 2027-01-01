@@ -1,6 +1,6 @@
 # 已公开种子凭据与首次管理员启用
 
-P1，关联 #870、#855。维护者选择 Windows 安装时生成一次性随机管理员口令。独立分支 `codex/secure-seed-bootstrap`，工作区 `D:/Project/CodexWorkTress/secure-seed-bootstrap/MRR`，基线 `0c74b83e58035cc43be82ddf13cda0eba4267b62`。本记录为进行中，不代表已修复或允许发布。
+P1，关联 #870、#855。维护者选择 Windows 安装时生成一次性随机管理员口令。独立分支 `codex/secure-seed-bootstrap`，工作区 `worktrees/secure-seed-bootstrap/MRR`，基线 `0c74b83e58035cc43be82ddf13cda0eba4267b62`。本记录为进行中，不代表已修复或允许发布。
 
 ## 调查与边界
 

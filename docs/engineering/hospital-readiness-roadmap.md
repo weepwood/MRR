@@ -61,7 +61,7 @@ ScanMapper 已提供精确比较键游标 `findByConditionAfterId`，旧模糊/o
 ## 基线、范围与任务登记
 
 - 代码基线：`d66235c3c1005c70b680b0a9e5c13c50b6875cb7`，产品 `0.8.0`，迁移上限 `20261018102000`。
-- 本任务：#515；分支 `codex/515-hospital-readiness-baseline`；worktree `D:/Project/CodexWorkTress/hospital-readiness-baseline/MRR`；负责人：实施代理；状态：进行中。
+- 本任务：#515；分支 `codex/515-hospital-readiness-baseline`；worktree `worktrees/hospital-readiness-baseline/MRR`；负责人：实施代理；状态：进行中。
 - 首轮：院内账号的历史病案查询、影像查看、选页打印、限额 ZIP/PDF 导出。目标为医院生产可用，按 1—2 名开发配合 AI 分批交付。
 - 首轮导出预算暂定每文件 128 MiB，必须同时约束生成、下载及失败回退；这是待终端验证的配置，不是已证实的安全上限。超限提示选页分批，禁止静默遗漏。
 - HIS/EMR 联调、日常扫描归档、完整多 GB 下载和 OCR 自动应用不作为首轮启用条件；未经专项验收保持关闭。

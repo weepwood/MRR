@@ -1,6 +1,6 @@
 # 测试台 OSS 只读检查
 
-Issue #580，风险 P2。基线 main@224e7865；分支 codex/oss-test-panel；专属worktree `D:\Project\CodexWorkTress\oss-test-panel\MRR`；负责人 Codex，状态待合并。
+Issue #580，风险 P2。基线 main@224e7865；分支 codex/oss-test-panel；专属worktree `worktrees/oss-test-panel/MRR`；负责人 Codex，状态待合并。
 
 ## 入口与范围
 

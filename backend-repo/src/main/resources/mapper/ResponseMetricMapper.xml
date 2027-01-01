@@ -2,9 +2,9 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<mapper namespace="com.zjcxph.imgapi.mapper.ResponseMetricMapper">
+<mapper namespace="com.weepwood.imgapi.mapper.ResponseMetricMapper">
 
-    <resultMap id="overviewMap" type="com.zjcxph.imgapi.dto.resp.ResponseMetricAnalysisDTO$Overview">
+    <resultMap id="overviewMap" type="com.weepwood.imgapi.dto.resp.ResponseMetricAnalysisDTO$Overview">
         <result property="totalRequests" column="total_requests"/>
         <result property="frontendSampleCount" column="frontend_sample_count"/>
         <result property="successRate" column="success_rate"/>
@@ -14,7 +14,7 @@
         <result property="p95ClientDurationMs" column="p95_client_duration_ms"/>
     </resultMap>
 
-    <resultMap id="trendMap" type="com.zjcxph.imgapi.dto.resp.ResponseMetricAnalysisDTO$TrendPoint">
+    <resultMap id="trendMap" type="com.weepwood.imgapi.dto.resp.ResponseMetricAnalysisDTO$TrendPoint">
         <result property="frontendSampleCount" column="frontend_sample_count"/>
         <result property="bucket" column="bucket"/>
         <result property="requestCount" column="request_count"/>
@@ -24,7 +24,7 @@
         <result property="avgClientDurationMs" column="avg_client_duration_ms"/>
     </resultMap>
 
-    <resultMap id="slowEndpointMap" type="com.zjcxph.imgapi.dto.resp.ResponseMetricAnalysisDTO$SlowEndpoint">
+    <resultMap id="slowEndpointMap" type="com.weepwood.imgapi.dto.resp.ResponseMetricAnalysisDTO$SlowEndpoint">
         <result property="routePattern" column="route_pattern"/>
         <result property="method" column="method"/>
         <result property="requestCount" column="request_count"/>

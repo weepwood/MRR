@@ -7,10 +7,10 @@
 | 环节 | 发现和处理 | 复核依据 |
 | --- | --- | --- |
 | 菜单和权限 | 旧手册把扫描、工作台、文件浏览和监控的视图列成独立菜单。按权限合并后，部分账号只会看到其中一项。已按实际入口改写[任务导航](../../vitepress-doc/user-guide/getting-started.md) | [路由](../../frontend-fantastic-admin/src/router/routes.ts)和[菜单合并](../../frontend-fantastic-admin/src/store/menu-workspaces.ts) |
-| 查档 | README 推荐拼接明文身份证号，旧链接可能留在历史记录。改为表单查询并说明短期令牌的会话和时间限制 | [查询协议](../../vitepress-doc/internal/api.md#身份证查询)、[关联住院查询](../../backend-repo/src/main/java/com/zjcxph/imgapi/controller/SearchController.java) |
+| 查档 | README 推荐拼接明文身份证号，旧链接可能留在历史记录。改为表单查询并说明短期令牌的会话和时间限制 | [查询协议](../../vitepress-doc/internal/api.md#身份证查询)、[关联住院查询](../../backend-repo/src/main/java/com/weepwood/imgapi/controller/SearchController.java) |
 | 影像、打印与导出 | 已移除的跨分类提示会误导选页。清单仍包含其他分类。明确单张打印、批量上限、屏幕与打印增强、创建回执丢失和进度中断的不同操作 | [影像档案袋](../../vitepress-doc/user-guide/images.md)、[创建结果丢失测试](../../frontend-fantastic-admin/e2e/archive-export-recovery.spec.ts) |
-| 存储排障 | 多处把后台 ZIP 写成只读本地目录。实际按影像选源，显式 NAS 或 HTTP 不跨节点。已区分打开失败、读取中断及本地保存失败 | [来源选择](../../vitepress-doc/internal/backend.md#图片存储边界)、[导出读取](../../backend-repo/src/main/java/com/zjcxph/imgapi/service/impl/ArchiveExportServiceImpl.java) |
-| 导入和审计 | 旧患者页入口、统计匹配数与更新数、历史文件与日常模板容易混淆。补充整批退回条件，明确统计原样重放可匹配 1 行、变化 0 行 | [回执字段](../../backend-repo/src/main/java/com/zjcxph/imgapi/dto/resp/DataExchangeImportResult.java)、[核对示例](../../vitepress-doc/user-guide/data-exchange.md#如何看统计导入回执) |
+| 存储排障 | 多处把后台 ZIP 写成只读本地目录。实际按影像选源，显式 NAS 或 HTTP 不跨节点。已区分打开失败、读取中断及本地保存失败 | [来源选择](../../vitepress-doc/internal/backend.md#图片存储边界)、[导出读取](../../backend-repo/src/main/java/com/weepwood/imgapi/service/impl/ArchiveExportServiceImpl.java) |
+| 导入和审计 | 旧患者页入口、统计匹配数与更新数、历史文件与日常模板容易混淆。补充整批退回条件，明确统计原样重放可匹配 1 行、变化 0 行 | [回执字段](../../backend-repo/src/main/java/com/weepwood/imgapi/dto/resp/DataExchangeImportResult.java)、[核对示例](../../vitepress-doc/user-guide/data-exchange.md#如何看统计导入回执) |
 | 版本与交付 | 核对 19 个 1.2 系列正式版本的日期，补齐 1.2.5 至 1.2.18。历史任务中待复核的菜单重试已取得[三轮 Linux 报告](ci-tiered-verification.md#标签页右键菜单首轮重试) | [更新日志](../../CHANGELOG.md)、[发布流程](../../vitepress-doc/internal/release.md)、[仓库检查](../../scripts/check_engineering_docs.py) |
 
 原检查对缺少当前版本标题的两份摘要均放行。新增检查在原版文件上分别报错，补齐后通过。测试覆盖文件缺失、相似版本号、正文提及旧版本、候选与正式标题。标题检查无法验证内容是否准确，也不能证明正式发布。

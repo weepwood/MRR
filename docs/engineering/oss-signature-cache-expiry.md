@@ -1,6 +1,6 @@
 # OSS 签名缓存有效期
 
-关联 #390，风险 P2。负责人：Codex；分支 `codex/390-oss-signature-cache`；worktree `D:/Project/CodexWorkTress/oss-signature-cache/MRR`；状态：待合并。基线 `2b03f9c8`，2026-10-29。
+关联 #390，风险 P2。负责人：Codex；分支 `codex/390-oss-signature-cache`；worktree `worktrees/oss-signature-cache/MRR`；状态：待合并。基线 `2b03f9c8`，2026-10-29。
 
 ## 调查与最小修改
 

@@ -1,6 +1,6 @@
 # Design Vocabulary 独立设计专项交接（2026-11-28）
 
-状态：进行中；P3。基线 24152bee64f3fabcc337af49ecaa6f0280b09f7c；分支 feat/design-vocabulary-refinement；专属 worktree /Volumes/data/Project/MRR-worktrees/design-vocabulary-refinement。责任：独立设计代理。主线与发布工作区不写入。
+状态：进行中；P3。基线 24152bee64f3fabcc337af49ecaa6f0280b09f7c；分支 feat/design-vocabulary-refinement；专属 worktree worktrees/design-vocabulary-refinement。责任：独立设计代理。主线与发布工作区不写入。
 
 ## 范围与证据
 
@@ -45,7 +45,7 @@
 
 ## 第四批：V1.2 独立集成与真实视觉证据
 
-- 固定并行基线 58dc20e7f231cb690c99fe4fcd0fbc5be4a8507d（包含本地 integration/v1.2 8a14c503 和 origin/integration/v1.2 dcb01928）；在 `/Volumes/data/Project/MRR-worktrees/design-vocabulary-r4-integration` 建立 detached worktree，离线安装锁定依赖，前三批7个已跟踪文件补丁与9个未跟踪文件无冲突复制。独立 Mock 19382，使用合成测试会话。未合并或移动任何现有分支。
+- 固定并行基线 58dc20e7f231cb690c99fe4fcd0fbc5be4a8507d（包含本地 integration/v1.2 8a14c503 和 origin/integration/v1.2 dcb01928）；在 `worktrees/design-vocabulary-r4-integration` 建立 detached worktree，离线安装锁定依赖，前三批7个已跟踪文件补丁与9个未跟踪文件无冲突复制。独立 Mock 19382，使用合成测试会话。未合并或移动任何现有分支。
 - 表格：复验 V1.2 自有12种业务表格的宽度、固定列与内部滚动契约，2主题×3宽度均通过。实际 records 在1920/1440/390px的表格容器1606/1126/332px、最小总宽1368px。加权对照仅宽屏有重新分配空间：文件名352→418.5、目录205→199.5、迁移状态193→132，医疗标识固定列不动。后两档无收益；未证实更佳阅读效用，拒绝迁移到生产表格。
 - 原图工作台：实际 Mock 1440px下690×486→690×576，专注模式阅读区面积增18.52%，不遮挡原图。3项既有影像面板、原图导航回归通过；保留现有缩放锚点、面板及状态逻辑。发现 coarse pointer 按钮高度仅24px；在独立集成候选 `MrrScanContentDialog/index.vue` 中新增8行局部媒体查询，粗指针最小44×44，鼠标模式不变。新 E2E 鼠标/触控2/2通过，四档宽度无页面溢出、工具栏与图像无重叠、原图src稳定。390px工具栏97→157px，原图视口332×576不变；纵向占用增加60px，不宣称无代价。触控补丁只留在集成工作区（/tmp/mrr-design-vocabulary-r4/reader-touch.patch），与其对应新spec在该工作区；原设计分支不覆盖此并行已改文件。
 - 动效：V1.2 c50653f1 已清理 GSAP；R3 引用将失效。替换为原生 WAAPI FLIP：先采样当前绘制矩形再取消旧动画；新布局逆变换；无 animate 时即时布局；缩放子节点隔离；动画结束取消填充、pagehide/resize/reduced-motion清理。新弹簧控制器按实际经过时间解析推进，不再截断50ms；事件重定向先结算旧目标，再继承位置/速度，单 RAF、可终止 dispose。7项旧模型+5项新控制器12/12通过。真实 Chromium连续10次37ms间隔反向切换同步矩形误差均0px、最终几何误差0px、无残留动画；动态减少动效及pagehide清理通过。初次复验因沉浸模式隐藏设置面板而阻塞，修正测试先退出沉浸。注意同步几何连续不证明逐帧速度连续、GPU性能或掉帧门槛；只在独立实验，不接生产医疗界面。原设计分支19381亦通过同一几何及清理脚本。

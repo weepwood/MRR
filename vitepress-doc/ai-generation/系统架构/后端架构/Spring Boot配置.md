@@ -2,18 +2,18 @@
 
 
 **本文引用的文件**
-- [ImageApiApplication.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java)
+- [ImageApiApplication.java](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
 - [application-local.example.properties](file://backend-repo/src/main/resources/application-local.example.properties)
 - [application-mac.properties](file://backend-repo/src/main/resources/application-mac.properties)
-- [ImageProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java)
-- [LogRetentionProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java)
-- [LogRetentionCleaner.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java)
-- [TempZipCleaner.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/TempZipCleaner.java)
-- [LogMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java)
-- [AuthUserMapper.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java)
-- [WebConfig.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/WebConfig.java)
-- [SwaggerConfig.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java)
+- [ImageProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java)
+- [LogRetentionProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java)
+- [LogRetentionCleaner.java](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java)
+- [TempZipCleaner.java](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/TempZipCleaner.java)
+- [LogMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java)
+- [AuthUserMapper.java](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java)
+- [WebConfig.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/WebConfig.java)
+- [SwaggerConfig.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java)
 - [schema-postgresql.sql](file://backend-repo/src/main/resources/schema-postgresql.sql)
 - [pom.xml](file://backend-repo/pom.xml)
 
@@ -35,7 +35,7 @@
 
 ## 项目结构
 后端位于backend-repo目录，采用标准Spring Boot布局：
-- 主应用入口位于com.zjcxph.imgapi包下，包含@SpringBootApplication、@EnableScheduling、@ConfigurationPropertiesScan、@MapperScan等关键注解
+- 主应用入口位于com.weepwood.imgapi包下，包含@SpringBootApplication、@EnableScheduling、@ConfigurationPropertiesScan、@MapperScan等关键注解
 - 配置文件位于resources目录，包含application.properties及示例/环境特定配置
 - 配置类位于config包，包含Web拦截器、Swagger、图片与日志保留等属性配置
 - 定时任务位于scheduler包，包含日志清理与临时文件清理
@@ -58,20 +58,20 @@ K["schema-postgresql.sql<br/>数据库初始化脚本"] --> H
 ```
 
 图表来源
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
-- [WebConfig.java:1-61](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/WebConfig.java#L1-L61)
-- [SwaggerConfig.java:1-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java#L1-L41)
-- [ImageProperties.java:1-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L1-L45)
-- [LogRetentionProperties.java:1-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java#L1-L54)
-- [LogRetentionCleaner.java:1-119](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L1-L119)
-- [TempZipCleaner.java:1-57](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/TempZipCleaner.java#L1-L57)
-- [LogMapper.java:1-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L1-L166)
-- [AuthUserMapper.java:1-78](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L1-L78)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
+- [WebConfig.java:1-61](file://backend-repo/src/main/java/com/weepwood/imgapi/config/WebConfig.java#L1-L61)
+- [SwaggerConfig.java:1-41](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java#L1-L41)
+- [ImageProperties.java:1-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L1-L45)
+- [LogRetentionProperties.java:1-54](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java#L1-L54)
+- [LogRetentionCleaner.java:1-119](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L1-L119)
+- [TempZipCleaner.java:1-57](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/TempZipCleaner.java#L1-L57)
+- [LogMapper.java:1-166](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L1-L166)
+- [AuthUserMapper.java:1-78](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L1-L78)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 - [schema-postgresql.sql:1-109](file://backend-repo/src/main/resources/schema-postgresql.sql#L1-L109)
 
 章节来源
-- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L1-L20)
+- [ImageApiApplication.java:1-20](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L1-L20)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 
 ## 核心组件
@@ -86,13 +86,13 @@ K["schema-postgresql.sql<br/>数据库初始化脚本"] --> H
 - LogRetentionCleaner/TempZipCleaner：实现定时清理逻辑，前者清理过期访问日志，后者清理临时文件
 
 章节来源
-- [ImageApiApplication.java:9-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L9-L12)
-- [WebConfig.java:11-61](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/WebConfig.java#L11-L61)
-- [SwaggerConfig.java:11-41](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/SwaggerConfig.java#L11-L41)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [LogRetentionProperties.java:5-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java#L5-L54)
-- [LogRetentionCleaner.java:13-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L13-L29)
-- [TempZipCleaner.java:15-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/TempZipCleaner.java#L15-L29)
+- [ImageApiApplication.java:9-12](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L9-L12)
+- [WebConfig.java:11-61](file://backend-repo/src/main/java/com/weepwood/imgapi/config/WebConfig.java#L11-L61)
+- [SwaggerConfig.java:11-41](file://backend-repo/src/main/java/com/weepwood/imgapi/config/SwaggerConfig.java#L11-L41)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [LogRetentionProperties.java:5-54](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java#L5-L54)
+- [LogRetentionCleaner.java:13-29](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L13-L29)
+- [TempZipCleaner.java:15-29](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/TempZipCleaner.java#L15-L29)
 
 ## 架构总览
 下图展示Spring Boot启动到定时任务执行的关键流程：
@@ -116,10 +116,10 @@ Cleaner-->>Sched : 记录清理结果
 ```
 
 图表来源
-- [ImageApiApplication.java:15-17](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L15-L17)
-- [LogRetentionCleaner.java:26-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L26-L29)
-- [LogRetentionCleaner.java:39-117](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L39-L117)
-- [LogMapper.java:41-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L41-L56)
+- [ImageApiApplication.java:15-17](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L15-L17)
+- [LogRetentionCleaner.java:26-29](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L26-L29)
+- [LogRetentionCleaner.java:39-117](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L39-L117)
+- [LogMapper.java:41-56](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L41-L56)
 
 ## 详细组件分析
 
@@ -129,7 +129,7 @@ Cleaner-->>Sched : 记录清理结果
 - 与本项目的关系：结合@EnableScheduling、@ConfigurationPropertiesScan、@MapperScan，形成完整的运行时配置
 
 章节来源
-- [ImageApiApplication.java:12-12](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L12-L12)
+- [ImageApiApplication.java:12-12](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L12-L12)
 - [pom.xml:27-88](file://backend-repo/pom.xml#L27-L88)
 
 ### @EnableScheduling：定时任务功能与场景
@@ -140,9 +140,9 @@ Cleaner-->>Sched : 记录清理结果
 - 关键点：@Scheduled支持cron、fixedDelay、fixedRate等多种模式；需确保任务线程池与并发控制满足业务需求
 
 章节来源
-- [ImageApiApplication.java:9-9](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L9-L9)
-- [LogRetentionCleaner.java:26-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L26-L29)
-- [TempZipCleaner.java:28-29](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/TempZipCleaner.java#L28-L29)
+- [ImageApiApplication.java:9-9](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L9-L9)
+- [LogRetentionCleaner.java:26-29](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L26-L29)
+- [TempZipCleaner.java:28-29](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/TempZipCleaner.java#L28-L29)
 
 ### @ConfigurationPropertiesScan：配置属性扫描与加载顺序
 - 使用方法：在主应用类上启用扫描，随后通过@ConfigurationProperties类绑定前缀配置
@@ -157,22 +157,22 @@ Cleaner-->>Sched : 记录清理结果
 - 最佳实践：生产环境务必通过环境变量或外部配置覆盖敏感字段（如数据库密码、密钥）
 
 章节来源
-- [ImageApiApplication.java:10-10](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L10-L10)
-- [ImageProperties.java:5-5](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L5)
-- [LogRetentionProperties.java:5-5](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java#L5-L5)
+- [ImageApiApplication.java:10-10](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L10-L10)
+- [ImageProperties.java:5-5](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L5)
+- [LogRetentionProperties.java:5-5](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java#L5-L5)
 - [application.properties:1-49](file://backend-repo/src/main/resources/application.properties#L1-L49)
 - [application-local.example.properties:1-22](file://backend-repo/src/main/resources/application-local.example.properties#L1-L22)
 - [application-mac.properties:1-28](file://backend-repo/src/main/resources/application-mac.properties#L1-L28)
 
 ### @MapperScan：MyBatis Mapper扫描路径
-- 配置：@MapperScan("com.zjcxph.imgapi.mapper")
+- 配置：@MapperScan("com.weepwood.imgapi.mapper")
 - 行为：扫描指定包下带有@Mapper注解的接口，无需在每个接口重复声明
-- 与本项目的关系：所有Mapper接口位于com.zjcxph.imgapi.mapper包下，确保被自动注册为Spring Bean
+- 与本项目的关系：所有Mapper接口位于com.weepwood.imgapi.mapper包下，确保被自动注册为Spring Bean
 
 章节来源
-- [ImageApiApplication.java:11-11](file://backend-repo/src/main/java/com/zjcxph/imgapi/ImageApiApplication.java#L11-L11)
-- [LogMapper.java:9-9](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L9-L9)
-- [AuthUserMapper.java:13-13](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/AuthUserMapper.java#L13-L13)
+- [ImageApiApplication.java:11-11](file://backend-repo/src/main/java/com/weepwood/imgapi/ImageApiApplication.java#L11-L11)
+- [LogMapper.java:9-9](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L9-L9)
+- [AuthUserMapper.java:13-13](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/AuthUserMapper.java#L13-L13)
 
 ### application.properties关键配置解析
 - 服务器与压缩
@@ -264,7 +264,7 @@ POM --> PG["postgresql 驱动"]
 章节来源
 - [application.properties:10-22](file://backend-repo/src/main/resources/application.properties#L10-L22)
 - [application.properties:40-45](file://backend-repo/src/main/resources/application.properties#L40-L45)
-- [LogRetentionCleaner.java:39-117](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L39-L117)
+- [LogRetentionCleaner.java:39-117](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L39-L117)
 - [schema-postgresql.sql:61-88](file://backend-repo/src/main/resources/schema-postgresql.sql#L61-L88)
 
 ## 结论
@@ -302,7 +302,7 @@ LogRetentionCleaner --> LogMapper : "调用数据访问"
 ```
 
 图表来源
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [LogRetentionProperties.java:5-54](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/LogRetentionProperties.java#L5-L54)
-- [LogRetentionCleaner.java:18-24](file://backend-repo/src/main/java/com/zjcxph/imgapi/scheduler/LogRetentionCleaner.java#L18-L24)
-- [LogMapper.java:41-56](file://backend-repo/src/main/java/com/zjcxph/imgapi/mapper/LogMapper.java#L41-L56)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [LogRetentionProperties.java:5-54](file://backend-repo/src/main/java/com/weepwood/imgapi/config/LogRetentionProperties.java#L5-L54)
+- [LogRetentionCleaner.java:18-24](file://backend-repo/src/main/java/com/weepwood/imgapi/scheduler/LogRetentionCleaner.java#L18-L24)
+- [LogMapper.java:41-56](file://backend-repo/src/main/java/com/weepwood/imgapi/mapper/LogMapper.java#L41-L56)

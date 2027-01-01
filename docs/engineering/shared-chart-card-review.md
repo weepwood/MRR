@@ -3,7 +3,7 @@
 ## 任务与范围
 
 - Issue #550；基线 `5b9b920a35c32b296ca53317985af5ecbb1d6ca6`。
-- 分支 `codex/shared-chart-card`；worktree `D:/Project/CodexWorkTress/shared-chart-card/MRR`；负责人：实施代理；状态：待合并。
+- 分支 `codex/shared-chart-card`；worktree `worktrees/shared-chart-card/MRR`；负责人：实施代理；状态：待合并。
 - 风险 P3：仅共享卡片展示与可访问性。统计页与审计趋势调用关系为页面 → `MrrChartCard` → 图表插槽；不改变 API、统计口径、权限、请求、缓存、数据库、图表实例或依赖。
 
 ## 已确认事实与实现

@@ -2,14 +2,14 @@
 
 
 **本文引用的文件**
-- [PdfService.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java)
-- [ImageController.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java)
-- [ImageProperties.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java)
-- [PathDO.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java)
-- [IdRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java)
+- [PdfService.java](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java)
+- [ImageController.java](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java)
+- [ImageProperties.java](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java)
+- [PathDO.java](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java)
+- [IdRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java)
 - [pom.xml](file://backend-repo/pom.xml)
 - [application.properties](file://backend-repo/src/main/resources/application.properties)
-- [BatchDownloadRequest.java](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/BatchDownloadRequest.java)
+- [BatchDownloadRequest.java](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/BatchDownloadRequest.java)
 - [printUtils.ts](file://frontend-repo/src/utils/printUtils.ts)
 - [archivePdf.ts](file://frontend-repo/src/utils/archivePdf.ts)
 - [SKILL.md](file://.trae/skills/nutrient-document-processing/SKILL.md)
@@ -66,18 +66,18 @@ IC --> DB
 ```
 
 **图表来源**
-- [ImageController.java:36-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L52)
-- [PdfService.java:12-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L12-L36)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
-- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java#L7-L23)
+- [ImageController.java:36-52](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L52)
+- [PdfService.java:12-36](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L12-L36)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
+- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java#L7-L23)
 
 **章节来源**
-- [ImageController.java:36-52](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L36-L52)
-- [PdfService.java:12-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L12-L36)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
-- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java#L7-L23)
+- [ImageController.java:36-52](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L36-L52)
+- [PdfService.java:12-36](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L12-L36)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
+- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java#L7-L23)
 
 ## 核心组件
 - PdfService：封装PDF生成逻辑，接收输出路径与图片路径列表，逐个将图片添加到PDF中并关闭文档流
@@ -88,11 +88,11 @@ IC --> DB
 - 前端工具：printUtils.ts与archivePdf.ts提供PDF导出与归档的前端实现思路
 
 **章节来源**
-- [PdfService.java:12-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L12-L36)
-- [ImageController.java:85-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L85-L166)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
-- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java#L7-L23)
+- [PdfService.java:12-36](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L12-L36)
+- [ImageController.java:85-166](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L85-L166)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
+- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java#L7-L23)
 - [printUtils.ts:108-167](file://frontend-repo/src/utils/printUtils.ts#L108-L167)
 - [archivePdf.ts:1-240](file://frontend-repo/src/utils/archivePdf.ts#L1-240)
 
@@ -119,12 +119,12 @@ Controller-->>Client : 返回PDF文件流
 ```
 
 **图表来源**
-- [ImageController.java:85-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L85-L166)
-- [PdfService.java:14-35](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L14-L35)
+- [ImageController.java:85-166](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L85-L166)
+- [PdfService.java:14-35](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L14-L35)
 
 **章节来源**
-- [ImageController.java:85-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L85-L166)
-- [PdfService.java:14-35](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L14-L35)
+- [ImageController.java:85-166](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L85-L166)
+- [PdfService.java:14-35](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L14-L35)
 
 ## 详细组件分析
 
@@ -147,10 +147,10 @@ PdfService --> iTextPDF : "使用"
 ```
 
 **图表来源**
-- [PdfService.java:12-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L12-L36)
+- [PdfService.java:12-36](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L12-L36)
 
 **章节来源**
-- [PdfService.java:12-36](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L12-L36)
+- [PdfService.java:12-36](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L12-L36)
 
 ### ImageController组件分析
 ImageController提供PDF生成接口，关键流程如下：
@@ -178,14 +178,14 @@ Controller-->>Client : 返回PDF文件流
 ```
 
 **图表来源**
-- [ImageController.java:85-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L85-L166)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
+- [ImageController.java:85-166](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L85-L166)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
 
 **章节来源**
-- [ImageController.java:85-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L85-L166)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
+- [ImageController.java:85-166](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L85-L166)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
 
 ### 数据模型与请求体
 - IdRequest：定义PDF生成接口的请求体，包含图片ID列表
@@ -214,14 +214,14 @@ IMAGE_PROPERTIES ||--o{ PATH_DO : "提供基础路径"
 ```
 
 **图表来源**
-- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java#L7-L23)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
+- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java#L7-L23)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
 
 **章节来源**
-- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java#L7-L23)
-- [PathDO.java:5-47](file://backend-repo/src/main/java/com/zjcxph/imgapi/entity/PathDO.java#L5-L47)
-- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/zjcxph/imgapi/config/ImageProperties.java#L5-L45)
+- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java#L7-L23)
+- [PathDO.java:5-47](file://backend-repo/src/main/java/com/weepwood/imgapi/entity/PathDO.java#L5-L47)
+- [ImageProperties.java:5-45](file://backend-repo/src/main/java/com/weepwood/imgapi/config/ImageProperties.java#L5-L45)
 
 ### 前端PDF导出与归档
 前端提供了PDF导出与归档的实现思路：
@@ -265,12 +265,12 @@ IC --> AP["application.properties"]
 
 **图表来源**
 - [pom.xml:94-103](file://backend-repo/pom.xml#L94-L103)
-- [ImageController.java:44-51](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L44-L51)
+- [ImageController.java:44-51](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L44-L51)
 - [application.properties:30-33](file://backend-repo/src/main/resources/application.properties#L30-L33)
 
 **章节来源**
 - [pom.xml:94-103](file://backend-repo/pom.xml#L94-L103)
-- [ImageController.java:44-51](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L44-L51)
+- [ImageController.java:44-51](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L44-L51)
 - [application.properties:30-33](file://backend-repo/src/main/resources/application.properties#L30-L33)
 
 ## 性能考虑
@@ -291,10 +291,10 @@ IC --> AP["application.properties"]
 - 权限不足：核对ImageProperties中的用户名与密码配置，确保对图片存储路径有访问权限
 
 **章节来源**
-- [PdfService.java:29-31](file://backend-repo/src/main/java/com/zjcxph/imgapi/service/PdfService.java#L29-L31)
-- [ImageController.java:125-132](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L125-L132)
-- [ImageController.java:138-143](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L138-L143)
-- [ImageController.java:93-98](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L93-L98)
+- [PdfService.java:29-31](file://backend-repo/src/main/java/com/weepwood/imgapi/service/PdfService.java#L29-L31)
+- [ImageController.java:125-132](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L125-L132)
+- [ImageController.java:138-143](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L138-L143)
+- [ImageController.java:93-98](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L93-L98)
 
 ## 结论
 PDF处理服务在MRR医疗影像管理系统中承担着将医学影像图片标准化输出为PDF的关键角色。通过清晰的分层设计与明确的接口规范，服务能够稳定地完成从图片路径解析到PDF生成与交付的全流程。未来可在现有基础上扩展更多PDF处理能力，如转换、合并、拆分、水印与签名等，进一步满足医疗文档管理的多样化需求。
@@ -313,8 +313,8 @@ PDF处理服务在MRR医疗影像管理系统中承担着将医学影像图片�
   - 文件不存在：404 Not Found
 
 **章节来源**
-- [ImageController.java:85-166](file://backend-repo/src/main/java/com/zjcxph/imgapi/controller/ImageController.java#L85-L166)
-- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/zjcxph/imgapi/dto/req/IdRequest.java#L7-L23)
+- [ImageController.java:85-166](file://backend-repo/src/main/java/com/weepwood/imgapi/controller/ImageController.java#L85-L166)
+- [IdRequest.java:7-23](file://backend-repo/src/main/java/com/weepwood/imgapi/dto/req/IdRequest.java#L7-L23)
 
 ### 扩展能力与第三方集成
 - 文档处理API：可参考Nutrient DWS Processor API进行PDF转换、OCR、脱敏、加水印与数字签名等高级处理

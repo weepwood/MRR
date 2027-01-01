@@ -1,6 +1,6 @@
 # 共享控件设计与动效验收
 
-Issue #576，风险 P2。基线 origin/main@224e7865，分支 codex/control-interaction-polish，worktree `D:\Project\CodexWorkTress\control-interaction-polish\MRR`，负责人 Codex，状态待合并。
+Issue #576，风险 P2。基线 origin/main@224e7865，分支 codex/control-interaction-polish，worktree `worktrees/control-interaction-polish/MRR`，负责人 Codex，状态待合并。
 
 ## 调查与边界
 

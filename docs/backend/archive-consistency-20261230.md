@@ -80,7 +80,7 @@ python3 mrr-db/diagnostics/archive_consistency.py --snapshot frozen-A --checkpoi
 
 **代码审查**　复核权限检查、事务边界、手工和导入锁顺序、触发器、保存后回读、缓存提交时机及旧服务响应。批量取箱用一次连接查询，未按行额外查库。只读核查按主键分页，主档解析仍有逐行成本，需在现场副本验证索引和负载。触发器和其他写入端没有被本次应用层防护替换。
 
-**测试审查**　复核 [手工写入与回滚](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/ArchiveGovernancePostgresqlIT.java)、[三类导入](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/service/DataExchangeValidationPostgresqlIT.java)、[关联样本](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/database/DataRelationOverviewPostgresqlIT.java) 和[前端过期响应处理](../../frontend-fantastic-admin/src/views/data-relations/__tests__/index.test.ts)。历史异常夹具仅在隔离事务内绕开触发器构造，写入路径使用实际触发器。测试保留了明确清空的既有行为、对照样本和拒绝后数据库副作用断言。
+**测试审查**　复核 [手工写入与回滚](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/ArchiveGovernancePostgresqlIT.java)、[三类导入](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/service/DataExchangeValidationPostgresqlIT.java)、[关联样本](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/database/DataRelationOverviewPostgresqlIT.java) 和[前端过期响应处理](../../frontend-fantastic-admin/src/views/data-relations/__tests__/index.test.ts)。历史异常夹具仅在隔离事务内绕开触发器构造，写入路径使用实际触发器。测试保留了明确清空的既有行为、对照样本和拒绝后数据库副作用断言。
 
 ### 本地复测记录
 

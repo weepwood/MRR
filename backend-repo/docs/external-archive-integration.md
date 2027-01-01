@@ -40,7 +40,7 @@ mrr.integration.max-archives-per-ticket=100
 mrr.integration.clients[0].client-id=his-system
 mrr.integration.clients[0].secret=请替换为独立的64位十六进制随机密钥
 mrr.integration.clients[0].enabled=true
-mrr.integration.clients[0].allowed-ips[0]=10.10.20.15
+mrr.integration.clients[0].allowed-ips[0]=192.0.2.15
 ```
 
 修改后必须重启 MRR 后端。
@@ -54,8 +54,8 @@ mrr.integration.clients[0].allowed-ips[0]=10.10.20.15
 HIS 有多个后端节点时：
 
 ```properties
-mrr.integration.clients[0].allowed-ips[0]=10.10.20.15
-mrr.integration.clients[0].allowed-ips[1]=10.10.20.16
+mrr.integration.clients[0].allowed-ips[0]=192.0.2.15
+mrr.integration.clients[0].allowed-ips[1]=192.0.2.16
 ```
 
 当前实现支持精确 IP、`*` 和空白名单，尚不支持 CIDR。生产环境不建议使用 `*` 或空白名单。

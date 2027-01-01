@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs/engineering/admin-password-recovery.md"
-CONTROLLER = ROOT / "backend-repo/src/main/java/com/zjcxph/imgapi/controller/UserController.java"
+CONTROLLER = ROOT / "backend-repo/src/main/java/com/weepwood/imgapi/controller/UserController.java"
 POWERSHELL = shutil.which("powershell.exe") or shutil.which("pwsh")
 
 

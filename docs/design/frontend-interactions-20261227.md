@@ -19,7 +19,7 @@
 
 - 详情弹窗优先沿用 Element Plus 还焦。仅当原按钮已被替换、同一行仍在且只有一个可用入口时补位。关闭过程中用户已切走、撤权、换行、组件停用或重新打开均不得抢焦点。测试覆盖表格第二行、真实菜单退出、首帧隐藏弹窗、当前行消失及多按钮歧义。
 - 信息按钮保留真实的 `aria-expanded`，展开时通过 `aria-describedby` 连接到说明内容。用真实 Element Plus 复查键盘、悬停、触摸和外部关闭，避免仅用替身掩盖属性被覆盖的问题。
-- 数据交换按 [Controller](../../backend-repo/src/main/java/com/zjcxph/imgapi/controller/DataExchangeController.java) 与[返回结构测试](../../backend-repo/src/test/java/com/zjcxph/imgapi/integration/service/DataExchangeValidationPostgresqlIT.java)核对。仅当前文件的 400 业务错误在面板显示，换文件、切页、切换会话或权限失效后清空，迟到错误不覆盖新状态。断网和未知异常仍交给原有异常处理。核对预检与正式提交次数、文件归属和失败后不可重复提交。浏览器验证使用合成回执，未向后端上传文件或写入数据。
+- 数据交换按 [Controller](../../backend-repo/src/main/java/com/weepwood/imgapi/controller/DataExchangeController.java) 与[返回结构测试](../../backend-repo/src/test/java/com/weepwood/imgapi/integration/service/DataExchangeValidationPostgresqlIT.java)核对。仅当前文件的 400 业务错误在面板显示，换文件、切页、切换会话或权限失效后清空，迟到错误不覆盖新状态。断网和未知异常仍交给原有异常处理。核对预检与正式提交次数、文件归属和失败后不可重复提交。浏览器验证使用合成回执，未向后端上传文件或写入数据。
 - 共用组件不读取业务权限或路由，由页面提供可用条件。保留现有请求、会话、权限、审计、确认、导入导出和部署契约，无表结构、数据迁移或 CI 门禁变化。
 
 ## 低负载验证

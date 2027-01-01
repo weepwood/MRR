@@ -135,7 +135,7 @@
     "check": "不可代替凭据保护主密钥。验证测试对象的授权访问，严禁把原文放入工单。",
     "risk": "高"
   },
-  "logging.level.com.zjcxph.imgapi": {
+  "logging.level.com.weepwood.imgapi": {
     "name": "应用日志级别",
     "use": "单独控制 MRR 应用包的日志详细程度。",
     "when": "业务报错需要更多线索，或应用日志量异常时调整。",
@@ -143,7 +143,7 @@
     "check": "本项可覆盖全局级别，映射层另有设置。核对应用错误是否可定位及磁盘增长量。",
     "risk": "一般"
   },
-  "logging.level.com.zjcxph.imgapi.mapper": {
+  "logging.level.com.weepwood.imgapi.mapper": {
     "name": "映射日志级别",
     "use": "单独控制数据库访问映射层的日志输出。",
     "when": "排查数据库访问报错时，先核实当前级别是否足够。",

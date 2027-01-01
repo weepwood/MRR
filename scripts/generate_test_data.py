@@ -23,14 +23,14 @@ HEADERS = {
     "archive-boxes": "bah,sjh,box_no,expected_box_no,status,remark".split(","),
 }
 SOURCES = {
-    key: "backend-repo/src/main/java/com/zjcxph/imgapi/service/" + name + ".java"
+    key: "backend-repo/src/main/java/com/weepwood/imgapi/service/" + name + ".java"
     for key, name in {
         "patients": "PatientImportService", "statistics": "StatisticsDataExchangeService",
         "scan": "ScanDataExchangeService", "archive-boxes": "ArchiveBoxDataExchangeService",
     }.items()
 }
-STORAGE_SOURCE = "backend-repo/src/main/java/com/zjcxph/imgapi/storage/ArchiveImagePathSupport.java"
-TYPE_SOURCE = "backend-repo/src/main/java/com/zjcxph/imgapi/domain/MedicalRecordType.java"
+STORAGE_SOURCE = "backend-repo/src/main/java/com/weepwood/imgapi/storage/ArchiveImagePathSupport.java"
+TYPE_SOURCE = "backend-repo/src/main/java/com/weepwood/imgapi/domain/MedicalRecordType.java"
 TYPE_LABELS = ["暂未分类", "病案首页", "病程录", "手术记录", "术后病程录", "护理记录", "会诊单",
                "特殊检查", "检验单", "医嘱", "体温单", "新生儿", "出院记录", "大病史", "其它", "分娩记录"]
 

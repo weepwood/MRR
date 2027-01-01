@@ -1,6 +1,6 @@
 # 前端字体首次加载优化
 
-对应 [Issue #574](https://github.com/weepwood/MRR/issues/574)，风险 P2。基线 `origin/main@4e59857b`；分支 `codex/frontend-font-loading`；专属 worktree `D:\Project\CodexWorkTress\frontend-font-loading\MRR`；负责人本次 Codex，状态待合并。
+对应 [Issue #574](https://github.com/weepwood/MRR/issues/574)，风险 P2。基线 `origin/main@4e59857b`；分支 `codex/frontend-font-loading`；专属 worktree `worktrees/frontend-font-loading/MRR`；负责人本次 Codex，状态待合并。
 
 ## 瓶颈与修改范围
 

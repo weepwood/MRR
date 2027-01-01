@@ -34,6 +34,8 @@ Linux 使用 `./mvnw`。预检失败会返回非零退出码，不读取本地�
 
 日志沿用现有脱敏、请求跟踪与可信会话身份机制。不要开启全局 SQL DEBUG，也不要按旧文档另行安装 ELK、Vault 或独立追踪平台。日志采集开关、私有目录和恢复边界见 docs/engineering/mrr-data-operations-runbook.md。
 
+本地使用 `mac` 配置时，通过环境变量提供 `SPRING_DATASOURCE_PASSWORD`。影像服务使用 `IMAGE_URL`、`IMAGE_USERNAME`、`IMAGE_PASSWORD` 和 `IMAGE_BASE_PATH`，按启用的来源设置。请勿把实际值写入仓库。IDE 可加载本机配置，打包默认排除 mac 和 local 配置文件。使用已打包程序时通过外部配置目录或环境变量提供相应设置。
+
 ## 测试分层
 
 - `test`：单元和切片测试，包含需要 Python 的 OCR 子进程测试。

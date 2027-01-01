@@ -230,7 +230,7 @@ npm run docs:build
 
 候选 Artifact 保留 1 天。验证失败时先修复并重新完整验收；上传中断时，在同一 run 内重跑失败的 publish job，复用原候选与构建 attempt，不重跑成功构建。已上传文件只有在摘要与原候选一致时才会保留并继续上传。禁止覆盖资产或移动标签；候选过期、标签指向其他提交、资产摘要不一致时必须停止处理。
 
-详细编排和边界见仓库内的 [分层 CI 与发布验收](https://github.com/weepwood/MRR/blob/main/docs/engineering/ci-tiered-verification.md)。
+详细编排和边界见仓库内的 `docs/engineering/ci-tiered-verification.md`。
 
 ## 数据库发布规则
 

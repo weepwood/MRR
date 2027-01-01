@@ -37,10 +37,12 @@ java -jar .\backend\mrr-backend.jar `
   --spring.config.additional-location=file:C:\MRR\config\
 ```
 
+升级到使用 `com.weepwood.imgapi` 的后端时，先备份外部配置。若原先按包名设置了日志级别，将应用和映射层的原值分别迁移到 `logging.level.com.weepwood.imgapi` 和 `logging.level.com.weepwood.imgapi.mapper`，并同步检查服务环境变量和日志采集过滤条件。重启后确认级别生效。回退时同时恢复原程序和配置。
+
 需要更详细诊断时可临时增加：
 
 ```powershell
-$env:LOGGING_LEVEL_COM_ZJCXPH_IMGAPI='DEBUG'
+$env:LOGGING_LEVEL_COM_WEEPWOOD_IMGAPI='DEBUG'
 $env:MAPPER_LOG_LEVEL='DEBUG'
 java -jar .\backend\mrr-backend.jar `
   --spring.profiles.active=prod `

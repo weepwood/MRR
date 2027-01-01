@@ -18,6 +18,8 @@ import AppLoading from '@/components/AppLoading/index.vue'
 import MrrDataTablePanel from '@/components/MrrDataTablePanel/index.vue'
 import TablePagination from '@/components/MrrDataTablePanel/TablePagination.vue'
 import MrrFilterBar from '@/components/MrrFilterBar/index.vue'
+import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
+import MrrSummaryDialog from '@/components/MrrSummaryDialog/index.vue'
 
 import { useCrudList } from '@/composables/useCrudList'
 import { useLatestQuery } from '@/composables/useLatestQuery'
@@ -29,6 +31,7 @@ import { tableSequenceColumn } from '@/utils/table-sequence'
 import AdmissionDateCell from './AdmissionDateCell.vue'
 
 const props = withDefaults(defineProps<{
+  heading: { title: string, description: string }
   refreshKey?: number
   activeTab?: 'patients' | 'missing' | 'multi'
 }>(), {
@@ -42,7 +45,7 @@ const emit = defineEmits<{
 
 const currentYear = new Date().getFullYear()
 
-const summaryRegion = ref<HTMLElement>()
+const summaryRegion = ref<InstanceType<typeof MrrSummaryDialog>>()
 const summaryFailure = ref<InstanceType<typeof AppError>>()
 const detailRegion = ref<HTMLElement>()
 const detailFailure = ref<InstanceType<typeof AppError>>()
@@ -178,7 +181,7 @@ async function retrySummary() {
   await loadSummary()
   await nextTick()
   if (!allowed() || summaryLoading.value) { return }
-  focusRetryResult(summaryRegion.value, summaryFailure.value)
+  focusRetryResult(summaryRegion.value?.trigger, summaryFailure.value)
 }
 
 async function retryDetail() {
@@ -207,36 +210,33 @@ onMounted(() => {
 
 <template>
   <section class="analytics-panel">
+    <MrrPageHeader v-bind="props.heading">
+      <template #actions>
+        <slot name="switch" />
+      </template>
+      <template #badge>
+        <MrrSummaryDialog
+          ref="summaryRegion" title="患者数据概览" description="统计全部患者记录，不受当前列表筛选影响。"
+          :busy="summaryLoading" :message="summaryError ? '患者统计不可用，请关闭后重试。' : ''"
+        >
+          <template v-if="summary">
+            <MrrMetricCard icon="i-lucide:users-round" label="患者数据行" :value="summary.totalRecords" />
+            <MrrMetricCard icon="i-lucide:folders" label="历史不同病案号" :value="summary.totalArchives" tone="teal" />
+            <MrrMetricCard
+              icon="i-lucide:calendar-days" tone="green" :label="`${summary.year ?? currentYear} 年不同病案号`"
+              :value="summary.yearArchives" note="优先入院日期，缺失时取入院时间中的日期。按病案号计，非住院份数"
+            />
+            <MrrMetricCard icon="i-lucide:id-card" label="身份证号为空" :value="summary.missingIdCardRecords" tone="amber" />
+            <MrrMetricCard icon="i-lucide:files" tone="violet" label="同证件多病案号组" :value="summary.confirmedMultiRecordGroups" note="同一身份证号对应多个病案号。" />
+            <MrrMetricCard icon="i-lucide:search" label="仅姓名相同的疑似组" :value="summary.suspectedMultiRecordGroups" tone="slate" />
+          </template>
+          <template #note>
+            病案号数与住院次数不同。仅姓名相同的疑似组需人工核对，不能据此确认患者身份。
+          </template>
+        </MrrSummaryDialog>
+      </template>
+    </MrrPageHeader>
     <AppError v-if="summaryError" ref="summaryFailure" size="compact" :message="summaryError" retry-text="重试加载患者概况" @retry="retrySummary" />
-    <AppLoading v-else-if="summaryLoading && !summary" type="stats" />
-    <section v-if="summary" ref="summaryRegion" v-loading="summaryLoading" tabindex="-1" class="mrr-focus-surface mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--dense mrr-metric-grid--mobile-compact" aria-label="患者数据概况">
-      <MrrMetricCard
-        icon="i-lucide:users-round"
-        label="患者数据行"
-        :value="summary.totalRecords"
-        :note="`不同病案号 ${summary.totalArchives} 个（历史口径）`"
-      />
-      <MrrMetricCard
-        icon="i-lucide:calendar-days"
-        :label="`${summary.year ?? currentYear} 年不同病案号`"
-        :value="summary.yearArchives"
-        note="优先入院日期，缺失时取入院时间中的日期。按病案号计，非住院份数"
-      />
-      <MrrMetricCard
-        icon="i-lucide:id-card"
-        label="身份证号为空"
-        tone="warning"
-        :value-tone="summary.missingIdCardRecords ? 'warning' : 'default'"
-        :value="summary.missingIdCardRecords"
-        note="需要补录或人工核对"
-      />
-      <MrrMetricCard
-        icon="i-lucide:files"
-        label="同证件多病案号组"
-        :value="summary.confirmedMultiRecordGroups"
-        :note="`同一身份证号对应多个病案号。另有仅姓名相同的疑似分组 ${summary.suspectedMultiRecordGroups} 组。`"
-      />
-    </section>
 
     <div
       v-show="props.activeTab === 'patients'"
@@ -256,6 +256,9 @@ onMounted(() => {
       :aria-label="missingTabLabel"
     >
       <MrrDataTablePanel title="缺少身份证号的患者记录" :loading="missingLoading" :result-key="missingRecords">
+        <template #title-suffix>
+          <MrrInfoTip label="查看身份证号为空说明" content="需要补录或人工核对" />
+        </template>
         <AppLoading v-if="missingLoading && !missingRecords.length" type="table" :rows="5" />
         <AppError v-else-if="missingError" ref="detailFailure" :message="missingError" @retry="retryDetail" />
         <AppEmpty v-else-if="!missingRecords.length" description="暂无缺少身份证号的患者记录" />

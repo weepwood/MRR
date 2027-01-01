@@ -115,7 +115,7 @@ test('触屏信息入口可打开、关闭与外部关闭', async ({ browser, ba
   }
 })
 
-for (const path of ['/statistics', '/statistics-detail', '/operations-center', '/oss-migration']) {
+for (const path of ['/statistics', '/operations-center', '/oss-migration']) {
   test(`${path} 四项指标按实际空间成对换行，窄屏不裁切`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(path)
@@ -134,9 +134,6 @@ for (const path of ['/statistics', '/statistics-detail', '/operations-center', '
     for (const width of [1100, 760, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       await expect.poll(rows).toEqual(width === 320 ? [1, 1, 1, 1] : [2, 2])
-      if (path === '/statistics-detail' && width === 390) {
-        await expectMetricLabel(grid, '登记页数合计', '（全库）')
-      }
       await expect.poll(() => cards.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1
         && [...node.querySelectorAll('.mrr-metric-card__heading, .mrr-metric-card__value')].every(el => el.scrollWidth <= el.clientWidth + 1)))).toBe(true)
     }

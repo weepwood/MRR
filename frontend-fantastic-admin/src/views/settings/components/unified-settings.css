@@ -24,9 +24,9 @@
 .settings-content,
 .settings-panel-header { min-width: 0; }
 
-.settings-nav { display: grid; gap: var(--mrr-space-3); }
+.settings-nav { display: grid; gap: var(--mrr-space-4); }
 .settings-nav-group { display: grid; gap: var(--mrr-space-1); }
-.settings-nav-group + .settings-nav-group { padding-top: var(--mrr-space-2); border-top: 1px solid var(--mrr-border); }
+.settings-nav-group + .settings-nav-group { padding-top: var(--mrr-space-1); }
 
 .settings-nav-heading {
   padding: var(--mrr-space-1) var(--mrr-space-2);
@@ -38,7 +38,7 @@
 .settings-nav-item.danger .nav-icon { color: var(--mrr-tone-danger-ink); }
 
 .settings-category-select { display: none; }
-.settings-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-4); justify-items: stretch; }
+.settings-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--mrr-space-3); justify-items: stretch; }
 .settings-content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 
 .settings-panel-header {

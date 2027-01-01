@@ -205,12 +205,12 @@ watch(canSearch, (allowed) => {
 
 .search-card {
   box-sizing: border-box;
-  width: min(100%, 460px);
+  width: min(100%, 480px);
   padding: var(--mrr-space-8);
   background: var(--mrr-card);
   border: 1px solid var(--mrr-border);
   border-radius: var(--mrr-radius-card);
-  box-shadow: var(--mrr-shadow-xs);
+  box-shadow: none;
 }
 
 .search-header {
@@ -220,7 +220,7 @@ watch(canSearch, (allowed) => {
 }
 
 .search-logo {
-  font-size: var(--mrr-font-size-title);
+  font-size: var(--mrr-font-size-title-compact);
   color: var(--mrr-primary);
 }
 

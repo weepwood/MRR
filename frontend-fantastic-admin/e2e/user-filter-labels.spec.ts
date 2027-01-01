@@ -23,16 +23,21 @@ async function openUsers(page: Page, colorScheme = 'light') {
 for (const theme of ['light', 'dark']) {
   test(`${theme} 筛选标签关联真实控件，宽窄屏保持可用`, async ({ page }) => {
     await openUsers(page, theme)
-    await expect(page.getByRole('region', { name: '当前页账号状态' }).locator('.mrr-metric-card__icon')).toHaveCount(4)
-    await expect(page.locator('.mrr-metric-card__scope, .mrr-metric-card__note')).toHaveCount(0)
-    await expect(page.locator('.mrr-page-header__description')).toContainText('下方状态按当前页统计')
-    await expect(page.locator('.mrr-metric-card').filter({ hasText: '已启用' }).locator('.mrr-metric-card__value')).toHaveText('3')
+    const summary = page.getByRole('button', { name: '查看账号数据概览' })
+    await expect(page.locator('.mrr-metric-card')).toHaveCount(0)
+    await summary.click()
+    const dialog = page.getByRole('dialog', { name: '账号数据概览' })
+    await expect(dialog.locator('.mrr-metric-card__label')).toHaveText(['匹配账号总数', '本页账号数', '待审核', '已启用', '已拒绝', '已禁用'])
+    await expect(dialog.locator('.mrr-metric-card__value')).toHaveText(['3', '3', '0', '3', '0', '0'])
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
     const bar = page.locator('.users-filter-bar')
     const keyword = bar.getByRole('textbox', { name: '关键词', exact: true })
     const role = bar.getByRole('combobox', { name: '角色', exact: true })
     const status = bar.getByRole('combobox', { name: '账号状态', exact: true })
     for (const width of [1440, 768, 375]) {
       await page.setViewportSize({ width, height: 900 })
+      await expect(summary).toBeInViewport()
       // 筛选栏改为用控件自身的 aria-label 提供可访问名称，页面上没有可见 <label>，
       // 因此不再点击标签，而是验证每个控件都能按名称被定位到（无障碍关联仍在）。
       for (const name of ['关键词', '角色', '账号状态']) {

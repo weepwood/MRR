@@ -22,6 +22,7 @@ import MrrFilterActionButton from '@/components/MrrFilterActionButton/index.vue'
 import MrrFilterDateRange from '@/components/MrrFilterBar/FilterDateRange.vue'
 import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
+import MrrSummaryDialog from '@/components/MrrSummaryDialog/index.vue'
 import MrrTableActions from '@/components/MrrTableActions/index.vue'
 import { useTableActionLayout } from '@/composables/useTableActionLayout'
 import { compareArchiveTypeLabels } from '@/constants/archive-types'
@@ -69,7 +70,7 @@ const summaryData = ref<StatisticsSummary>({ byType: [], total: {} })
 const summaryObserved = ref(false)
 const summaryFailed = ref(false)
 const summaryLoading = ref(false)
-const summarySection = ref<HTMLElement>()
+const summarySection = ref<InstanceType<typeof MrrSummaryDialog>>()
 const summaryError = ref<InstanceType<typeof AppError>>()
 const listObserved = ref(false)
 const observedListTotal = ref<number | null>(null)
@@ -172,9 +173,11 @@ function currentPageRegisteredPages() {
 }
 
 const summaryCards = computed<SummaryCard[]>(() => [
-  { label: '登记记录数（当前筛选）', value: formatObservedCount(observedListTotal.value), tone: 'blue', icon: 'i-lucide:folder-open' },
-  { label: '不同登记病案号数', value: formatObservedCount(summaryObserved.value ? summaryData.value.uniqueBAHCount : null), note: '按旧编号分组，非住院次数', tone: 'green', icon: 'i-lucide:contact-round' },
+  { label: '登记记录数（全库）', value: formatObservedCount(summaryObserved.value ? summaryData.value.total?.totalRecords : null), tone: 'blue', icon: 'i-lucide:database' },
   { label: '登记页数合计（全库）', value: formatObservedCount(summaryObserved.value ? summaryData.value.total?.totalPages : null), note: '非实际影像页数', tone: 'violet', icon: 'i-lucide:file-text' },
+  { label: '不同登记病案号数', value: formatObservedCount(summaryObserved.value ? summaryData.value.uniqueBAHCount : null), note: '按旧编号分组，非住院次数', tone: 'green', icon: 'i-lucide:contact-round' },
+  { label: '登记记录数（当前筛选）', value: formatObservedCount(observedListTotal.value), tone: 'blue', icon: 'i-lucide:folder-open' },
+  { label: '本页登记记录数', value: formatObservedCount(listObserved.value ? listData.value.list.length : null), tone: 'teal', icon: 'i-lucide:list' },
   { label: '当前页登记页数', value: formatObservedCount(currentPageRegisteredPages()), tone: 'amber', icon: 'i-lucide:files' },
 ])
 
@@ -256,7 +259,7 @@ async function retrySummary() {
   await loadSummary()
   await nextTick()
   if (!isCurrentPage() || id !== activationId || summaryLoading.value) { return }
-  focusRetryResult(summarySection.value, summaryError.value)
+  focusRetryResult(summarySection.value?.trigger, summaryError.value)
 }
 
 // 重新排版、翻页与失败重试会再次请求列表，只有用户提交筛选时才读取输入框。
@@ -580,11 +583,19 @@ onBeforeUnmount(deactivatePage)
     <MrrPageHeader
       title="统计明细"
       description="统一查看患者、住院、归档与扫描信息，支持筛选、排序、影像查看和整袋下载。"
-    />
-
-    <section ref="summarySection" class="mrr-metric-grid mrr-metric-grid--four mrr-metric-grid--mobile-compact mrr-focus-surface" aria-label="统计明细概览" tabindex="-1" :aria-busy="summaryLoading">
-      <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
-    </section>
+    >
+      <template #badge>
+        <MrrSummaryDialog
+          ref="summarySection" title="统计明细概览" description="筛选数据对应已提交的查询，全库数据不随筛选变化。"
+          :busy="summaryLoading || loading" :message="summaryFailed ? '全库统计暂不可用，请关闭后重试。' : error ? '明细加载失败，当前筛选和本页数据不可用。' : ''"
+        >
+          <MrrMetricCard v-for="item in summaryCards" :key="item.label" v-bind="item" />
+          <template #note>
+病案号按旧编号去重，不等于住院次数。登记页数不代表实际影像页数，缺少页数时本页合计显示未知。
+</template>
+        </MrrSummaryDialog>
+      </template>
+    </MrrPageHeader>
 
     <AppError v-if="summaryFailed" ref="summaryError" size="compact" message="全库统计和病案类型暂不可用，仍可查询明细。" retry-text="重试加载统计概况" @retry="retrySummary" />
 

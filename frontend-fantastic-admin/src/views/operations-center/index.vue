@@ -33,6 +33,7 @@ import MrrPageHeader from '@/components/MrrPageHeader/index.vue'
 import MrrPageShell from '@/components/MrrPageShell/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrSegmentedTabs from '@/components/MrrSegmentedTabs/index.vue'
+import MrrSummaryDialog from '@/components/MrrSummaryDialog/index.vue'
 import { useLayoutWidth } from '@/composables/useLayoutWidth'
 import { httpStatusTone } from '@/constants/http-status'
 import { useUserStore } from '@/store/modules/user'
@@ -335,6 +336,9 @@ const issueBreakdown = computed(() => {
 })
 const taskCounts = computed(() => overview.value?.taskSummary.counts || {})
 const tasksAvailable = computed(() => overview.value?.taskSummary.available === true)
+function taskValue(value?: number) {
+  return tasksAvailable.value && value != null ? formatNumber(value) : '不可用'
+}
 const taskStates = [
   { code: 'PENDING', label: '等待', status: 'warning' },
   { code: 'PROCESSING', label: '处理中', status: undefined },
@@ -762,6 +766,48 @@ onMounted(() => loadTab(activeTab.value))
     >
       <template #badge>
         <MrrStatusTag v-if="activeTab !== 'overview' && readiness && !operationPending && (activeTab !== 'maintenance' || maintenance)" :tone="modeType(readiness.mode)" :label="modeLabel(readiness.mode)" />
+        <MrrSummaryDialog
+          v-if="canRead && activeTab === 'overview' && storageHistory.available"
+          title="存储事件概览" description="进程内累计次数，服务重启后清空。"
+          :busy="loading.overview" :message="overviewFailed ? '刷新失败，显示上次快照。' : ''"
+        >
+          <MrrMetricCard tone="danger" icon="i-lucide:shield-alert" label="进入熔断次数" :value="storageHistory.opened" />
+          <MrrMetricCard icon="i-lucide:activity" label="半开探针次数" :value="storageHistory.probes" />
+          <MrrMetricCard icon="i-lucide:refresh-cw" label="恢复次数" tone="green" :value="storageHistory.recovered" />
+          <MrrMetricCard icon="i-lucide:history" label="最近展示的事件数" tone="slate" :value="storageHistory.events.length" />
+          <template #note>
+            最近事件最多展示 12 条。累计次数包含此前的事件，与列表条数口径不同。
+          </template>
+        </MrrSummaryDialog>
+        <MrrSummaryDialog
+          v-if="canRead && canViewTasks && activeTab === 'tasks'"
+          title="后台任务概览" :description="`全局快照 · ${overview?.generatedAt ? formatTime(overview.generatedAt) : '尚无快照'}`"
+          :busy="loading.tasks" :message="taskWarning"
+        >
+          <MrrMetricCard icon="i-lucide:list-todo" label="等待与处理中" tone="warning" :value="taskValue(overview?.taskSummary.active)" />
+          <MrrMetricCard icon="i-lucide:circle-x" label="失败" tone="danger" :value="taskValue(overview?.taskSummary.failed)" />
+          <MrrMetricCard icon="i-lucide:clock" label="等待" tone="amber" :value="taskValue(taskCounts.PENDING)" />
+          <MrrMetricCard icon="i-lucide:activity" label="处理中" :value="taskValue(taskCounts.PROCESSING)" />
+          <MrrMetricCard icon="i-lucide:circle-check" label="已完成" tone="green" :value="taskValue(taskCounts.SUCCESS)" />
+          <MrrMetricCard icon="i-lucide:list" label="列表匹配任务" tone="slate" :value="taskFailed ? '不可用' : filteredExportJobs.length" />
+          <template #note>
+            等待与处理中为合计。列表只筛选最近 200 条任务，不影响全局统计。
+          </template>
+        </MrrSummaryDialog>
+        <MrrSummaryDialog
+          v-if="canRead && canManage && activeTab === 'diagnostics' && diagnosticRun"
+          title="全面体检概览" :description="`最近完成 · ${formatTime(diagnosticRun.completedAt)}`" :busy="loading.diagnostics"
+        >
+          <MrrMetricCard icon="i-lucide:clipboard-check" label="检查总数" :value="diagnosticRun.summary.total" />
+          <MrrMetricCard icon="i-lucide:circle-check" label="通过" tone="green" :value="diagnosticRun.summary.passed" />
+          <MrrMetricCard icon="i-lucide:circle-x" label="严重故障" tone="danger" :value="diagnosticRun.summary.critical" />
+          <MrrMetricCard icon="i-lucide:triangle-alert" label="警告" tone="warning" :value="diagnosticRun.summary.warnings" />
+          <MrrMetricCard icon="i-lucide:list" label="未通过" tone="amber" :value="diagnosticRun.summary.failed ?? '未知'" />
+          <MrrMetricCard icon="i-lucide:activity" label="体检时运行模式" compact-value :value="diagnosticRun.mode ? modeLabel(diagnosticRun.mode) : '未知'" />
+          <template #note>
+            本次结果对应体检完成时的快照。检查明细与处理建议保留在全面体检页。
+          </template>
+        </MrrSummaryDialog>
       </template>
       <template v-if="canRead" #workspace>
         <el-segmented
@@ -1046,11 +1092,6 @@ onMounted(() => loadTab(activeTab.value))
 
             <div class="overview-pair">
               <MrrSectionCard v-if="storageHistory.available" title="存储异常事件" description="进程内累计计数与最近事件 · 重启清空，非持久审计">
-                <div class="mrr-metric-grid">
-                  <MrrMetricCard icon="i-lucide:shield-alert" label="进入熔断次数" compact-value :value="storageHistory.opened" />
-                  <MrrMetricCard icon="i-lucide:activity" label="半开探针次数" compact-value :value="storageHistory.probes" />
-                  <MrrMetricCard icon="i-lucide:refresh-cw" label="恢复次数" compact-value :value="storageHistory.recovered" />
-                </div>
                 <div v-if="storageHistory.events.length" class="storage-trend">
                   <p class="overview-hint">
                     最近 30 分钟已保留事件（每 5 分钟，非完整统计）
@@ -1190,11 +1231,6 @@ onMounted(() => loadTab(activeTab.value))
         <p class="overview-hint">
           全局统计 · {{ overview?.generatedAt ? formatTime(overview.generatedAt) : '尚无快照' }} · 列表仅筛选最近 200 条任务。下载尝试按受理请求计，续传分段分别计数，断流也可能计入，不代表完整接收。只读模式或记录失败时不保证计入。
         </p>
-        <section class="mrr-metric-grid mrr-metric-grid--three mrr-metric-grid--mobile-compact task-summary">
-          <MrrMetricCard icon="i-lucide:list-todo" label="等待与处理中" value-tone="warning" :value="tasksAvailable ? formatNumber(overview?.taskSummary.active) : '不可用'" />
-          <MrrMetricCard icon="i-lucide:circle-x" label="失败" value-tone="danger" :value="tasksAvailable ? formatNumber(overview?.taskSummary.failed) : '不可用'" />
-          <MrrMetricCard icon="i-lucide:circle-check" label="已完成" value-tone="success" :value="tasksAvailable ? formatNumber(taskCounts.SUCCESS) : '不可用'" />
-        </section>
         <ExportTaskTable v-if="!taskFailed || exportJobs.length" :jobs="filteredExportJobs" :task-labels="taskLabels" />
       </el-tab-pane>
 
@@ -1252,9 +1288,16 @@ onMounted(() => loadTab(activeTab.value))
       <el-tab-pane v-if="isMaintenance" label="维护模式" name="maintenance">
         <div class="toolbar-row">
           <span>主动维护用于版本升级、数据库维护和批量修复；自动降级由关键依赖检查独立控制。</span>
-          <el-button :loading="loading.maintenance" :disabled="operationPending" @click="loadMaintenance(true)">
-            {{ canManage ? '重新检查' : '刷新状态' }}
-          </el-button>
+          <div class="toolbar-actions">
+            <MrrStatusTag
+              v-if="maintenance && readiness && !operationPending"
+              :tone="readiness.automaticReadOnly ? 'danger' : 'success'"
+              :label="readiness.automaticReadOnly ? '自动降级已触发' : '自动降级未触发'"
+            />
+            <el-button :loading="loading.maintenance" :disabled="operationPending" @click="loadMaintenance(true)">
+              {{ canManage ? '重新检查' : '刷新状态' }}
+            </el-button>
+          </div>
         </div>
         <AppError v-if="maintenanceError" :message="maintenanceError" @retry="loadMaintenance(true)" />
         <AppLoading v-else-if="!maintenance && loading.maintenance" type="stats" :cols="3" />
@@ -1276,23 +1319,6 @@ onMounted(() => loadTab(activeTab.value))
             </p>
           </template>
         </el-alert>
-        <section v-if="maintenance && readiness && !operationPending" class="mrr-metric-grid mrr-metric-grid--three section-card">
-          <MrrMetricCard icon="i-lucide:activity" label="有效模式" compact-value :value="modeLabel(readiness?.mode)" :value-tone="overviewFailed ? undefined : modeType(readiness?.mode)" />
-          <MrrMetricCard
-            icon="i-lucide:shield-alert"
-            label="自动降级"
-            compact-value
-            :value="readiness?.automaticReadOnly ? '已触发' : '未触发'"
-            :value-tone="readiness?.automaticReadOnly ? 'danger' : 'success'"
-          />
-          <MrrMetricCard
-            icon="i-lucide:wrench"
-            label="主动维护"
-            compact-value
-            :value="maintenance?.enabled ? '已启用' : '未启用'"
-            :value-tone="maintenance?.enabled ? 'warning' : 'success'"
-          />
-        </section>
         <MrrSectionCard class="section-card" title="维护操作" description="所有操作通过现有访问日志保留 requestId、用户和结果">
           <template #actions>
             <div class="toolbar-actions">
@@ -1579,8 +1605,7 @@ onMounted(() => loadTab(activeTab.value))
 }
 
 .section-card,
-.diagnostic-list,
-.task-summary {
+.diagnostic-list {
   margin-top: var(--mrr-space-4);
 }
 
@@ -1627,7 +1652,8 @@ onMounted(() => loadTab(activeTab.value))
   margin: 0;
 }
 
-.export-status-filter {
+.export-status-filter.mrr-single-select {
+  flex: 0 1 216px;
   width: min(100%, 216px);
 }
 

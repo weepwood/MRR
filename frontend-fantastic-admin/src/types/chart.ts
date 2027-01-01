@@ -21,6 +21,8 @@ export interface MrrLineSeries extends Omit<MrrChartSeries, 'data'> {
 export interface MrrBarSeries<T extends number | '-' = number> extends Omit<MrrChartSeries, 'data'> {
   data: T[]
   stack?: string
+  /** 由页面按业务口径指定重点柱。数据不完整时不标注。 */
+  highlightIndex?: number
 }
 
 export interface MrrChartCountItem {

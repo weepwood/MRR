@@ -2,9 +2,9 @@ export const lightTheme = {
   'color-scheme': 'light',
   // shadcn
   '--background': '210 40% 98%',
-  '--foreground': '222.2 84% 4.9%',
+  '--foreground': '222 24% 11%',
   '--card': '0 0% 100%',
-  '--card-foreground': '222.2 84% 4.9%',
+  '--card-foreground': '222 24% 11%',
   '--popover': '0 0% 100%',
   '--popover-foreground': '222.2 84% 4.9%',
   // 首帧默认值：与 tokens.css 的 --color-primary（#2563EB）一致。运行时 theme-color.ts 会按
@@ -14,18 +14,18 @@ export const lightTheme = {
   '--secondary': '210 40% 96.1%',
   '--secondary-foreground': '222.2 47.4% 11.2%',
   '--muted': '210 40% 96.1%',
-  // 次要文字在工作区底（#F1F5F9）上原为 4.34:1，低于 WCAG AA 4.5:1；加深到 4.87:1（卡面 5.34:1）。
-  '--muted-foreground': '215.4 19% 44%',
+  // 次要信息在卡面与工作区底色上均需保持 4.5:1 对比度。
+  '--muted-foreground': '220 12% 41%',
   '--accent': '210 40% 96.1%',
   '--accent-foreground': '222.2 47.4% 11.2%',
   // 与 --color-danger（#D13C3C）一致。原 #EF4444 作为表单错误文字在白底上只有 3.76:1。
   '--destructive': '0 61.8% 52.7%',
   '--destructive-foreground': '0 0% 100%',
-  '--border': '214.3 31.8% 91.4%',
+  '--border': '220 16% 89%',
   '--input': '214.3 31.8% 91.4%',
   '--ring': '221.2 83.2% 53.3%',
   // 主要区域
-  '--g-main-area-bg': 'hsl(210 40% 96%)',
+  '--g-main-area-bg': 'hsl(225 22% 97%)',
   // 头部
   '--g-header-bg': 'hsl(var(--background))',
   '--g-header-color': 'hsl(var(--foreground))',

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { OperationsDiagnosticRun } from '@/api/modules/operations'
 import AppEmpty from '@/components/AppEmpty/index.vue'
-import MrrMetricCard from '@/components/MrrMetricCard/index.vue'
 import MrrSectionCard from '@/components/MrrSectionCard/index.vue'
 import MrrStatusTag from '@/components/MrrStatusTag/index.vue'
 
@@ -31,12 +30,6 @@ const emit = defineEmits<{
     :description="canManage ? '点击“开始全面体检”执行实时检查' : '执行体检需要运维管理权限'"
   />
   <template v-else>
-    <section class="mrr-metric-grid mrr-metric-grid--four metric-row">
-      <MrrMetricCard icon="i-lucide:clipboard-check" label="检查总数" :value="run.summary.total" />
-      <MrrMetricCard icon="i-lucide:circle-check" label="通过" value-tone="success" :value="run.summary.passed" />
-      <MrrMetricCard icon="i-lucide:circle-x" label="严重故障" value-tone="danger" :value="run.summary.critical" />
-      <MrrMetricCard icon="i-lucide:triangle-alert" label="警告" value-tone="warning" :value="run.summary.warnings" />
-    </section>
     <div class="diagnostic-list">
       <MrrSectionCard
         v-for="check in run.checks"

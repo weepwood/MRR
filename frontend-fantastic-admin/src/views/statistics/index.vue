@@ -90,17 +90,17 @@ function summarizeDays(counts: (number | '-')[]) {
   if (!counts.length) { return }
   let total = 0
   let peak = -1
-  let peakDay = ''
+  let peakIndex = -1
   for (const [index, count] of counts.entries()) {
     if (count === '-') { return }
     total += count
     // 按日期排序后，并列峰值取最早一天。
     if (count > peak) {
       peak = count
-      peakDay = trendCategories.value[index]
+      peakIndex = index
     }
   }
-  return { peakDay, average: Number.isSafeInteger(total) ? Math.round(total / counts.length) : undefined }
+  return { peakIndex, peakDay: trendCategories.value[peakIndex], average: Number.isSafeInteger(total) ? Math.round(total / counts.length) : undefined }
 }
 
 const pageCounts = computed(() => sortedDateData.value.map(item => chartCount(item.totalPages ?? item.pages)))
@@ -110,6 +110,7 @@ const recordSummary = computed(() => summarizeDays(recordCounts.value))
 const trendBars = computed<MrrBarSeries<number | '-'>[]>(() => [{
   name: '扫描页数',
   data: pageCounts.value,
+  highlightIndex: pageSummary.value?.peakIndex,
 }])
 // 逐日数据不做平滑，避免曲线超出相邻两日实际值。
 const trendLines = computed<MrrLineSeries[]>(() => [{

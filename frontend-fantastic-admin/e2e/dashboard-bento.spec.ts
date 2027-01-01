@@ -36,7 +36,7 @@ for (const [palette, theme] of [['mrr', 'light'], ['mrr', 'dark'], ['gr8r', 'lig
     }
     await page.setViewportSize({ width: 1440, height: 900 })
     await expect(archive.locator('.dashboard-widget__icon')).toHaveCSS('width', '32px')
-    await expect(archive.locator('.dashboard-widget__title-row strong')).toHaveCSS('font-size', '14px')
+    await expect(archive.locator('.dashboard-widget__title-row strong')).toHaveCSS('font-size', '16px')
     await page.locator('.dashboard-header').hover()
     await page.getByRole('button', { name: '管理模块' }).click()
     const manager = page.getByRole('dialog', { name: '管理小组件' })

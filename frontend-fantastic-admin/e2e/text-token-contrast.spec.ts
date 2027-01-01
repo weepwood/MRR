@@ -4,6 +4,31 @@ import { simulateColorMixFallback } from './helpers/color-mix-fallback'
 import { contrast, expectReadable } from './helpers/text-contrast'
 import { prepareVisualPage } from './helpers/ui-page-review'
 
+// 玻璃卡片包含渐变和透明叠层，隐藏文字后采样实际合成底色。
+async function expectGlassTextReadable(label: Locator) {
+  await expect(label).toBeVisible()
+  const png = await label.screenshot({ style: '.brand-footer span { -webkit-text-fill-color: transparent !important; }' })
+  const { text, samples } = await label.evaluate(async (el, data) => {
+    const image = new Image()
+    image.src = data
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(image, 0, 0)
+    const samples = Array.from({ length: image.width }, (_, x) => [...ctx.getImageData(x, Math.floor(image.height / 2), 1, 1).data])
+    ctx.clearRect(0, 0, 1, 1)
+    ctx.fillStyle = getComputedStyle(el).color
+    for (let layer: Element | null = el; layer; layer = layer.parentElement) {
+      ctx.globalAlpha *= Number(getComputedStyle(layer).opacity)
+    }
+    ctx.fillRect(0, 0, 1, 1)
+    return { text: [...ctx.getImageData(0, 0, 1, 1).data], samples }
+  }, `data:image/png;base64,${png.toString('base64')}`)
+  expect(Math.min(...samples.map(bg => contrast(text, bg))), label.toString()).toBeGreaterThanOrEqual(4.5)
+}
+
 for (const palette of ['mrr', 'gr8r'] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`${palette}/${scheme} 次要及提示文字的表面对比度`, async ({ page }) => {
@@ -136,8 +161,10 @@ for (const palette of ['mrr', 'gr8r'] as const) {
       test('环境说明和版本不因父级透明度丢失对比度', async ({ page }) => {
         await prepareVisualPage(page, scheme, palette)
         await page.goto('/login')
-        await expectReadable(page.locator('.brand-footer .product-version'))
-        await expectReadable(page.locator('.brand-footer .environment-detail:not(.environment-separator)'))
+        await expectGlassTextReadable(page.locator('.brand-footer .product-version'))
+        for (const label of await page.locator('.brand-footer .environment-detail:not(.environment-separator)').all()) {
+          await expectGlassTextReadable(label)
+        }
       })
     })
   }

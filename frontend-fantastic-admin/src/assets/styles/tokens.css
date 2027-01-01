@@ -64,6 +64,9 @@
   --mrr-motion-move: 180ms;
   --mrr-motion-overlay: 220ms;
   --mrr-motion-loop: 1s;
+  --mrr-motion-glow-follow: 520ms;
+  --mrr-motion-glow-drift: 6s;
+  --mrr-motion-glint: 1.4s;
   --mrr-motion-loop-soft: 1.5s;
 
   /*

@@ -674,17 +674,17 @@ onBeforeUnmount(() => {
 @media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
   html:not([data-motion='off']) .brand-art[data-motion-level='full'] span {
     transform: translate(calc(var(--depth) * var(--shift-x, 0%)), calc(var(--depth) * var(--shift-y, 0%)));
-    transition: transform 520ms ease-out;
+    transition: transform var(--mrr-motion-glow-follow) var(--mrr-ease-out);
   }
   html:not([data-motion='off']) .brand-art[data-motion-level='top'] .glow-top::before,
   html:not([data-motion='off']) .brand-art[data-motion-level='full'] .glow-top::before {
-    animation: glow-drift 6s ease-in-out -1s infinite alternate;
+    animation: glow-drift var(--mrr-motion-glow-drift) ease-in-out -1s infinite alternate;
   }
   html:not([data-motion='off']) .brand-art[data-motion-level='full'] .glow-right::before {
-    animation: glow-drift 7s ease-in-out -10s infinite alternate;
+    animation: glow-drift calc(var(--mrr-motion-glow-drift) + 1 * var(--mrr-motion-loop)) ease-in-out -10s infinite alternate;
   }
   html:not([data-motion='off']) .brand-art[data-motion-level='full'] .glow-left::before {
-    animation: glow-drift 8s ease-in-out -2s infinite alternate;
+    animation: glow-drift calc(var(--mrr-motion-glow-drift) + 2 * var(--mrr-motion-loop)) ease-in-out -2s infinite alternate;
   }
 }
 @keyframes glow-drift {
@@ -859,7 +859,8 @@ onBeforeUnmount(() => {
       --light-right: hsl(from var(--mrr-app-shell-bg) calc(h + 47) 85 78);
     }
   }
-  .brand-heading > span, .brand-heading small { color: color-mix(in srgb, var(--mrr-primary) 48%, var(--mrr-foreground)); }
+  .brand-heading > span { color: color-mix(in srgb, var(--mrr-primary) 48%, var(--mrr-foreground)); }
+  .brand-heading small { color: color-mix(in srgb, var(--mrr-primary) 48%, var(--mrr-foreground)); }
   .brand-glass {
     position: relative;
     background: color-mix(in srgb, var(--mrr-card) 78%, transparent);
@@ -933,7 +934,7 @@ onBeforeUnmount(() => {
       opacity: 0;
     }
     html:not([data-motion='off']) .brand-art[data-motion-level='full'] ~ * .brand-glass:hover::after {
-      animation: edge-glint 1.4s ease-in-out;
+      animation: edge-glint var(--mrr-motion-glint) var(--mrr-ease-switch);
     }
   }
 
